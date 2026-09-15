@@ -25,7 +25,7 @@ or regression history behind a system is needed.
 The last headset-verified binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
-  `5A96C17FBED196E68F6A3216D6846D6F6ADD38D85C79C6006F8D0BD8FC43678F`
+  `4C2759B8752F4462FFCF1C1D02663D0FA043DC7A44E92BDF835D970B6B8DF83B`
 - Native `SupermarketSimulatorVR.OpenXR.dll`:
   `E56FF645904B590B5B2A6D79E1A4B2B032C67AAC4DA5EE68C49CDFACBBA0794D`
 - Khronos `openxr_loader.dll`:
@@ -65,6 +65,9 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
   checkout displays, and equipment screens.
 - Main menu, pause menu, tutorial dialogs, and in-world screen controls accept
   laser clicks.
+- Pause-menu laser interaction remains on the game's validated screen-overlay
+  raycast path; it is isolated from the fixed-resolution HUD/Main Menu capture
+  surface.
 - Price tags open the price dialog. Its VR keypad edits and commits prices.
 - Checkout supports product scanning, cash/card handoff, making and removing
   change, cash approval, card-terminal entry, decimal entry, and card approval.
@@ -72,6 +75,9 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
   zoom-in behavior.
 - Computer apps render and accept clicks: Market, Management, Pricing, Bank,
   and Music Player.
+- The computer capture uses `2048x2048`; other captured checkout/scale equipment
+  panels use `1024x1024`. Physical testing found both clear and performance
+  remained approximately 89-90 Hz.
 - Computer scrolling is gradual. Market, Management, and Pricing filters use a
   popup-free selector that does not leave the computer input locked.
 

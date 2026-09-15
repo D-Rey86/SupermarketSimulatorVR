@@ -3633,3 +3633,10 @@ The restored verified DLL was preserved again under
 the corrected managed candidate was deployed. The installed hash matches
 `Builds`; native binaries remain unchanged. Pause-menu laser interaction is the
 required first physical validation before broader testing resumes.
+
+Physical testing confirmed the corrected candidate restores pause-menu laser
+clicks. This validates the separation: inline pause overlays retain their
+original screen-coordinate EventSystem path, while fixed-resolution HUD/Main
+Menu panels use capture-texture coordinates. The retained `2048x2048` computer
+and `1024x1024` equipment captures remain visually correct. The user accepted
+the pause interaction correction.
