@@ -1,6 +1,6 @@
 # Supermarket Simulator VR — Current Status
 
-Last updated: September 14, 2026
+Last updated: September 15, 2026
 
 This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
@@ -10,8 +10,8 @@ or regression history behind a system is needed.
 
 - Git repository: `C:\Projects\SupermarketSimulatorVR`
 - Stable baseline branch: `master`
-- Active development branch: `codex/vr-ui-resolution-independence`
-- Baseline commit: `918ebb8` (`Initial working Supermarket Simulator VR mod`)
+- Active development branch: `development`
+- Accepted UI implementation commit: `2799e88`
 - No Git remote is configured; all history is local.
 - Steam app: Supermarket Simulator (`2670630`)
 - Installed game directory:
@@ -50,6 +50,9 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 - The game renders stable, upright stereo views with correct head tracking.
 - Head movement and frame pacing are smooth at the verified baseline.
 - Main menu, pause menu, tutorials, HUD, and gameplay UI render in the headset.
+- Headset eye buffers remain fixed at `2212x2352` per eye and the HUD/Main Menu
+  capture remains `1920x1080`; changing the desktop game resolution does not
+  change either headset render target.
 - UI is kept in front of world geometry where required.
 - Products, stockroom boxes, tools, NPCs, lighting, and instanced objects render
   in both eyes.
@@ -140,6 +143,10 @@ Additional context:
   runtime calibration system. The user chose to defer this because both tools
   are usable. Do not resume calibration without first tracing the baked/runtime
   transform ownership and preserving the current verified gameplay baseline.
+- Raising the HUD capture from `1920x1080` to `2560x1440` produced no visible
+  clarity improvement and was reverted. Future HUD readability work should use
+  an explicit VR-menu scale/readability option or investigate an OpenXR
+  compositor layer rather than increasing the existing capture texture again.
 - Continue broad physical play-testing as additional equipment and game systems
   are unlocked. Runtime and visual correctness cannot be established by a
   successful build alone.
@@ -232,7 +239,8 @@ for managed-only work.
 Use this when starting a separate Codex chat:
 
 > Continue the Supermarket Simulator VR mod from `Notes/CurrentStatus.md`.
-> Treat `master` commit `918ebb8` and the verified installed DLL hashes as the
-> rollback baseline. Work on `development`, diagnose before changing code,
+> Treat accepted UI implementation commit `2799e88` and the verified installed
+> DLL hashes as the rollback baseline. Work on `development`, diagnose before
+> changing code,
 > preserve validated rendering and controls, build and deploy only the changed
 > component, and update both status documents after physical validation.
