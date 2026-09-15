@@ -1,6 +1,6 @@
 # Supermarket Simulator VR — Current Status
 
-Last updated: September 14, 2026
+Last updated: September 15, 2026
 
 This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
@@ -11,7 +11,7 @@ or regression history behind a system is needed.
 - Git repository: `C:\Projects\SupermarketSimulatorVR`
 - Stable baseline branch: `master`
 - Active development branch: `development`
-- Baseline commit: `918ebb8` (`Initial working Supermarket Simulator VR mod`)
+- Accepted UI implementation commit: `2799e88`
 - No Git remote is configured; all history is local.
 - Steam app: Supermarket Simulator (`2670630`)
 - Installed game directory:
@@ -25,7 +25,7 @@ or regression history behind a system is needed.
 The last headset-verified binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
-  `5A96C17FBED196E68F6A3216D6846D6F6ADD38D85C79C6006F8D0BD8FC43678F`
+  `4C2759B8752F4462FFCF1C1D02663D0FA043DC7A44E92BDF835D970B6B8DF83B`
 - Native `SupermarketSimulatorVR.OpenXR.dll`:
   `E56FF645904B590B5B2A6D79E1A4B2B032C67AAC4DA5EE68C49CDFACBBA0794D`
 - Khronos `openxr_loader.dll`:
@@ -50,6 +50,9 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 - The game renders stable, upright stereo views with correct head tracking.
 - Head movement and frame pacing are smooth at the verified baseline.
 - Main menu, pause menu, tutorials, HUD, and gameplay UI render in the headset.
+- Headset eye buffers remain fixed at `2212x2352` per eye and the HUD/Main Menu
+  capture remains `1920x1080`; changing the desktop game resolution does not
+  change either headset render target.
 - UI is kept in front of world geometry where required.
 - Products, stockroom boxes, tools, NPCs, lighting, and instanced objects render
   in both eyes.
@@ -65,6 +68,9 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
   checkout displays, and equipment screens.
 - Main menu, pause menu, tutorial dialogs, and in-world screen controls accept
   laser clicks.
+- Pause-menu laser interaction remains on the game's validated screen-overlay
+  raycast path; it is isolated from the fixed-resolution HUD/Main Menu capture
+  surface.
 - Price tags open the price dialog. Its VR keypad edits and commits prices.
 - Checkout supports product scanning, cash/card handoff, making and removing
   change, cash approval, card-terminal entry, decimal entry, and card approval.
@@ -72,6 +78,9 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
   zoom-in behavior.
 - Computer apps render and accept clicks: Market, Management, Pricing, Bank,
   and Music Player.
+- The computer capture uses `2048x2048`; other captured checkout/scale equipment
+  panels use `1024x1024`. Physical testing found both clear and performance
+  remained approximately 89-90 Hz.
 - Computer scrolling is gradual. Market, Management, and Pricing filters use a
   popup-free selector that does not leave the computer input locked.
 
@@ -134,6 +143,10 @@ Additional context:
   runtime calibration system. The user chose to defer this because both tools
   are usable. Do not resume calibration without first tracing the baked/runtime
   transform ownership and preserving the current verified gameplay baseline.
+- Raising the HUD capture from `1920x1080` to `2560x1440` produced no visible
+  clarity improvement and was reverted. Future HUD readability work should use
+  an explicit VR-menu scale/readability option or investigate an OpenXR
+  compositor layer rather than increasing the existing capture texture again.
 - Continue broad physical play-testing as additional equipment and game systems
   are unlocked. Runtime and visual correctness cannot be established by a
   successful build alone.
@@ -226,7 +239,8 @@ for managed-only work.
 Use this when starting a separate Codex chat:
 
 > Continue the Supermarket Simulator VR mod from `Notes/CurrentStatus.md`.
-> Treat `master` commit `918ebb8` and the verified installed DLL hashes as the
-> rollback baseline. Work on `development`, diagnose before changing code,
+> Treat accepted UI implementation commit `2799e88` and the verified installed
+> DLL hashes as the rollback baseline. Work on `development`, diagnose before
+> changing code,
 > preserve validated rendering and controls, build and deploy only the changed
 > component, and update both status documents after physical validation.
