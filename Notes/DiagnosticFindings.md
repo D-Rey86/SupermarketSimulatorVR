@@ -3569,7 +3569,10 @@ Candidate SHA-256:
 The previously verified managed DLL was preserved under
 `Builds/Checkpoints/VrUiResolutionPreDeploy-20260915`, then only the managed
 candidate was deployed. Its installed hash matches `Builds`; the native bridge
-and OpenXR loader were not replaced. Physical validation is pending. It must
-compare at least two different desktop resolutions and aspect ratios while
-checking Main Menu, pause/settings, HUD/tutorial, pricing, checkout, computer,
-and pointer alignment before this candidate is accepted.
+and OpenXR loader were not replaced.
+
+Physical testing confirmed the candidate works: changing the game's desktop
+resolution no longer changes the headset UI presentation or controller pointer
+behavior. The user accepted the result. This closes the desktop-resolution
+coupling without changing stereo rendering, native OpenXR submission, or
+world-space equipment capture.

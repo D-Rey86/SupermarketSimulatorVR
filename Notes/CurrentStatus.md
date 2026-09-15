@@ -10,7 +10,7 @@ or regression history behind a system is needed.
 
 - Git repository: `C:\Projects\SupermarketSimulatorVR`
 - Stable baseline branch: `master`
-- Active development branch: `development`
+- Active development branch: `codex/vr-ui-resolution-independence`
 - Baseline commit: `918ebb8` (`Initial working Supermarket Simulator VR mod`)
 - No Git remote is configured; all history is local.
 - Steam app: Supermarket Simulator (`2670630`)
@@ -25,7 +25,7 @@ or regression history behind a system is needed.
 The last headset-verified binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
-  `5A96C17FBED196E68F6A3216D6846D6F6ADD38D85C79C6006F8D0BD8FC43678F`
+  `B130BF0059C9668D4E61E1EC48B46A19B0B400504397AE202A31C86EE8BE6ABA`
 - Native `SupermarketSimulatorVR.OpenXR.dll`:
   `E56FF645904B590B5B2A6D79E1A4B2B032C67AAC4DA5EE68C49CDFACBBA0794D`
 - Khronos `openxr_loader.dll`:
@@ -74,6 +74,9 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
   and Music Player.
 - Computer scrolling is gradual. Market, Management, and Pricing filters use a
   popup-free selector that does not leave the computer input locked.
+- Headset UI rendering and controller targeting are independent of the game's
+  desktop resolution and aspect ratio. Physical testing confirmed changing the
+  desktop resolution does not alter the headset presentation or pointer path.
 
 ### Locomotion, items, tools, and equipment
 
