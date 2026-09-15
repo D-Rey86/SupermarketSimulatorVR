@@ -44,5 +44,15 @@
   <ItemGroup>
     <ClCompile Include="OpenXRProbe.cpp" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="ThirdParty\OpenXR\LICENSE.txt" />
+    <None Include="ThirdParty\OpenXR\README.md" />
+    <None Include="ThirdParty\OpenXR\openxr_loader.dll" />
+  </ItemGroup>
+  <Target Name="CopyOpenXrLoader" AfterTargets="Build">
+    <Copy
+      SourceFiles="$(ProjectDir)ThirdParty\OpenXR\openxr_loader.dll"
+      DestinationFolder="$(OutDir)" />
+  </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
