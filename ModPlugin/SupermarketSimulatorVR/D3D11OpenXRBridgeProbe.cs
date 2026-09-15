@@ -73,8 +73,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private const int VrUiPanelLayerMask = 1 << VrUiPanelLayer;
     private const int VrToolLayer = 29;
     private const int VrToolLayerMask = 1 << VrToolLayer;
-    private const int GameplayUiTextureWidth = 2560;
-    private const int GameplayUiTextureHeight = 1440;
+    private const int GameplayUiTextureWidth = 1920;
+    private const int GameplayUiTextureHeight = 1080;
     private const float ControllerAimRayLength = 3.0f;
     private const float ControllerAimRayWidth = 0.004f;
     // Runtime tool calibration is intentionally disabled during normal play.
@@ -1381,7 +1381,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _controllerUiHitValid = false;
         _controllerUiHitEquipmentRoot = null;
         _controllerUiHitEquipmentPanel = null;
-        if (!_rightAimWorldValid)
+        if (!_rightAimWorldValid || Screen.width <= 0 || Screen.height <= 0)
         {
             return false;
         }
@@ -1527,12 +1527,15 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _controllerUiHitRotation = hitRotation;
         if (_controllerUiHitEquipmentRoot == null)
         {
-            // UI raycasts use the same fixed virtual surface as the VR overlay
-            // capture. Do not map back through the desktop window dimensions:
-            // doing so makes controller targeting resolution/aspect dependent.
-            screenPosition = new Vector2(
-                normalizedX * GameplayUiTextureWidth,
-                normalizedY * GameplayUiTextureHeight);
+            bool capturedOverlay = _gameplayUiPanelObject != null &&
+                _gameplayUiPanelObject.activeSelf;
+            screenPosition = capturedOverlay
+                ? new Vector2(
+                    normalizedX * GameplayUiTextureWidth,
+                    normalizedY * GameplayUiTextureHeight)
+                : new Vector2(
+                    normalizedX * Screen.width,
+                    normalizedY * Screen.height);
         }
         return true;
     }
@@ -1797,11 +1800,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _controllerPointerData.delta = pointerPosition - previousPosition;
         _controllerPointerData.position = pointerPosition;
         var results = new Il2CppSystem.Collections.Generic.List<RaycastResult>();
-        // Temporarily bind all overlay UI to the fixed 1920x1080 capture
-        // camera for raycasting, including pause-menu overlays rendered inline
-        // rather than through the world panel. The original canvas state is
-        // restored immediately below, preserving the desktop presentation.
-        bool preparedCapturedOverlay = _controllerUiHitEquipmentRoot == null;
+        bool preparedCapturedOverlay =
+            _controllerUiHitEquipmentRoot == null &&
+            _gameplayUiPanelObject != null &&
+            _gameplayUiPanelObject.activeSelf;
         if (preparedCapturedOverlay)
         {
             PrepareCapturedOverlayForPointerRaycast();

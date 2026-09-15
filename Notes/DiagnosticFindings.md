@@ -3577,6 +3577,18 @@ behavior. The user accepted the result. This closes the desktop-resolution
 coupling without changing stereo rendering, native OpenXR submission, or
 world-space equipment capture.
 
+Later regression testing invalidated the controller-pointer portion of that
+acceptance. The pause menu still opened and rendered normally, but its laser
+could no longer click any controls. The runtime log showed normal menu render
+transitions, stable approximately 89-90 Hz stereo timing, and no exceptions,
+isolating the failure to the new pause-menu raycast path. Unlike the validated
+implementation, it rebound inline pause overlays to the gameplay capture camera
+and raycast them in that texture's coordinates. The installed managed DLL was
+immediately restored to the last fully verified `5A96C...` baseline. A corrected
+candidate must retain the original screen-overlay raycast path for inline menus;
+desktop pixel coordinates in that path scale the EventSystem input but do not
+control the headset render target or visual layout.
+
 ## Higher-resolution VR UI capture candidate (2026-09-15)
 
 The user reported that the pause menu is already readable and identified the
@@ -3596,3 +3608,28 @@ The accepted resolution-independent managed DLL was preserved under
 managed candidate was deployed. The installed hash matches `Builds`; the
 native bridge and OpenXR loader were not replaced. Physical clarity and
 performance validation are pending.
+
+Physical testing found that the computer and checkout displays looked perfect
+and sustained gameplay timing remained approximately 89-90 Hz. The HUD showed
+no noticeable clarity improvement. Pause-menu rendering remained correct, but
+its controller laser could no longer click controls; this was traced to the
+earlier virtual-raycast change described above rather than the resolution of the
+inline pause renderer. The higher-resolution DLL was removed and the verified
+managed baseline restored before preparing a corrected candidate.
+
+The corrected candidate restores the HUD/Main Menu capture to its verified
+`1920x1080` resolution because the 1440p capture produced no visible benefit.
+It retains the well-presented `2048x2048` computer and `1024x1024` equipment
+captures, and restores the exact previously validated desktop-overlay coordinate
+and raycast path whenever the fixed HUD/Main Menu panel is not active. This
+avoids carrying an unhelpful every-frame HUD cost and isolates the retained
+resolution changes from pause-menu interaction.
+
+The corrected Release managed build completed with zero warnings and zero
+errors. Candidate SHA-256:
+`4C2759B8752F4462FFCF1C1D02663D0FA043DC7A44E92BDF835D970B6B8DF83B`.
+The restored verified DLL was preserved again under
+`Builds/Checkpoints/CorrectedHigherResolutionUiPreDeploy-20260915`, then only
+the corrected managed candidate was deployed. The installed hash matches
+`Builds`; native binaries remain unchanged. Pause-menu laser interaction is the
+required first physical validation before broader testing resumes.
