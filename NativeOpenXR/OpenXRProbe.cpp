@@ -42,6 +42,7 @@ using XrCompositionLayerFlags = std::uint64_t;
 
 constexpr XrResult XR_SUCCESS = 0;
 constexpr XrStructureType XR_TYPE_INSTANCE_CREATE_INFO = 3;
+constexpr XrStructureType XR_TYPE_EXTENSION_PROPERTIES = 2;
 constexpr XrStructureType XR_TYPE_SYSTEM_GET_INFO = 4;
 constexpr XrStructureType XR_TYPE_SYSTEM_PROPERTIES = 5;
 constexpr XrStructureType XR_TYPE_INSTANCE_PROPERTIES = 32;
@@ -103,6 +104,7 @@ constexpr XrDuration XR_INFINITE_DURATION = 0x7fffffffffffffffLL;
 constexpr std::size_t XR_MAX_APPLICATION_NAME_SIZE = 128;
 constexpr std::size_t XR_MAX_ENGINE_NAME_SIZE = 128;
 constexpr std::size_t XR_MAX_RUNTIME_NAME_SIZE = 128;
+constexpr std::size_t XR_MAX_EXTENSION_NAME_SIZE = 128;
 constexpr std::size_t XR_MAX_SYSTEM_NAME_SIZE = 256;
 constexpr std::size_t XR_MAX_ACTION_SET_NAME_SIZE = 64;
 constexpr std::size_t XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE = 128;
@@ -143,6 +145,14 @@ struct XrInstanceProperties
     void* next;
     XrVersion runtimeVersion;
     char runtimeName[XR_MAX_RUNTIME_NAME_SIZE];
+};
+
+struct XrExtensionProperties
+{
+    XrStructureType type;
+    void* next;
+    char extensionName[XR_MAX_EXTENSION_NAME_SIZE];
+    std::uint32_t extensionVersion;
 };
 
 struct XrSystemGetInfo
@@ -549,6 +559,8 @@ using PFN_xrDestroyInstance = XrResult(__stdcall*)(XrInstance);
 using PFN_xrGetInstanceProcAddr =
     XrResult(__stdcall*)(XrInstance, const char*, PFN_xrVoidFunction*);
 using PFN_xrGetInstanceProperties = XrResult(__stdcall*)(XrInstance, XrInstanceProperties*);
+using PFN_xrEnumerateInstanceExtensionProperties =
+    XrResult(__stdcall*)(const char*, std::uint32_t, std::uint32_t*, XrExtensionProperties*);
 using PFN_xrGetSystem = XrResult(__stdcall*)(XrInstance, const XrSystemGetInfo*, XrSystemId*);
 using PFN_xrGetSystemProperties = XrResult(__stdcall*)(XrInstance, XrSystemId, XrSystemProperties*);
 using PFN_xrCreateSession =
@@ -662,79 +674,21 @@ bool FileExists(const std::wstring& path)
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
-std::wstring ReadRegistryString(
-    HKEY root,
-    const wchar_t* subKey,
-    const wchar_t* valueName)
+std::wstring ReadEnvironmentVariable(const wchar_t* name)
 {
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(root, subKey, 0, KEY_READ, &key) != ERROR_SUCCESS)
+    const DWORD required = GetEnvironmentVariableW(name, nullptr, 0);
+    if (required == 0)
     {
         return {};
     }
 
-    wchar_t buffer[32768]{};
-    DWORD type = 0;
-    DWORD size = sizeof(buffer);
-    const LONG status = RegQueryValueExW(
-        key,
-        valueName,
-        nullptr,
-        &type,
-        reinterpret_cast<BYTE*>(buffer),
-        &size);
-    RegCloseKey(key);
-    if (status != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ))
+    std::vector<wchar_t> buffer(required);
+    const DWORD length = GetEnvironmentVariableW(name, buffer.data(), required);
+    if (length == 0 || length >= required)
     {
         return {};
     }
-
-    if (type == REG_EXPAND_SZ)
-    {
-        wchar_t expanded[32768]{};
-        if (ExpandEnvironmentStringsW(
-                buffer,
-                expanded,
-                static_cast<DWORD>(std::size(expanded))) != 0)
-        {
-            return expanded;
-        }
-    }
-    return buffer;
-}
-
-std::wstring FindSteamVrRuntime()
-{
-    std::vector<std::wstring> candidates;
-    const std::wstring userSteamPath =
-        ReadRegistryString(HKEY_CURRENT_USER, L"SOFTWARE\\Valve\\Steam", L"SteamPath");
-    if (!userSteamPath.empty())
-    {
-        candidates.emplace_back(
-            userSteamPath + L"\\steamapps\\common\\SteamVR\\steamxr_win64.json");
-    }
-
-    const std::wstring machineSteamPath =
-        ReadRegistryString(
-            HKEY_LOCAL_MACHINE,
-            L"SOFTWARE\\WOW6432Node\\Valve\\Steam",
-            L"InstallPath");
-    if (!machineSteamPath.empty())
-    {
-        candidates.emplace_back(
-            machineSteamPath + L"\\steamapps\\common\\SteamVR\\steamxr_win64.json");
-    }
-
-    candidates.emplace_back(
-        L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\SteamVR\\steamxr_win64.json");
-    for (const std::wstring& candidate : candidates)
-    {
-        if (FileExists(candidate))
-        {
-            return candidate;
-        }
-    }
-    return {};
+    return std::wstring(buffer.data(), length);
 }
 
 std::wstring ParentDirectory(const std::wstring& path)
@@ -743,40 +697,55 @@ std::wstring ParentDirectory(const std::wstring& path)
     return separator == std::wstring::npos ? std::wstring{} : path.substr(0, separator);
 }
 
-HMODULE LoadOpenXrLoader(const std::wstring& activeRuntime, std::wstring& loadedPath)
+std::wstring CurrentModuleDirectory()
 {
-    std::vector<std::wstring> candidates;
-    candidates.emplace_back(L"openxr_loader.dll");
-
-    const std::wstring runtimeDirectory = ParentDirectory(activeRuntime);
-    if (!runtimeDirectory.empty())
+    static int moduleAnchor = 0;
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(&moduleAnchor),
+            &module))
     {
-        candidates.emplace_back(runtimeDirectory + L"\\openxr_loader.dll");
-        candidates.emplace_back(runtimeDirectory + L"\\bin\\win64\\openxr_loader.dll");
+        return {};
     }
 
-    for (const std::wstring& candidate : candidates)
+    std::vector<wchar_t> path(32768);
+    const DWORD length = GetModuleFileNameW(
+        module, path.data(), static_cast<DWORD>(path.size()));
+    if (length == 0 || length >= static_cast<DWORD>(path.size()))
     {
-        HMODULE module = nullptr;
-        if (candidate == L"openxr_loader.dll")
-        {
-            module = LoadLibraryExW(candidate.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-        }
-        else if (FileExists(candidate))
-        {
-            module = LoadLibraryW(candidate.c_str());
-        }
+        return {};
+    }
+    return ParentDirectory(std::wstring(path.data(), length));
+}
 
-        if (module != nullptr)
-        {
-            wchar_t actualPath[32768]{};
-            GetModuleFileNameW(module, actualPath, static_cast<DWORD>(std::size(actualPath)));
-            loadedPath = actualPath;
-            return module;
-        }
+HMODULE LoadOpenXrLoader(std::wstring& loaderPath, DWORD& loadError)
+{
+    loadError = ERROR_SUCCESS;
+    const std::wstring moduleDirectory = CurrentModuleDirectory();
+    if (moduleDirectory.empty())
+    {
+        loadError = ERROR_PATH_NOT_FOUND;
+        return nullptr;
     }
 
-    return nullptr;
+    loaderPath = moduleDirectory + L"\\openxr_loader.dll";
+    if (!FileExists(loaderPath))
+    {
+        loadError = ERROR_FILE_NOT_FOUND;
+        return nullptr;
+    }
+
+    HMODULE loader = LoadLibraryExW(
+        loaderPath.c_str(),
+        nullptr,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (loader == nullptr)
+    {
+        loadError = GetLastError();
+    }
+    return loader;
 }
 
 std::string VersionString(XrVersion version)
@@ -836,6 +805,63 @@ void AppendLine(std::string& report, const std::string& line)
     report += '\n';
 }
 
+std::string DisplayPath(const std::wstring& path, const char* unavailable)
+{
+    return path.empty() ? std::string(unavailable) : WideToUtf8(path);
+}
+
+bool LogRequiredExtensionAvailability(HMODULE loader, std::string& report)
+{
+    const auto enumerateExtensions =
+        LoadFunction<PFN_xrEnumerateInstanceExtensionProperties>(
+            loader, "xrEnumerateInstanceExtensionProperties");
+    if (enumerateExtensions == nullptr)
+    {
+        AppendLine(report, "xrEnumerateInstanceExtensionProperties=<missing export>");
+        AppendLine(report, "requiredExtension[XR_KHR_D3D11_enable]=unknown");
+        return false;
+    }
+
+    std::uint32_t extensionCount = 0;
+    XrResult result = enumerateExtensions(nullptr, 0, &extensionCount, nullptr);
+    AppendLine(
+        report,
+        "xrEnumerateInstanceExtensionProperties(count)=" + std::to_string(result));
+    if (result < XR_SUCCESS)
+    {
+        AppendLine(report, "requiredExtension[XR_KHR_D3D11_enable]=unknown");
+        return false;
+    }
+
+    std::vector<XrExtensionProperties> extensions(extensionCount);
+    for (auto& extension : extensions)
+    {
+        extension.type = XR_TYPE_EXTENSION_PROPERTIES;
+    }
+    result = enumerateExtensions(
+        nullptr, extensionCount, &extensionCount, extensions.data());
+    AppendLine(report, "xrEnumerateInstanceExtensionProperties=" + std::to_string(result));
+    if (result < XR_SUCCESS)
+    {
+        AppendLine(report, "requiredExtension[XR_KHR_D3D11_enable]=unknown");
+        return false;
+    }
+
+    const bool d3d11Available = std::any_of(
+        extensions.begin(),
+        extensions.end(),
+        [](const XrExtensionProperties& extension)
+        {
+            return std::strcmp(extension.extensionName, "XR_KHR_D3D11_enable") == 0;
+        });
+    AppendLine(report, "extensionCount=" + std::to_string(extensionCount));
+    AppendLine(
+        report,
+        "requiredExtension[XR_KHR_D3D11_enable]=" +
+            std::string(d3d11Available ? "available" : "missing"));
+    return d3d11Available;
+}
+
 int CopyReport(const std::string& report, char* output, std::uint32_t capacity)
 {
     if (output == nullptr || capacity == 0)
@@ -853,18 +879,33 @@ std::string Probe()
 {
     std::string report;
     const std::wstring activeRuntime = ReadActiveRuntime();
-    AppendLine(report, "activeRuntime=" + (activeRuntime.empty() ? std::string("<not registered>") : WideToUtf8(activeRuntime)));
+    const std::wstring runtimeOverride = ReadEnvironmentVariable(L"XR_RUNTIME_JSON");
+    AppendLine(report, "systemActiveRuntime=" + DisplayPath(activeRuntime, "<not registered>"));
+    AppendLine(report, "runtimeOverride=" + DisplayPath(runtimeOverride, "<not set>"));
+    AppendLine(
+        report,
+        "requestedRuntime=" + DisplayPath(
+            runtimeOverride.empty() ? activeRuntime : runtimeOverride,
+            "<not available>"));
 
     std::wstring loaderPath;
-    HMODULE loader = LoadOpenXrLoader(activeRuntime, loaderPath);
+    DWORD loaderError = ERROR_SUCCESS;
+    HMODULE loader = LoadOpenXrLoader(loaderPath, loaderError);
     if (loader == nullptr)
     {
-        AppendLine(report, "loader=<not found>");
+        AppendLine(report, "loader=" + DisplayPath(loaderPath, "<path unavailable>"));
+        AppendLine(report, "loaderLoadError=" + std::to_string(loaderError));
         AppendLine(report, "status=loader-unavailable");
         return report;
     }
 
     AppendLine(report, "loader=" + WideToUtf8(loaderPath));
+    if (!LogRequiredExtensionAvailability(loader, report))
+    {
+        AppendLine(report, "status=required-extension-unavailable");
+        FreeLibrary(loader);
+        return report;
+    }
 
     const auto createInstance = LoadFunction<PFN_xrCreateInstance>(loader, "xrCreateInstance");
     const auto destroyInstance = LoadFunction<PFN_xrDestroyInstance>(loader, "xrDestroyInstance");
@@ -1061,11 +1102,30 @@ std::string ProbeD3D11Session(void* nativeTexture)
     }
 
     const std::wstring activeRuntime = ReadActiveRuntime();
+    const std::wstring runtimeOverride = ReadEnvironmentVariable(L"XR_RUNTIME_JSON");
+    AppendLine(report, "systemActiveRuntime=" + DisplayPath(activeRuntime, "<not registered>"));
+    AppendLine(report, "runtimeOverride=" + DisplayPath(runtimeOverride, "<not set>"));
+    AppendLine(
+        report,
+        "requestedRuntime=" + DisplayPath(
+            runtimeOverride.empty() ? activeRuntime : runtimeOverride,
+            "<not available>"));
     std::wstring loaderPath;
-    HMODULE loader = LoadOpenXrLoader(activeRuntime, loaderPath);
+    DWORD loaderError = ERROR_SUCCESS;
+    HMODULE loader = LoadOpenXrLoader(loaderPath, loaderError);
     if (loader == nullptr)
     {
+        AppendLine(report, "loaderPath=" + DisplayPath(loaderPath, "<path unavailable>"));
+        AppendLine(report, "loaderLoadError=" + std::to_string(loaderError));
         AppendLine(report, "status=loader-unavailable");
+        device->Release();
+        return report;
+    }
+    AppendLine(report, "loaderPath=" + WideToUtf8(loaderPath));
+    if (!LogRequiredExtensionAvailability(loader, report))
+    {
+        AppendLine(report, "status=required-extension-unavailable");
+        FreeLibrary(loader);
         device->Release();
         return report;
     }
@@ -2339,29 +2399,74 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
     }
 
     AppendLine(report, "d3d11FrameScheduling=unity-render-thread");
+    AppendLine(report, "unityD3DFeatureLevel=" + FeatureLevelString(g_device->GetFeatureLevel()));
+
+    LUID unityAdapterLuid{};
+    bool unityAdapterIdentified = false;
+    IDXGIDevice* dxgiDevice = nullptr;
+    IDXGIAdapter* adapter = nullptr;
+    DXGI_ADAPTER_DESC adapterDescription{};
+    HRESULT adapterResult = g_device->QueryInterface(
+        __uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgiDevice));
+    if (SUCCEEDED(adapterResult))
+    {
+        adapterResult = dxgiDevice->GetAdapter(&adapter);
+    }
+    if (SUCCEEDED(adapterResult))
+    {
+        adapterResult = adapter->GetDesc(&adapterDescription);
+    }
+    if (SUCCEEDED(adapterResult))
+    {
+        unityAdapterLuid = adapterDescription.AdapterLuid;
+        unityAdapterIdentified = true;
+        AppendLine(report, "unityAdapter=" + WideToUtf8(adapterDescription.Description));
+        AppendLine(report, "unityAdapterLuid=" + LuidString(unityAdapterLuid));
+    }
+    else
+    {
+        AppendLine(
+            report,
+            "dxgiAdapterQueryHresult=" + std::to_string(static_cast<long>(adapterResult)));
+    }
+    if (adapter != nullptr)
+    {
+        adapter->Release();
+    }
+    if (dxgiDevice != nullptr)
+    {
+        dxgiDevice->Release();
+    }
 
     const std::wstring activeRuntime = ReadActiveRuntime();
-    std::wstring requestedRuntime = activeRuntime;
-    const std::wstring steamVrRuntime = FindSteamVrRuntime();
-    if (!steamVrRuntime.empty())
-    {
-        requestedRuntime = steamVrRuntime;
-        SetEnvironmentVariableW(L"XR_RUNTIME_JSON", steamVrRuntime.c_str());
-    }
-    AppendLine(report, "systemActiveRuntime=" + WideToUtf8(activeRuntime));
-    AppendLine(report, "requestedRuntime=" + WideToUtf8(requestedRuntime));
+    const std::wstring runtimeOverride = ReadEnvironmentVariable(L"XR_RUNTIME_JSON");
+    const std::wstring requestedRuntime =
+        runtimeOverride.empty() ? activeRuntime : runtimeOverride;
+    AppendLine(report, "systemActiveRuntime=" + DisplayPath(activeRuntime, "<not registered>"));
+    AppendLine(report, "runtimeOverride=" + DisplayPath(runtimeOverride, "<not set>"));
+    AppendLine(report, "requestedRuntime=" + DisplayPath(requestedRuntime, "<not available>"));
 
     std::wstring loaderPath;
-    g_loader = LoadOpenXrLoader(requestedRuntime, loaderPath);
+    DWORD loaderError = ERROR_SUCCESS;
+    g_loader = LoadOpenXrLoader(loaderPath, loaderError);
     if (g_loader == nullptr)
     {
+        AppendLine(report, "loaderPath=" + DisplayPath(loaderPath, "<path unavailable>"));
+        AppendLine(report, "loaderLoadError=" + std::to_string(loaderError));
         StopPersistentSession();
-        return "status=loader-unavailable\n";
+        return report + "status=loader-unavailable\n";
     }
     AppendLine(report, "loaderPath=" + WideToUtf8(loaderPath));
+    if (!LogRequiredExtensionAvailability(g_loader, report))
+    {
+        StopPersistentSession();
+        return report + "status=required-extension-unavailable\n";
+    }
 
     const auto createInstance = LoadFunction<PFN_xrCreateInstance>(g_loader, "xrCreateInstance");
     g_destroyInstance = LoadFunction<PFN_xrDestroyInstance>(g_loader, "xrDestroyInstance");
+    const auto getInstanceProperties =
+        LoadFunction<PFN_xrGetInstanceProperties>(g_loader, "xrGetInstanceProperties");
     const auto getInstanceProcAddr =
         LoadFunction<PFN_xrGetInstanceProcAddr>(g_loader, "xrGetInstanceProcAddr");
     const auto getSystem = LoadFunction<PFN_xrGetSystem>(g_loader, "xrGetSystem");
@@ -2417,6 +2522,7 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
     g_locateSpace = LoadFunction<PFN_xrLocateSpace>(g_loader, "xrLocateSpace");
 
     if (createInstance == nullptr || g_destroyInstance == nullptr ||
+        getInstanceProperties == nullptr ||
         getInstanceProcAddr == nullptr || getSystem == nullptr || createSession == nullptr ||
         g_destroySession == nullptr || enumerateViews == nullptr || enumerateFormats == nullptr ||
         createSwapchain == nullptr || g_destroySwapchain == nullptr ||
@@ -2449,6 +2555,16 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
         return report + "status=instance-unavailable\n";
     }
 
+    XrInstanceProperties instanceProperties{};
+    instanceProperties.type = XR_TYPE_INSTANCE_PROPERTIES;
+    result = getInstanceProperties(g_instance, &instanceProperties);
+    AppendLine(report, "xrGetInstanceProperties=" + std::to_string(result));
+    if (result >= XR_SUCCESS)
+    {
+        AppendLine(report, "runtimeName=" + std::string(instanceProperties.runtimeName));
+        AppendLine(report, "runtimeVersion=" + VersionString(instanceProperties.runtimeVersion));
+    }
+
     XrSystemGetInfo systemGetInfo{};
     systemGetInfo.type = XR_TYPE_SYSTEM_GET_INFO;
     systemGetInfo.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
@@ -2479,6 +2595,23 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
     {
         StopPersistentSession();
         return report + "status=d3d11-requirements-unavailable\n";
+    }
+    AppendLine(report, "runtimeAdapterLuid=" + LuidString(requirements.adapterLuid));
+    AppendLine(report, "runtimeMinFeatureLevel=" + FeatureLevelString(requirements.minFeatureLevel));
+    const bool adapterMatches = unityAdapterIdentified &&
+        unityAdapterLuid.HighPart == requirements.adapterLuid.HighPart &&
+        unityAdapterLuid.LowPart == requirements.adapterLuid.LowPart;
+    const bool featureLevelSufficient =
+        g_device->GetFeatureLevel() >= requirements.minFeatureLevel;
+    AppendLine(report, "adapterLuidMatches=" + std::string(adapterMatches ? "true" : "false"));
+    AppendLine(
+        report,
+        "featureLevelSufficient=" +
+            std::string(featureLevelSufficient ? "true" : "false"));
+    if (!adapterMatches || !featureLevelSufficient)
+    {
+        StopPersistentSession();
+        return report + "status=graphics-device-incompatible\n";
     }
 
     XrGraphicsBindingD3D11KHR binding{};
@@ -2547,6 +2680,16 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
         StopPersistentSession();
         return report + "status=swapchain-formats-unavailable\n";
     }
+    std::string availableFormats;
+    for (std::uint32_t index = 0; index < formatCount; ++index)
+    {
+        if (!availableFormats.empty())
+        {
+            availableFormats += ',';
+        }
+        availableFormats += std::to_string(formats[index]);
+    }
+    AppendLine(report, "swapchainFormats=" + availableFormats);
 
     const std::int64_t preferredFormats[] = {
         DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,

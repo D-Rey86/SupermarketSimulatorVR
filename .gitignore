@@ -18,6 +18,7 @@ trash_decomp.cs
 
 # Native build/debug artifacts and graphics captures
 *.dll
+!NativeOpenXR/ThirdParty/OpenXR/openxr_loader.dll
 *.exp
 *.lib
 *.pdb

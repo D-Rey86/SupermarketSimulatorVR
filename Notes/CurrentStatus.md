@@ -19,26 +19,33 @@ or regression history behind a system is needed.
 - Plugin deployment directory:
   `H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR`
 - Active system OpenXR runtime:
-  `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`
-- Runtime: SteamVR through Virtual Desktop, tested at 72 Hz.
+  `C:\Program Files\Virtual Desktop Streamer\OpenXR\virtualdesktop-openxr.json`
+- Runtime: VirtualDesktopXR through Virtual Desktop, tested at 90 Hz.
 
 The last headset-verified binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
   `5A96C17FBED196E68F6A3216D6846D6F6ADD38D85C79C6006F8D0BD8FC43678F`
-- Installed native `SupermarketSimulatorVR.OpenXR.dll`:
-  `43074E37428E18E047513F9A216BDEFBC931726A5338AC5B96D48B8A19D44674`
+- Native `SupermarketSimulatorVR.OpenXR.dll`:
+  `E56FF645904B590B5B2A6D79E1A4B2B032C67AAC4DA5EE68C49CDFACBBA0794D`
+- Khronos `openxr_loader.dll`:
+  `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
-The managed build artifact and installed managed DLL currently match. A later
-local rebuild of the unchanged native project produced a different binary hash;
-the installed native DLL above is the physically verified version. Do not
-replace it merely to make the hashes match. Rebuild and deploy native code only
-when the native source is intentionally changed and then physically retest it.
+The previous SteamVR-verified native DLL (`43074E...4674`) and unchanged managed
+DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 
 ## Verified working behavior
 
 ### VR runtime and rendering
 
+- Runtime selection is now OpenXR-runtime-neutral. The bundled Khronos loader
+  follows Windows `ActiveRuntime`; an explicit `XR_RUNTIME_JSON` is honored only
+  when supplied by the user or launcher.
+- Physical testing confirmed the game starts and runs through
+  `VirtualDesktopXR 1.0.10` without a SteamVR override. Runtime logs confirm a
+  focused session, matching D3D11 adapter, two stereo swapchains, successful
+  projection submission, active controller tracking, and a 90 Hz display
+  period.
 - Native OpenXR runtime/HMD/session/D3D11 probing works with SteamVR.
 - The game renders stable, upright stereo views with correct head tracking.
 - Head movement and frame pacing are smooth at the verified baseline.
@@ -119,10 +126,10 @@ Additional context:
 
 ## Deferred or unresolved work
 
-- Runtime portability is the next planned milestone. The native session
-  currently forces SteamVR when it is installed. The proven cause, loader
-  requirement, VDXR migration design, validation sequence, and rollback plan
-  are documented in `Notes/VDXRMigrationPlan.md`.
+- The VDXR migration milestone is accepted. Other conformant Windows OpenXR
+  runtimes will be selected through the same loader path when active, provided
+  they expose the mod's required primary-stereo HMD and D3D11 extension. They
+  remain individually untested; SteamVR retains its earlier physical baseline.
 - Bat and mop attachment positions were not reliably preserved by the temporary
   runtime calibration system. The user chose to defer this because both tools
   are usable. Do not resume calibration without first tracing the baked/runtime
@@ -187,11 +194,16 @@ Native x64 build (Visual Studio 2022 Community on the current machine):
 & 'C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe' NativeOpenXR\SupermarketSimulatorVR.OpenXR.vcxproj /p:Configuration=Release /p:Platform=x64 /m
 ```
 
-Deploy only the DLLs intentionally changed in the candidate:
+The native build writes both `SupermarketSimulatorVR.OpenXR.dll` and the pinned
+Khronos `openxr_loader.dll` to `Builds`.
+
+Deploy only the DLLs intentionally changed in the candidate. Runtime-neutral
+native candidates require both native DLLs:
 
 ```powershell
 Copy-Item -LiteralPath 'Builds\SupermarketSimulatorVR.dll' -Destination 'H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR\SupermarketSimulatorVR.dll' -Force
 Copy-Item -LiteralPath 'Builds\SupermarketSimulatorVR.OpenXR.dll' -Destination 'H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR\SupermarketSimulatorVR.OpenXR.dll' -Force
+Copy-Item -LiteralPath 'Builds\openxr_loader.dll' -Destination 'H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR\openxr_loader.dll' -Force
 ```
 
 The native copy command is included for future native changes; do not run it

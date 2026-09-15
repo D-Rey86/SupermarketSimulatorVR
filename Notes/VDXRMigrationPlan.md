@@ -17,12 +17,13 @@ The user wants VDXR because it generally has lower overhead on their Virtual
 Desktop setup. Do not assume a performance gain: measure frame rate, frame
 pacing, hitching, and visual stability against the current SteamVR baseline.
 
-## Current behavior and proven cause
+## Original behavior and proven cause
 
-The mod uses native OpenXR, not OpenVR. Its persistent session is nevertheless
-effectively pinned to SteamVR whenever SteamVR is installed.
+The mod uses native OpenXR, not OpenVR. Before the migration candidate, its
+persistent session was effectively pinned to SteamVR whenever SteamVR was
+installed.
 
-In `NativeOpenXR/OpenXRProbe.cpp`, `StartPersistentSession` currently:
+In the pre-migration implementation, `StartPersistentSession`:
 
 1. Reads `HKLM\SOFTWARE\Khronos\OpenXR\1\ActiveRuntime`.
 2. Calls `FindSteamVrRuntime()`.
@@ -34,8 +35,8 @@ In `NativeOpenXR/OpenXRProbe.cpp`, `StartPersistentSession` currently:
 The relevant source is around `OpenXRProbe.cpp:2343-2355`. Runtime discovery and
 loader lookup helpers are around `OpenXRProbe.cpp:627-777`.
 
-This means changing Virtual Desktop's Preferred OpenXR Runtime to VDXR does not
-currently select VDXR for the game while SteamVR remains installed.
+This meant changing Virtual Desktop's Preferred OpenXR Runtime to VDXR did not
+select VDXR for the game while SteamVR remained installed.
 
 ## Important earlier VDXR evidence
 
@@ -105,8 +106,8 @@ without SteamVR:
 - https://registry.khronos.org/OpenXR/specs/1.1/loader.html
 - https://github.com/KhronosGroup/OpenXR-SDK-Source/blob/main/specification/loader/runtime.adoc
 
-Compatibility is likely but remains unproven for this mod until a physical
-headset test completes.
+Compatibility was initially unproven; the physical result documented below now
+confirms the mod's required VDXR path.
 
 ## Correct implementation direction
 
@@ -140,6 +141,96 @@ Do not directly load `virtualdesktop-openxr.dll` and call it as though it were
 the application-facing loader. OpenXR runtimes expose a loader/runtime
 negotiation interface; the Khronos loader is the correct mediator and performs
 manifest discovery and negotiation.
+
+## Implemented migration candidate
+
+Branch `codex/vdxr-migration` now implements the runtime-selection layer:
+
+- Packages the official Khronos x64 Windows desktop loader from OpenXR SDK
+  1.1.63. Its version, upstream URL, architecture, license, archive hash, and
+  loader hash are recorded under `NativeOpenXR/ThirdParty/OpenXR/`.
+- Copies `openxr_loader.dll` to `Builds` during the native build.
+- Locates the loader only beside `SupermarketSimulatorVR.OpenXR.dll`, using the
+  native bridge module path rather than the process directory, `PATH`, or a
+  runtime vendor's installation directory.
+- Removes SteamVR discovery and the implicit SteamVR `XR_RUNTIME_JSON` write.
+- Lets the loader follow Windows `ActiveRuntime` by default. A caller may still
+  explicitly set `XR_RUNTIME_JSON` before process startup for diagnostics or
+  recovery; the bridge logs that override separately.
+- Logs required extension enumeration, runtime name/version, Unity and runtime
+  adapter LUIDs, D3D feature-level compatibility, all swapchain formats, the
+  selected format, controller binding results, and session state.
+- Fails before session creation when `XR_KHR_D3D11_enable` is missing or the
+  runtime requires a different GPU/feature level.
+
+The Release x64 native build completed with zero warnings and zero errors.
+Candidate hashes:
+
+```text
+SupermarketSimulatorVR.OpenXR.dll
+E56FF645904B590B5B2A6D79E1A4B2B032C67AAC4DA5EE68C49CDFACBBA0794D
+
+openxr_loader.dll
+66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF
+```
+
+A standalone process-scoped probe explicitly selected the installed VDXR
+manifest without changing Windows' active runtime. It proved:
+
+```text
+loader=C:\Projects\SupermarketSimulatorVR\Builds\openxr_loader.dll
+requiredExtension[XR_KHR_D3D11_enable]=available
+xrCreateInstance=0
+runtimeName=VirtualDesktopXR
+runtimeVersion=1.0.10
+xrGetSystem(HMD)=-35
+status=hmd-unavailable
+```
+
+This resolves the earlier loader failure and proves VDXR instance negotiation.
+The HMD was not connected for the probe, so `xrGetSystem`, D3D11 requirements,
+session, stereo, controllers, and gameplay remain unproven until physical test.
+
+The verified installed SteamVR baseline was archived before deployment at:
+
+```text
+C:\Projects\SupermarketSimulatorVR\Builds\Checkpoints\VDXRMigrationPreDeploy-20260914
+```
+
+The candidate native bridge and adjacent loader were then deployed with hashes
+matching `Builds`. A second VDXR probe loaded the deployed copy of the loader
+from the game plugin directory and produced the same result above. The managed
+DLL was not replaced and retains its verified hash.
+
+## Physical VDXR validation result
+
+The user physically tested the deployed candidate and confirmed that it worked.
+The corresponding runtime log proves the runtime-selection and core VR path:
+
+- Windows `ActiveRuntime` was the Virtual Desktop manifest and
+  `runtimeOverride=<not set>`.
+- The loader came from the mod plugin directory, not SteamVR or VDXR's runtime
+  implementation directory.
+- `VirtualDesktopXR 1.0.10` created the instance, HMD system, D3D11 session,
+  local reference space, and two `2212x2352` stereo swapchains successfully.
+- Unity and VDXR both selected adapter LUID `00000000:0000F55C` on the NVIDIA
+  GeForce RTX 5070 Ti; the runtime required feature level 11.0 and Unity exposed
+  11.1.
+- Oculus Touch suggested bindings, all controller actions, both aim spaces, and
+  both grip spaces succeeded. The optional Valve Index suggestion remained
+  non-fatal with `XR_ERROR_PATH_UNSUPPORTED`, as designed.
+- The session reached `FOCUSED`; the first frame, projection, and Unity camera
+  copy succeeded. The predicted display period was `11,111,111 ns` (90 Hz).
+- Controller tracking became active, the game reached `Main Scene`, pause input
+  was exercised, and later stereo timing samples were approximately 84-90 Hz.
+- No OpenXR loader, extension, adapter, session, event, or frame errors appeared
+  in the captured log.
+
+This is accepted as the VDXR/runtime-neutral migration milestone. It does not
+claim exhaustive coverage of every checkout/UI workflow or physical validation
+of every other OpenXR runtime. Those runtimes use the same standards-based
+selection path but still require individual testing if runtime-specific issues
+are suspected.
 
 ## Staged validation plan
 
@@ -198,7 +289,9 @@ rendering, input, UI, performance, or tool-position changes.
 Git:
 
 - `master`: commit `918ebb8`, original accepted implementation.
-- `development`: active work branch; start the VDXR change here.
+- `development`: parent branch for the migration work.
+- `codex/vdxr-migration`: completed migration feature branch, merged into
+  `development` after physical VDXR acceptance.
 - Do not merge into `master` until the user accepts a full VDXR regression test.
 
 Last headset-verified installed DLL hashes:
@@ -228,12 +321,14 @@ Native output:
 
 ```text
 C:\Projects\SupermarketSimulatorVR\Builds\SupermarketSimulatorVR.OpenXR.dll
+C:\Projects\SupermarketSimulatorVR\Builds\openxr_loader.dll
 ```
 
 Deployment target:
 
 ```text
 H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR\SupermarketSimulatorVR.OpenXR.dll
+H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR\openxr_loader.dll
 ```
 
 Confirm the game process is closed before deployment. Compare SHA-256 hashes
@@ -248,10 +343,8 @@ H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\LogOutput.log
 
 ## New-chat prompt
 
-> Continue the Supermarket Simulator VR mod from
-> `Notes/CurrentStatus.md` and implement the runtime-neutral VDXR migration in
-> `Notes/VDXRMigrationPlan.md`. Work on `development`. Preserve the verified
-> installed SteamVR baseline, solve loader availability before removing the
-> SteamVR override, change only the native runtime-selection layer first, then
-> build, deploy, and validate VDXR in the documented stages. Do not merge to
-> `master` until physical headset regression testing is accepted.
+> Continue the Supermarket Simulator VR mod from `Notes/CurrentStatus.md`. The
+> accepted runtime-neutral OpenXR/VDXR migration is documented in
+> `Notes/VDXRMigrationPlan.md` and merged into `development`. Preserve the
+> verified rollback checkpoint and do not merge `development` to `master` until
+> the complete release baseline is accepted.
