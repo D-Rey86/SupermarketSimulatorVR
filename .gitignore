@@ -1,0 +1,29 @@
+# Visual Studio and .NET build output
+.vs/
+**/bin/
+**/obj/
+*.user
+*.suo
+
+# Copied game/BepInEx assemblies
+GameReferences/*.dll
+
+# Locally built deployable plugins and binary checkpoints
+Builds/
+
+# Local SDK/cache folders and scratch decompilation output
+.localappdata/
+UnityVRProject/
+trash_decomp.cs
+
+# Native build/debug artifacts and graphics captures
+*.dll
+*.exp
+*.lib
+*.pdb
+*.rdc
+GameReferences/RenderDocCaptures/
+
+# Runtime logs and crash artifacts
+*.log
+crash.dmp

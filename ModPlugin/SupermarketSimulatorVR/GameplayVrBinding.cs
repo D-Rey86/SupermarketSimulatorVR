@@ -1,0 +1,2749 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using Il2CppInterop.Runtime;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace SupermarketSimulatorVR;
+
+/// <summary>
+/// Resolves only PlayerManager.LocalPlayer and exposes its camera target as the
+/// gameplay tracking base. Remote PlayerInstance objects are never considered.
+/// </summary>
+public sealed class GameplayVrBinding : MonoBehaviour
+{
+    private const int GameplaySceneBuildIndex = 3;
+    private const float ResolveIntervalSeconds = 1f;
+
+    private static FirstPersonController _localController;
+    private static PlayerInteraction _localInteraction;
+    private static Transform _viewBase;
+    private static int _bindingVersion;
+    private static bool _suppressionObserved;
+    private static Vector2 _openXrMove;
+    private static Quaternion _openXrHeadRotation = Quaternion.identity;
+    private static bool _openXrLocomotionAvailable;
+    private static bool _openXrLocomotionLogged;
+    private static bool _openXrSprint;
+    private static bool _openXrSprintLogged;
+    private static bool _openXrJumpPressed;
+    private static bool _openXrJumpLogged;
+    private static bool _openXrJumpFailureLogged;
+    private static bool _openXrCheckoutApproveLogged;
+    private static bool _openXrCheckoutApproveFailureLogged;
+    private static bool _openXrCheckoutOpenClosePressed;
+    private static bool _openXrCheckoutOpenCloseOwnsButton;
+    private static bool _openXrCheckoutOpenCloseLogged;
+    private static bool _openXrCheckoutOpenCloseFailureLogged;
+    private static bool _openXrDropPressed;
+    private static bool _openXrDropLogged;
+    private static bool _openXrDropFailureLogged;
+    private static bool _openXrPlacementRayLogged;
+    private static bool _openXrThrowPressed;
+    private static bool _openXrThrowLogged;
+    private static bool _openXrThrowFailureLogged;
+    private static bool _openXrTakePressed;
+    private static bool _openXrTakeLogged;
+    private static bool _openXrTakeFailureLogged;
+    private static bool _openXrRotatePressed;
+    private static bool _openXrRotateMode;
+    private static bool _openXrRotateStickArmed = true;
+    private static float _openXrNextRotateAt;
+    private static bool _openXrRotateLogged;
+    private static bool _openXrRotateFailureLogged;
+    private static bool _openXrOpenClosePressed;
+    private static bool _openXrOpenCloseUseHeld;
+    private static bool _openXrOpenCloseLogged;
+    private static bool _openXrOpenCloseFailureLogged;
+    private static bool _openXrPausePressed;
+    private static bool _openXrPauseLogged;
+    private static bool _openXrPauseFailureLogged;
+    private static bool _openXrBackLogged;
+    private static bool _openXrBackFailureLogged;
+    private static bool _openXrFinishDayPressed;
+    private static bool _openXrFinishDayLogged;
+    private static bool _openXrFinishDayFailureLogged;
+    private static bool _openXrTakeBackMoneyPressed;
+    private static bool _openXrTakeBackMoneyLogged;
+    private static bool _openXrTakeBackMoneyFailureLogged;
+    private static MethodInfo _pauseMethod;
+    private static bool _openXrTurnLogged;
+    private static bool _openXrInteractionPressed;
+    private static bool _openXrInteractionLogged;
+    private static bool _openXrInteractionReleaseLogged;
+    private const float EquipmentHoldThresholdSeconds = 0.35f;
+    private static float _openXrInteractionPressedAt;
+    private static IInteractable _openXrEquipmentHoldTarget;
+    private static bool _openXrEquipmentHoldInvoked;
+    private static bool _openXrPricingLogged;
+    private static bool _openXrPricingFailureLogged;
+    private static bool _openXrBoxUseReleaseLogged;
+    private static bool _openXrTrashUseReleaseLogged;
+    private static bool _openXrTrashBackLogged;
+    private static Dirt _openXrMopTarget;
+    private static bool _openXrBoxAimLogged;
+    private static bool _openXrCheckoutAimLogged;
+    private static bool _openXrCheckoutScanLogged;
+    private static bool _openXrCheckoutScanFailureLogged;
+    private static bool _openXrCheckoutPaymentLogged;
+    private static bool _openXrCheckoutPaymentFailureLogged;
+    private static bool _openXrCheckoutChangeLogged;
+    private static bool _openXrCheckoutChangeDiagnosticsLogged;
+    private static __Project__.Scripts.UI.WeaponWheelController _toolWheelController;
+    private static ShellanderGames.WeaponWheel.SgWeaponWheelInput _toolWheelInput;
+    private static bool _toolWheelInputWasEnabled;
+    private static bool _openXrToolWheelPressed;
+    private static bool _openXrToolWheelOwnsVisibility;
+    private static bool _openXrToolWheelHasSelection;
+    private static bool _openXrToolWheelLogged;
+    private static bool _openXrToolWheelFailureLogged;
+
+    private float _nextResolveAt;
+
+    internal static int BindingVersion => _bindingVersion;
+    internal static bool IsOpenXrToolWheelActive =>
+        _openXrToolWheelOwnsVisibility && _toolWheelController != null &&
+        _toolWheelController.m_WeaponWheel != null &&
+        _toolWheelController.m_WeaponWheel.IsVisible;
+    internal static bool IsOpenXrRotateModeActive => _openXrRotateMode;
+
+    public void Awake()
+    {
+        DontDestroyOnLoad(gameObject);
+    }
+
+    public void Update()
+    {
+        Scene scene = SceneManager.GetActiveScene();
+        if (scene.buildIndex != GameplaySceneBuildIndex)
+        {
+            ClearBinding();
+            return;
+        }
+
+        if (_localController != null &&
+            _viewBase != null &&
+            _localController.gameObject.activeInHierarchy)
+        {
+            return;
+        }
+
+        if (Time.unscaledTime < _nextResolveAt)
+        {
+            return;
+        }
+
+        _nextResolveAt = Time.unscaledTime + ResolveIntervalSeconds;
+        ResolveLocalPlayer();
+    }
+
+    internal static bool TryGetViewBase(
+        Camera fallbackCamera,
+        out Vector3 position,
+        out Quaternion rotation)
+    {
+        if (_viewBase != null)
+        {
+            position = _viewBase.position;
+            rotation = _viewBase.rotation;
+            return true;
+        }
+
+        position = fallbackCamera.transform.position;
+        rotation = fallbackCamera.transform.rotation;
+        return false;
+    }
+
+    internal static bool ShouldSuppressCameraRotation(FirstPersonController controller)
+    {
+        return _localController != null &&
+               controller != null &&
+               controller.Pointer == _localController.Pointer;
+    }
+
+    internal static void MarkCameraRotationSuppressed()
+    {
+        if (_suppressionObserved)
+        {
+            return;
+        }
+
+        _suppressionObserved = true;
+        Plugin.Logger.LogInfo("[GameplayVR] CameraRotation prefix intercepted local controller.");
+    }
+
+    internal static void SetOpenXrLocomotion(
+        Vector2 move,
+        Quaternion headWorldRotation,
+        bool available)
+    {
+        const float deadzone = 0.20f;
+        float magnitude = Mathf.Clamp01(move.magnitude);
+        if (!available || magnitude <= deadzone)
+        {
+            _openXrMove = Vector2.zero;
+            _openXrLocomotionAvailable = false;
+            return;
+        }
+
+        float scaledMagnitude = (magnitude - deadzone) / (1f - deadzone);
+        _openXrMove = move.normalized * scaledMagnitude;
+        _openXrHeadRotation = headWorldRotation;
+        _openXrLocomotionAvailable = true;
+    }
+
+    internal static void SetOpenXrSprint(bool pressed, bool available)
+    {
+        _openXrSprint = available && pressed;
+    }
+
+    internal static void SetOpenXrJumpButton(bool pressed, bool available)
+    {
+        CheckoutInteraction checkout =
+            _localInteraction == null || _localInteraction.PlayerInstance == null
+                ? null
+                : _localInteraction.PlayerInstance.CheckoutInteraction;
+        bool checkoutApprovalAvailable = checkout != null && checkout.Enable &&
+            checkout.Checkout != null &&
+            (checkout.State == Checkout.State.PAYMENT_CASH ||
+             checkout.State == Checkout.State.PAYMENT_CREDIT_CARD ||
+             checkout.State == Checkout.State.CASHIER);
+        if (!available && !checkoutApprovalAvailable)
+        {
+            _openXrJumpPressed = false;
+            return;
+        }
+
+        bool risingEdge = pressed && !_openXrJumpPressed;
+        _openXrJumpPressed = pressed;
+        if (!risingEdge)
+        {
+            return;
+        }
+
+        try
+        {
+            Plugin.Logger.LogInfo(
+                $"[CheckoutVR] right-primary rising edge; " +
+                $"checkoutState={(checkout == null ? "<none>" : checkout.State.ToString())}; " +
+                $"checkoutEnabled={(checkout != null && checkout.Enable)}; " +
+                $"movementController={(_localController != null)}.");
+            if (TryInvokeControllerCheckoutApproval())
+            {
+                return;
+            }
+
+            if (_localController == null)
+            {
+                return;
+            }
+
+            if (!available)
+            {
+                return;
+            }
+
+            if (!_localController.MovementInteraction)
+            {
+                return;
+            }
+
+            InputActions input = _localController.m_InputActions;
+            if (input == null || input.onJump == null)
+            {
+                return;
+            }
+
+            input.onJump.Invoke();
+            if (!_openXrJumpLogged)
+            {
+                _openXrJumpLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[JumpVR] first right-primary-button press routed through " +
+                    "InputActions.onJump.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrJumpFailureLogged)
+            {
+                _openXrJumpFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[JumpVR] Controller jump invocation failed: {exception}");
+            }
+        }
+    }
+
+    internal static void SetOpenXrDropButton(bool pressed, bool available)
+    {
+        bool effectivePressed = available && pressed;
+        if (effectivePressed == _openXrDropPressed)
+        {
+            return;
+        }
+
+        _openXrDropPressed = effectivePressed;
+        if (_localInteraction == null)
+        {
+            return;
+        }
+
+        try
+        {
+            Il2CppSystem.Action<bool> onDrop = _localInteraction.onDrop;
+            if (onDrop == null)
+            {
+                return;
+            }
+
+            onDrop.Invoke(effectivePressed);
+            if (effectivePressed && !_openXrDropLogged)
+            {
+                _openXrDropLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[DropVR] first left-primary-button transition routed " +
+                    "through PlayerInteraction.onDrop.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrDropFailureLogged)
+            {
+                _openXrDropFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[DropVR] Controller drop invocation failed: {exception}");
+            }
+        }
+    }
+
+    internal static void SetOpenXrThrowGrip(float squeeze, bool available)
+    {
+        bool effectivePressed = available &&
+            (_openXrThrowPressed ? squeeze > 0.25f : squeeze >= 0.75f);
+        if (IsPlacementActive(available))
+        {
+            // In placement mode the grips are dedicated to item rotation. Keep
+            // the edge state synchronized, but do not invoke the game's throw
+            // callback for the same physical button.
+            _openXrThrowPressed = effectivePressed;
+            return;
+        }
+        if (effectivePressed == _openXrThrowPressed)
+        {
+            return;
+        }
+
+        _openXrThrowPressed = effectivePressed;
+        if (_localInteraction == null)
+        {
+            return;
+        }
+
+        try
+        {
+            Il2CppSystem.Action<bool> onThrow = _localInteraction.onThrow;
+            if (onThrow == null)
+            {
+                return;
+            }
+
+            onThrow.Invoke(effectivePressed);
+            if (effectivePressed && !_openXrThrowLogged)
+            {
+                _openXrThrowLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[ThrowVR] first right-grip transition routed through " +
+                    "PlayerInteraction.onThrow.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrThrowFailureLogged)
+            {
+                _openXrThrowFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[ThrowVR] Controller throw invocation failed: {exception}");
+            }
+        }
+    }
+
+    internal static void SetOpenXrTakeGrip(float squeeze, bool available)
+    {
+        bool effectivePressed = available &&
+            (_openXrTakePressed ? squeeze > 0.25f : squeeze >= 0.75f);
+        if (IsPlacementActive(available))
+        {
+            _openXrTakePressed = effectivePressed;
+            return;
+        }
+        if (effectivePressed == _openXrTakePressed)
+        {
+            return;
+        }
+
+        _openXrTakePressed = effectivePressed;
+        if (_localInteraction == null)
+        {
+            return;
+        }
+
+        try
+        {
+            Il2CppSystem.Action<bool> onTake = _localInteraction.onTake;
+            if (onTake == null)
+            {
+                return;
+            }
+
+            onTake.Invoke(effectivePressed);
+            if (effectivePressed && !_openXrTakeLogged)
+            {
+                _openXrTakeLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[TakeVR] first left-grip transition routed through " +
+                    "PlayerInteraction.onTake.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrTakeFailureLogged)
+            {
+                _openXrTakeFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[TakeVR] Controller take invocation failed: {exception}");
+            }
+        }
+    }
+
+    internal static void SetOpenXrRotateMode(
+        float leftGrip,
+        float rightGrip,
+        bool available)
+    {
+        bool placementActive = IsPlacementActive(available);
+
+        if (!placementActive)
+        {
+            _openXrRotateMode = false;
+            _openXrRotateStickArmed = true;
+            _openXrNextRotateAt = 0f;
+            return;
+        }
+
+        bool leftActive = leftGrip >= 0.75f;
+        bool rightActive = rightGrip >= 0.75f;
+        bool effectivePressed = leftActive || rightActive;
+        _openXrRotateMode = effectivePressed;
+        _openXrRotatePressed = effectivePressed;
+        if (!effectivePressed)
+        {
+            _openXrRotateStickArmed = true;
+            _openXrNextRotateAt = 0f;
+            return;
+        }
+
+        if (_localInteraction == null ||
+            (!_openXrRotateStickArmed && Time.unscaledTime < _openXrNextRotateAt))
+        {
+            return;
+        }
+
+        try
+        {
+            Il2CppSystem.Action<bool> onRotate = _localInteraction.onRotate;
+            if (onRotate == null)
+            {
+                return;
+            }
+
+            bool initialStep = _openXrRotateStickArmed;
+            // Right grip rotates clockwise; left grip rotates counter-clockwise.
+            // If both are held, the right grip wins and produces a stable result.
+            onRotate.Invoke(rightActive);
+            _openXrRotateStickArmed = false;
+            _openXrNextRotateAt = Time.unscaledTime +
+                (initialStep ? 0.35f : 0.12f);
+            if (!_openXrRotateLogged)
+            {
+                _openXrRotateLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[RotateVR] first grip rotation step routed through " +
+                    "PlayerInteraction.onRotate; right=clockwise; left=counter-clockwise.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrRotateFailureLogged)
+            {
+                _openXrRotateFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[RotateVR] Controller rotate invocation failed: {exception}");
+            }
+        }
+    }
+
+    private static bool IsPlacementActive(bool available)
+    {
+        if (!available || _localInteraction == null)
+        {
+            return false;
+        }
+
+        PlayerInstance player = _localInteraction.PlayerInstance;
+        PlayerObjectHolder holder =
+            player == null ? null : player.PlayerObjectHolder;
+        BoxInteraction boxInteraction =
+            player == null ? null : player.BoxInteraction;
+        FurniturePlacer furniturePlacer =
+            player == null ? null : player.FurniturePlacer;
+        return (holder != null && holder.PlacingMode) ||
+            (boxInteraction != null && boxInteraction.m_PlacingMode) ||
+            (furniturePlacer != null && furniturePlacer.PlacingMode);
+    }
+
+    internal static void SetOpenXrOpenCloseTrigger(float trigger, bool available)
+    {
+        bool effectivePressed = available &&
+            (_openXrOpenClosePressed ? trigger > 0.25f : trigger >= 0.75f);
+        bool risingEdge = effectivePressed && !_openXrOpenClosePressed;
+        bool fallingEdge = !effectivePressed && _openXrOpenClosePressed;
+        _openXrOpenClosePressed = effectivePressed;
+        if (_localInteraction == null)
+        {
+            _openXrOpenCloseUseHeld = false;
+            return;
+        }
+
+        try
+        {
+            if (fallingEdge && _openXrOpenCloseUseHeld)
+            {
+                _localInteraction.onUse?.Invoke(false);
+                _openXrOpenCloseUseHeld = false;
+            }
+
+            if (!risingEdge)
+            {
+                return;
+            }
+
+            PlayerInstance player = _localInteraction.PlayerInstance;
+            BoxInteraction boxInteraction =
+                player == null ? null : player.BoxInteraction;
+            if (boxInteraction == null || boxInteraction.m_Box == null)
+            {
+                return;
+            }
+
+            bool isOpen = boxInteraction.m_IsBoxOpen ||
+                boxInteraction.m_Box.IsOpen;
+            if (isOpen)
+            {
+                _localInteraction.onClose?.Invoke();
+            }
+            else
+            {
+                Il2CppSystem.Action<bool> onUse = _localInteraction.onUse;
+                if (onUse == null)
+                {
+                    return;
+                }
+                onUse.Invoke(true);
+                _openXrOpenCloseUseHeld = true;
+            }
+
+            if (!_openXrOpenCloseLogged)
+            {
+                _openXrOpenCloseLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[OpenCloseVR] first left-trigger box toggle routed " +
+                    $"through {(isOpen ? "PlayerInteraction.onClose" : "PlayerInteraction.onUse")}.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrOpenCloseFailureLogged)
+            {
+                _openXrOpenCloseFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[OpenCloseVR] Controller open/close invocation failed: " +
+                    exception);
+            }
+        }
+    }
+
+    internal static void SetOpenXrPauseButton(bool pressed, bool available)
+    {
+        if (!available)
+        {
+            _openXrPausePressed = false;
+            return;
+        }
+
+        bool risingEdge = pressed && !_openXrPausePressed;
+        _openXrPausePressed = pressed;
+        if (!risingEdge)
+        {
+            return;
+        }
+
+        try
+        {
+            if (TryInvokeOpenXrBack())
+            {
+                return;
+            }
+
+            if (!EscapeMenuManager.HasInstance)
+            {
+                return;
+            }
+
+            EscapeMenuManager manager = EscapeMenuManager.Instance;
+            if (manager == null)
+            {
+                return;
+            }
+
+            if (manager.IsPauseMenuOpened)
+            {
+                manager.Continue();
+            }
+            else
+            {
+                _pauseMethod ??= AccessTools.Method(
+                    typeof(EscapeMenuManager), "Pause");
+                if (_pauseMethod == null)
+                {
+                    throw new MissingMethodException(
+                        typeof(EscapeMenuManager).FullName, "Pause");
+                }
+                _pauseMethod.Invoke(manager, null);
+            }
+
+            if (!_openXrPauseLogged)
+            {
+                _openXrPauseLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[PauseVR] first right-secondary-button toggle routed " +
+                    "through EscapeMenuManager.Pause/Continue.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrPauseFailureLogged)
+            {
+                _openXrPauseFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[PauseVR] Controller pause invocation failed: {exception}");
+            }
+        }
+    }
+
+    internal static bool SetOpenXrCheckoutOpenCloseButton(
+        bool pressed,
+        bool available)
+    {
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        CheckoutInteraction checkout =
+            player == null ? null : player.CheckoutInteraction;
+        Interaction current = player == null ? null : player.CurrentInteraction;
+        bool activeCheckoutContext = checkout != null && checkout.Enable &&
+            current != null && current.Pointer == checkout.Pointer;
+        Checkout aimedCheckout = null;
+        if (available && checkout != null &&
+            D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray checkoutRay))
+        {
+            RaycastHit[] hits = Physics.RaycastAll(
+                checkoutRay,
+                4f,
+                Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Collide);
+            float nearestDistance = float.MaxValue;
+            foreach (RaycastHit hit in hits)
+            {
+                if (hit.collider == null || hit.distance >= nearestDistance)
+                {
+                    continue;
+                }
+
+                Checkout candidate = hit.collider.GetComponentInParent<Checkout>();
+                if (candidate != null)
+                {
+                    aimedCheckout = candidate;
+                    nearestDistance = hit.distance;
+                }
+            }
+        }
+        bool checkoutContext = available && checkout != null &&
+            (activeCheckoutContext || aimedCheckout != null);
+
+        if (!pressed)
+        {
+            _openXrCheckoutOpenClosePressed = false;
+            _openXrCheckoutOpenCloseOwnsButton = false;
+            return checkoutContext;
+        }
+
+        bool risingEdge = !_openXrCheckoutOpenClosePressed;
+        _openXrCheckoutOpenClosePressed = true;
+        if (!risingEdge)
+        {
+            return checkoutContext || _openXrCheckoutOpenCloseOwnsButton;
+        }
+
+        if (!checkoutContext)
+        {
+            return false;
+        }
+
+        _openXrCheckoutOpenCloseOwnsButton = true;
+        try
+        {
+            if (aimedCheckout != null &&
+                (checkout.Checkout == null ||
+                 checkout.Checkout.Pointer != aimedCheckout.Pointer))
+            {
+                checkout.SetCheckout(aimedCheckout);
+            }
+            checkout.OnOpenClose();
+            if (!_openXrCheckoutOpenCloseLogged)
+            {
+                _openXrCheckoutOpenCloseLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[CheckoutVR] left-secondary Y invoked the native " +
+                    "checkout open/close action.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrCheckoutOpenCloseFailureLogged)
+            {
+                _openXrCheckoutOpenCloseFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[CheckoutVR] Checkout open/close failed: {exception}");
+            }
+        }
+
+        return true;
+    }
+
+    internal static void SetOpenXrFinishDayButton(bool pressed, bool available)
+    {
+        if (!available)
+        {
+            _openXrFinishDayPressed = false;
+            return;
+        }
+
+        bool risingEdge = pressed && !_openXrFinishDayPressed;
+        _openXrFinishDayPressed = pressed;
+        if (!risingEdge || _localInteraction == null ||
+            _localInteraction.onFinishDay == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _localInteraction.onFinishDay.Invoke();
+            if (!_openXrFinishDayLogged)
+            {
+                _openXrFinishDayLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[FinishDayVR] left controller menu/back button invoked " +
+                    "PlayerInteraction.onFinishDay.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrFinishDayFailureLogged)
+            {
+                _openXrFinishDayFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[FinishDayVR] End-day action failed: {exception}");
+            }
+        }
+    }
+
+    internal static void SetOpenXrTakeBackMoney(
+        bool pressed,
+        bool available)
+    {
+        if (!available)
+        {
+            _openXrTakeBackMoneyPressed = false;
+            return;
+        }
+
+        bool risingEdge = pressed && !_openXrTakeBackMoneyPressed;
+        _openXrTakeBackMoneyPressed = pressed;
+        if (!risingEdge)
+        {
+            return;
+        }
+
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        CheckoutInteraction checkout =
+            player == null ? null : player.CheckoutInteraction;
+        if (checkout == null || !checkout.Enable || checkout.Checkout == null ||
+            (checkout.State != Checkout.State.PAYMENT_CASH &&
+             checkout.State != Checkout.State.CASHIER))
+        {
+            return;
+        }
+
+        try
+        {
+            if (D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+            {
+                MoneyPack[] moneyPacks = FindObjectsOfType<MoneyPack>(true);
+                MoneyPack nearest = null;
+                float nearestDistance = 0.35f;
+                foreach (MoneyPack candidate in moneyPacks)
+                {
+                    if (candidate == null || !candidate.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    Vector3 toCandidate = candidate.transform.position - ray.origin;
+                    float alongRay = Vector3.Dot(toCandidate, ray.direction);
+                    if (alongRay < 0f || alongRay > 10f)
+                    {
+                        continue;
+                    }
+
+                    float perpendicular = Vector3.Distance(
+                        candidate.transform.position,
+                        ray.GetPoint(alongRay));
+                    if (perpendicular <= nearestDistance)
+                    {
+                        nearestDistance = perpendicular;
+                        nearest = candidate;
+                    }
+                }
+
+                if (nearest != null)
+                {
+                    float before = checkout.Checkout.CollectedChange;
+                    checkout.Checkout.AddOrRemoveChange(nearest, false);
+                    float after = checkout.Checkout.CollectedChange;
+                    if (!_openXrTakeBackMoneyLogged)
+                    {
+                        _openXrTakeBackMoneyLogged = true;
+                        Plugin.Logger.LogInfo(
+                            "[CheckoutVR] LT+RT invoked Checkout.AddOrRemoveChange" +
+                            $"(add=false); collectedChange={before:F2}->{after:F2}.");
+                    }
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrTakeBackMoneyFailureLogged)
+            {
+                _openXrTakeBackMoneyFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[CheckoutVR] LT+RT remove-money action failed: {exception}");
+            }
+        }
+    }
+
+    private static bool TryInvokeOpenXrBack()
+    {
+        if (_localInteraction == null || !_localInteraction.InInteraction)
+        {
+            return false;
+        }
+
+        try
+        {
+            PlayerInstance player = _localInteraction.PlayerInstance;
+            Interaction current = player == null ? null : player.CurrentInteraction;
+            ComputerInteraction computer =
+                player == null ? null : player.ComputerInteraction;
+            TrashbagInteraction trashbag =
+                player == null ? null : player.TrashbagInteraction;
+
+            string route;
+            if (trashbag != null && trashbag.Enable)
+            {
+                trashbag.OnUse(false);
+                trashbag.DisableTrashBag();
+                _localInteraction.m_IsInteractionInputConsumed = false;
+                route = "TrashbagInteraction.DisableTrashBag";
+                if (!_openXrTrashBackLogged)
+                {
+                    _openXrTrashBackLogged = true;
+                    Plugin.Logger.LogInfo(
+                        "[TrashVR] right-secondary back disabled the active " +
+                        "trash bag and restored general interaction.");
+                }
+            }
+            else if (current != null && computer != null &&
+                current.Pointer == computer.Pointer)
+            {
+                computer.OnCancel();
+                route = "ComputerInteraction.OnCancel";
+            }
+            else if (_localInteraction.onBack != null)
+            {
+                _localInteraction.onBack.Invoke();
+                route = "PlayerInteraction.onBack";
+            }
+            else if (_localInteraction.onCancel != null)
+            {
+                _localInteraction.onCancel.Invoke();
+                route = "PlayerInteraction.onCancel";
+            }
+            else
+            {
+                // Do not open the pause menu while the game owns an active
+                // station/interaction, even if it has no registered exit action.
+                route = "no registered exit action";
+            }
+
+            if (!_openXrBackLogged)
+            {
+                _openXrBackLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[BackVR] first context-sensitive right-secondary-button " +
+                    $"press routed through {route}.");
+            }
+
+            return true;
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrBackFailureLogged)
+            {
+                _openXrBackFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[BackVR] Controller back invocation failed: {exception}");
+            }
+
+            // Preserve station focus after a failed exit instead of opening the
+            // pause menu on top of it.
+            return true;
+        }
+    }
+
+    internal static void SetOpenXrSmoothTurn(Vector2 stick, bool available)
+    {
+        const float deadzone = 0.20f;
+        const float degreesPerSecond = 90f;
+
+        if (!available || _localController == null)
+        {
+            return;
+        }
+
+        float horizontal = stick.x;
+        float magnitude = Mathf.Abs(horizontal);
+        if (magnitude <= deadzone)
+        {
+            return;
+        }
+
+        float scaledMagnitude = (magnitude - deadzone) / (1f - deadzone);
+        float degrees = Mathf.Sign(horizontal) * scaledMagnitude *
+            degreesPerSecond * Time.unscaledDeltaTime;
+        _localController.transform.Rotate(Vector3.up, degrees, Space.World);
+        if (!_openXrTurnLogged)
+        {
+            _openXrTurnLogged = true;
+            Plugin.Logger.LogInfo(
+                $"[SmoothTurn] firstTurn=applied; degreesPerSecond={degreesPerSecond:F0}; " +
+                "source=right-thumbstick; mode=analog-with-deadzone.");
+        }
+    }
+
+    internal static void SetOpenXrInteractionTrigger(bool pressed, bool available)
+    {
+        if (!available)
+        {
+            if (_openXrInteractionPressed && _localInteraction != null)
+            {
+                ReleaseOpenXrInteractionUse();
+            }
+            _openXrInteractionPressed = false;
+            _openXrEquipmentHoldTarget = null;
+            _openXrEquipmentHoldInvoked = false;
+            return;
+        }
+
+        bool risingEdge = pressed && !_openXrInteractionPressed;
+        bool fallingEdge = !pressed && _openXrInteractionPressed;
+        _openXrInteractionPressed = pressed;
+        if (risingEdge && _localInteraction != null)
+        {
+            IInteractable current = _localInteraction.CurrentInteractable;
+            if (IsMovableEquipment(current))
+            {
+                _openXrInteractionPressedAt = Time.unscaledTime;
+                _openXrEquipmentHoldTarget = current;
+                _openXrEquipmentHoldInvoked = false;
+                return;
+            }
+        }
+        if (fallingEdge && _localInteraction != null)
+        {
+            if (_openXrEquipmentHoldTarget != null)
+            {
+                if (!_openXrEquipmentHoldInvoked)
+                {
+                    // A short press retains the object's ordinary instant-use
+                    // behavior. The click is deferred until release solely so
+                    // a hold can be distinguished without opening the station.
+                    _localInteraction.ClickSimulate();
+                }
+                ReleaseOpenXrInteractionUse();
+                _openXrEquipmentHoldTarget = null;
+                _openXrEquipmentHoldInvoked = false;
+            }
+            else
+            {
+                ReleaseOpenXrInteractionUse();
+            }
+            if (!_openXrInteractionReleaseLogged)
+            {
+                _openXrInteractionReleaseLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[InteractionVR] right-trigger release mirrored native " +
+                    "input cleanup; consumed=false.");
+            }
+            return;
+        }
+
+        if (!risingEdge && _openXrEquipmentHoldTarget != null &&
+            !_openXrEquipmentHoldInvoked &&
+            Time.unscaledTime - _openXrInteractionPressedAt >=
+                EquipmentHoldThresholdSeconds)
+        {
+            _localInteraction.HoldClickSimulate();
+            _openXrEquipmentHoldInvoked = true;
+            Plugin.Logger.LogInfo(
+                "[FurnitureVR] native equipment hold invoked; " +
+                $"type={_openXrEquipmentHoldTarget.Type}; " +
+                $"target='{_openXrEquipmentHoldTarget}'.");
+            return;
+        }
+
+        if (!risingEdge || _localInteraction == null)
+        {
+            return;
+        }
+
+        try
+        {
+            CheckoutInteraction checkoutForLog =
+                _localInteraction == null || _localInteraction.PlayerInstance == null
+                    ? null
+                    : _localInteraction.PlayerInstance.CheckoutInteraction;
+            if (checkoutForLog != null && checkoutForLog.Enable &&
+                checkoutForLog.Checkout != null)
+            {
+                Plugin.Logger.LogInfo(
+                    $"[CheckoutVR] right-trigger context state={checkoutForLog.State}; " +
+                    $"currentMoney={(checkoutForLog.m_CurrentMoney != null)}; " +
+                    $"currentProduct={(checkoutForLog.m_CurrentProduct != null)}.");
+            }
+
+            if (TryInvokeControllerTrashbagUse())
+            {
+                return;
+            }
+
+            if (TryInvokeControllerMopUse())
+            {
+                return;
+            }
+
+            if (TryInvokeControllerCheckoutScan())
+            {
+                return;
+            }
+
+            if (TryOpenControllerPricingMenu())
+            {
+                return;
+            }
+
+            // When the bag is equipped, refresh its own garbage/bin target
+            // immediately before the click. The native component normally does
+            // this from its desktop-camera Update loop, which can leave the
+            // previous target cached between controller trigger presses.
+            TrashbagInteraction trashbag =
+                _localInteraction.PlayerInstance == null
+                    ? null
+                    : _localInteraction.PlayerInstance.TrashbagInteraction;
+            if (trashbag != null && trashbag.Enable)
+            {
+                if (TryBeginTrashbagRay(trashbag, out TrashbagRayOverride trashState))
+                {
+                    try
+                    {
+                        trashbag.CheckForInteraction();
+                    }
+                    finally
+                    {
+                        EndTrashbagRay(trashState);
+                    }
+                }
+            }
+
+            _localInteraction.ClickSimulate();
+            if (!_openXrInteractionLogged)
+            {
+                _openXrInteractionLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[InteractionVR] first right-trigger click routed through " +
+                    "PlayerInteraction.ClickSimulate.");
+            }
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError(
+                $"[InteractionVR] Controller click failed: {exception}");
+        }
+    }
+
+    private static bool IsMovableEquipment(IInteractable interactable)
+    {
+        if (interactable == null)
+        {
+            return false;
+        }
+
+        switch (interactable.Type)
+        {
+            case InteractactableType.CHECKOUT:
+            case InteractactableType.FURNITURE:
+            case InteractactableType.COMPUTER:
+            case InteractactableType.DISPLAY:
+            case InteractactableType.RACK:
+            case InteractactableType.CATEGORY_SIGN:
+            case InteractactableType.SECURITY_CAMERA:
+            case InteractactableType.STORE_LIGHT:
+            case InteractactableType.STORAGE_LIGHT:
+            case InteractactableType.VENDING_MACHINE:
+                return interactable.InteractionType == InteractionType.HOLD ||
+                    interactable.InteractionType == InteractionType.BOTH ||
+                    interactable.InteractionType == InteractionType.HOLD_SECONDARY ||
+                    interactable.InteractionType == InteractionType.ALL;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryInvokeControllerMopUse()
+    {
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        MopInteraction mop = FindObjectOfType<MopInteraction>(true);
+        if (mop == null || player == null || mop.m_PlayerInstance == null ||
+            mop.m_PlayerInstance.Pointer != player.Pointer || !mop.Enable ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        try
+        {
+            RaycastHit[] hits = Physics.RaycastAll(
+                ray,
+                Mathf.Max(2f, mop.m_MaxRaycastDistance),
+                mop.m_MopInteractionLayer,
+                QueryTriggerInteraction.Collide);
+            Array.Sort(hits, (left, right) =>
+                left.distance.CompareTo(right.distance));
+
+            Dirt dirt = null;
+            RaycastHit targetHit = default;
+            foreach (RaycastHit hit in hits)
+            {
+                if (hit.collider == null)
+                {
+                    continue;
+                }
+
+                dirt = hit.collider.GetComponentInParent<Dirt>();
+                if (dirt != null)
+                {
+                    targetHit = hit;
+                    break;
+                }
+            }
+
+            if (dirt != null)
+            {
+                _openXrMopTarget = dirt;
+                mop.SetCurrentDirt(dirt);
+                mop.m_IsFloorOrDirt = true;
+                mop.OnUse(true);
+                Plugin.Logger.LogInfo(
+                    $"[MopVR] direct controller use target=dirt; " +
+                    $"path='{GetHierarchyPath(dirt.transform)}'; " +
+                    $"distance={targetHit.distance:F2}.");
+            }
+            else
+            {
+                Plugin.Logger.LogInfo(
+                    $"[MopVR] direct controller use target=none; " +
+                    $"hits={hits.Length}; mask={(int)mop.m_MopInteractionLayer}; " +
+                    $"maxDistance={mop.m_MaxRaycastDistance:F2}.");
+            }
+
+            // The mop owns the trigger while equipped, including when the ray
+            // is between dirt patches; do not fall through to generic clicks.
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError($"[MopVR] direct controller use failed: {exception}");
+            return true;
+        }
+    }
+
+    private static bool TryInvokeControllerTrashbagUse()
+    {
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        TrashbagInteraction trashbag =
+            player == null ? null : player.TrashbagInteraction;
+        if (trashbag == null || !trashbag.Enable ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        try
+        {
+            RaycastHit[] hits = Physics.RaycastAll(
+                ray,
+                Mathf.Max(2f, trashbag.m_MaxRaycastDistance),
+                trashbag.m_TrashBagInteractionLayer,
+                QueryTriggerInteraction.Collide);
+            Array.Sort(hits, (left, right) =>
+                left.distance.CompareTo(right.distance));
+
+            Garbage garbage = null;
+            TrashBin trashBin = null;
+            RaycastHit targetHit = default;
+            foreach (RaycastHit hit in hits)
+            {
+                if (hit.collider == null)
+                {
+                    continue;
+                }
+
+                garbage = hit.collider.GetComponentInParent<Garbage>();
+                trashBin = hit.collider.GetComponentInParent<TrashBin>();
+                if (garbage != null || trashBin != null)
+                {
+                    targetHit = hit;
+                    break;
+                }
+            }
+
+            if (garbage != null)
+            {
+                trashbag.m_IsTrashCan = false;
+                trashbag.SetCurrentGarbage(garbage);
+                trashbag.OnUse(true);
+                Plugin.Logger.LogInfo(
+                    $"[TrashVR] direct controller use target=garbage; " +
+                    $"path='{GetHierarchyPath(garbage.transform)}'; " +
+                    $"distance={targetHit.distance:F2}.");
+                return true;
+            }
+
+            if (trashBin != null)
+            {
+                trashbag.m_Garbage = null;
+                trashbag.m_IsTrashCan = true;
+                trashbag.OnUse(true);
+                Plugin.Logger.LogInfo(
+                    $"[TrashVR] direct controller use target=trash-bin; " +
+                    $"path='{GetHierarchyPath(trashBin.transform)}'; " +
+                    $"distance={targetHit.distance:F2}.");
+                return true;
+            }
+
+            string firstHitPath = hits.Length > 0 && hits[0].collider != null
+                ? GetHierarchyPath(hits[0].collider.transform)
+                : "none";
+            Plugin.Logger.LogInfo(
+                $"[TrashVR] direct controller use target=none; hits={hits.Length}; " +
+                $"firstHit='{firstHitPath}'; " +
+                $"mask={(int)trashbag.m_TrashBagInteractionLayer}; " +
+                $"maxDistance={trashbag.m_MaxRaycastDistance:F2}.");
+
+            // The bag owns the trigger while equipped. Do not let the generic
+            // interaction path act on an unrelated object through the same ray.
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError(
+                $"[TrashVR] direct controller use failed: {exception}");
+            return true;
+        }
+    }
+
+    private static bool TryInvokeControllerCheckoutScan()
+    {
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        CheckoutInteraction checkout =
+            player == null ? null : player.CheckoutInteraction;
+        if (checkout == null || !checkout.Enable || checkout.Checkout == null ||
+            (checkout.State != Checkout.State.SCANNING &&
+             checkout.State != Checkout.State.CUSTOMER_HANDING_CASH &&
+             checkout.State != Checkout.State.CUSTOMER_HANDING_CARD &&
+             checkout.State != Checkout.State.PAYMENT_CASH &&
+             checkout.State != Checkout.State.CASHIER))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (checkout.State == Checkout.State.CUSTOMER_HANDING_CASH ||
+                checkout.State == Checkout.State.CUSTOMER_HANDING_CARD)
+            {
+                if (D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray paymentRay))
+                {
+                    MoneyPack money = null;
+                    RaycastHit[] paymentHits = Physics.RaycastAll(
+                        paymentRay,
+                        10f,
+                        Physics.DefaultRaycastLayers,
+                        QueryTriggerInteraction.Collide);
+                    foreach (RaycastHit paymentHit in paymentHits)
+                    {
+                        if (paymentHit.collider == null)
+                        {
+                            continue;
+                        }
+
+                        money = paymentHit.collider.GetComponentInParent<MoneyPack>();
+                        if (money != null)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (money == null)
+                    {
+                        MoneyPack[] paymentPacks = FindObjectsOfType<MoneyPack>(true);
+                        float nearestPerpendicular = 0.35f;
+                        foreach (MoneyPack candidate in paymentPacks)
+                        {
+                            if (candidate == null ||
+                                !candidate.gameObject.activeInHierarchy)
+                            {
+                                continue;
+                            }
+
+                            Vector3 toCandidate =
+                                candidate.transform.position - paymentRay.origin;
+                            float alongRay =
+                                Vector3.Dot(toCandidate, paymentRay.direction);
+                            if (alongRay < 0f || alongRay > 10f)
+                            {
+                                continue;
+                            }
+
+                            float perpendicular = Vector3.Distance(
+                                candidate.transform.position,
+                                paymentRay.GetPoint(alongRay));
+                            if (perpendicular <= nearestPerpendicular)
+                            {
+                                nearestPerpendicular = perpendicular;
+                                money = candidate;
+                            }
+                        }
+                    }
+
+                    if (money != null)
+                    {
+                        checkout.m_CurrentMoney = money;
+                    }
+                }
+                checkout.InteractWithCustomerPayment();
+                if (!_openXrCheckoutPaymentLogged)
+                {
+                    _openXrCheckoutPaymentLogged = true;
+                    Plugin.Logger.LogInfo(
+                        "[CheckoutVR] right trigger invoked the native " +
+                        "customer-payment handoff action.");
+                }
+                return true;
+            }
+
+            if (checkout.State == Checkout.State.PAYMENT_CASH ||
+                checkout.State == Checkout.State.CASHIER)
+            {
+                if (!D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray changeRay))
+                {
+                    return false;
+                }
+
+                RaycastHit[] changeHits = Physics.RaycastAll(
+                    changeRay,
+                    10f,
+                    Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Collide);
+                MoneyPack change = null;
+                foreach (RaycastHit changeHit in changeHits)
+                {
+                    if (changeHit.collider == null)
+                    {
+                        continue;
+                    }
+
+                    change = changeHit.collider.GetComponentInParent<MoneyPack>();
+                    if (change != null)
+                    {
+                        break;
+                    }
+                }
+                MoneyPack[] moneyPacks = FindObjectsOfType<MoneyPack>(true);
+                float nearestPerpendicular = float.MaxValue;
+                float nearestAlongRay = 0f;
+                MoneyPack nearestChange = null;
+                foreach (MoneyPack candidate in moneyPacks)
+                {
+                    if (candidate == null || !candidate.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    Vector3 toCandidate = candidate.transform.position - changeRay.origin;
+                    float alongRay = Vector3.Dot(toCandidate, changeRay.direction);
+                    if (alongRay < 0f || alongRay > 10f)
+                    {
+                        continue;
+                    }
+
+                    float perpendicular = Vector3.Distance(
+                        candidate.transform.position,
+                        changeRay.GetPoint(alongRay));
+                    if (perpendicular < nearestPerpendicular)
+                    {
+                        nearestPerpendicular = perpendicular;
+                        nearestAlongRay = alongRay;
+                        nearestChange = candidate;
+                    }
+                }
+                if (change == null && nearestChange != null &&
+                    nearestPerpendicular <= 0.35f)
+                {
+                    change = nearestChange;
+                }
+                if (!_openXrCheckoutChangeDiagnosticsLogged)
+                {
+                    _openXrCheckoutChangeDiagnosticsLogged = true;
+                    string firstHit = changeHits.Length == 0 ||
+                        changeHits[0].collider == null
+                            ? "<none>"
+                            : $"{changeHits[0].collider.name}/" +
+                              $"layer={changeHits[0].collider.gameObject.layer}";
+                    Plugin.Logger.LogInfo(
+                        $"[CheckoutVR] change diagnostics: hits={changeHits.Length}; " +
+                        $"firstHit='{firstHit}'; moneyPacks={moneyPacks.Length}; " +
+                        $"nearestPerpendicular={nearestPerpendicular:F3}; " +
+                        $"nearestAlongRay={nearestAlongRay:F3}; selected={(change != null)}.");
+                }
+                if (change == null)
+                {
+                    return false;
+                }
+
+                checkout.m_CurrentMoney = change;
+                checkout.InteractWithMoney(true);
+                if (!_openXrCheckoutChangeLogged)
+                {
+                    _openXrCheckoutChangeLogged = true;
+                    Plugin.Logger.LogInfo(
+                        "[CheckoutVR] right trigger invoked the native " +
+                        "add-to-change action.");
+                }
+                return true;
+            }
+
+            if (!D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray) ||
+                !Physics.Raycast(
+                    ray,
+                    out RaycastHit hit,
+                    checkout.m_MaxRaycastDistance_ForScanning,
+                    checkout.m_ProductLayer,
+                    QueryTriggerInteraction.Collide))
+            {
+                return true;
+            }
+
+            Product product = hit.collider == null
+                ? null
+                : hit.collider.GetComponentInParent<Product>();
+            if (product == null || product.m_Checkout == null ||
+                product.m_Checkout.Pointer != checkout.Checkout.Pointer)
+            {
+                return true;
+            }
+
+            checkout.m_CurrentProduct = product;
+            product.Scan();
+            if (!_openXrCheckoutScanLogged)
+            {
+                _openXrCheckoutScanLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[CheckoutVR] right trigger scanned the controller-hit " +
+                    "Product directly during Checkout.State.SCANNING.");
+            }
+            return true;
+        }
+        catch (Exception exception)
+        {
+            bool paymentState =
+                checkout.State == Checkout.State.CUSTOMER_HANDING_CASH ||
+                checkout.State == Checkout.State.CUSTOMER_HANDING_CARD ||
+                checkout.State == Checkout.State.PAYMENT_CASH;
+            if (paymentState && !_openXrCheckoutPaymentFailureLogged)
+            {
+                _openXrCheckoutPaymentFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[CheckoutVR] Customer-payment handoff failed: {exception}");
+            }
+            else if (!paymentState && !_openXrCheckoutScanFailureLogged)
+            {
+                _openXrCheckoutScanFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[CheckoutVR] Direct product scan failed: {exception}");
+            }
+            return true;
+        }
+    }
+
+    private static bool TryInvokeControllerCheckoutApproval()
+    {
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        CheckoutInteraction checkout =
+            player == null ? null : player.CheckoutInteraction;
+        if (checkout == null || !checkout.Enable || checkout.Checkout == null ||
+            (checkout.State != Checkout.State.PAYMENT_CASH &&
+             checkout.State != Checkout.State.PAYMENT_CREDIT_CARD &&
+             checkout.State != Checkout.State.CASHIER))
+        {
+            return false;
+        }
+
+        try
+        {
+            Plugin.Logger.LogInfo(
+                $"[CheckoutVR] right-primary context state={checkout.State}; " +
+                "attempting native approval.");
+            if (checkout.State == Checkout.State.PAYMENT_CREDIT_CARD)
+            {
+                PosTerminal terminal = checkout.m_CurrentPosTerminal;
+                if (terminal == null &&
+                    D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+                {
+                    RaycastHit[] hits = Physics.RaycastAll(
+                        ray,
+                        10f,
+                        Physics.DefaultRaycastLayers,
+                        QueryTriggerInteraction.Collide);
+                    foreach (RaycastHit hit in hits)
+                    {
+                        if (hit.collider == null)
+                        {
+                            continue;
+                        }
+
+                        terminal = hit.collider.GetComponentInParent<PosTerminal>();
+                        if (terminal != null)
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                if (terminal == null)
+                {
+                    return false;
+                }
+
+                terminal.Approve();
+            }
+            else
+            {
+                checkout.OnApproveCheckout();
+            }
+            if (!_openXrCheckoutApproveLogged)
+            {
+                _openXrCheckoutApproveLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[CheckoutVR] right primary button invoked the native " +
+                    (checkout.State == Checkout.State.PAYMENT_CREDIT_CARD
+                        ? "card-terminal approval action."
+                        : "checkout approval action."));
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrCheckoutApproveFailureLogged)
+            {
+                _openXrCheckoutApproveFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[CheckoutVR] Checkout approval failed: {exception}");
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryOpenControllerPricingMenu()
+    {
+        try
+        {
+            IInteractable current = _localInteraction.CurrentInteractable;
+            PriceTag priceTag = current == null
+                ? null
+                : current.TryCast<PriceTag>();
+            if (priceTag == null || !priceTag.Enabled)
+            {
+                return false;
+            }
+
+            SettingPriceCanvas canvas =
+                FindObjectOfType<SettingPriceCanvas>(true);
+            if (canvas == null)
+            {
+                return false;
+            }
+
+            canvas.OpenMenu(priceTag);
+            if (!_openXrPricingLogged)
+            {
+                _openXrPricingLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[PricingVR] right-trigger price-tag selection opened " +
+                    "the native SettingPriceCanvas.");
+            }
+            return true;
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrPricingFailureLogged)
+            {
+                _openXrPricingFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[PricingVR] Price-tag selection failed: {exception}");
+            }
+            return false;
+        }
+    }
+
+    private static void ReleaseOpenXrInteractionUse()
+    {
+        _localInteraction.m_IsInteractionInputConsumed = false;
+        PlayerInstance player = _localInteraction.PlayerInstance;
+        BoxInteraction boxInteraction =
+            player == null ? null : player.BoxInteraction;
+        if (boxInteraction != null && boxInteraction.m_holdingUse)
+        {
+            boxInteraction.m_holdingUse = false;
+            if (!_openXrBoxUseReleaseLogged)
+            {
+                _openXrBoxUseReleaseLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[StockingVR] right-trigger release cleared " +
+                    "BoxInteraction.m_holdingUse.");
+            }
+        }
+        TrashbagInteraction trashbagInteraction =
+            player == null ? null : player.TrashbagInteraction;
+        if (trashbagInteraction != null && trashbagInteraction.Enable)
+        {
+            trashbagInteraction.OnUse(false);
+            if (!_openXrTrashUseReleaseLogged)
+            {
+                _openXrTrashUseReleaseLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[TrashVR] right-trigger release routed through " +
+                    "TrashbagInteraction.OnUse(false).");
+            }
+        }
+        MopInteraction mopInteraction =
+            player == null ? null : FindObjectOfType<MopInteraction>(true);
+        if (mopInteraction != null && mopInteraction.Enable &&
+            mopInteraction.m_PlayerInstance != null &&
+            player != null &&
+            mopInteraction.m_PlayerInstance.Pointer == player.Pointer)
+        {
+            if (_openXrMopTarget != null)
+            {
+                mopInteraction.CleanDirt(_openXrMopTarget);
+                _openXrMopTarget = null;
+            }
+            mopInteraction.OnUse(false);
+        }
+    }
+
+    internal static void ApplyOpenXrBoxInteractionRay(
+        BoxInteraction interaction)
+    {
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        if (interaction == null || player == null ||
+            player.BoxInteraction == null ||
+            interaction.Pointer != player.BoxInteraction.Pointer ||
+            player.PlayerObjectHolder == null ||
+            player.PlayerObjectHolder.CurrentObject == null ||
+            interaction.m_Box == null ||
+            !(interaction.m_IsBoxOpen || interaction.m_Box.IsOpen) ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+        {
+            return;
+        }
+
+        interaction.m_Ray = ray;
+        if (!_openXrBoxAimLogged)
+        {
+            _openXrBoxAimLogged = true;
+            Plugin.Logger.LogInfo(
+                "[StockingVR] BoxInteraction.CheckForInteraction ray " +
+                "redirected through the right-controller aim pose.");
+        }
+    }
+
+    internal static bool TryBeginBoxInteractionRay(
+        BoxInteraction interaction,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        if (interaction == null || player == null ||
+            player.BoxInteraction == null ||
+            interaction.Pointer != player.BoxInteraction.Pointer ||
+            player.PlayerObjectHolder == null ||
+            player.PlayerObjectHolder.CurrentObject == null ||
+            interaction.m_Box == null ||
+            !(interaction.m_IsBoxOpen || interaction.m_Box.IsOpen) ||
+            interaction.m_MainCamera == null ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        Camera camera = interaction.m_MainCamera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
+
+        // BoxInteraction rebuilds m_Ray from m_MainCamera inside its native
+        // check methods. Seed the field too, then keep the camera redirected
+        // until the check has completed.
+        interaction.m_Ray = ray;
+        return true;
+    }
+
+    internal static void SetOpenXrToolWheel(
+        bool pressed,
+        Vector2 selection,
+        bool available)
+    {
+        bool risingEdge = pressed && !_openXrToolWheelPressed;
+        bool fallingEdge = !pressed && _openXrToolWheelPressed;
+        _openXrToolWheelPressed = available && pressed;
+
+        try
+        {
+            if (!available)
+            {
+                CloseOpenXrToolWheel(false);
+                return;
+            }
+
+            if (risingEdge)
+            {
+                _toolWheelController ??=
+                    FindObjectOfType<__Project__.Scripts.UI.WeaponWheelController>(true);
+                if (_toolWheelController == null ||
+                    _toolWheelController.m_WeaponWheel == null)
+                {
+                    return;
+                }
+
+                _toolWheelInput =
+                    _toolWheelController.m_WeaponWheel.GetComponent<
+                        ShellanderGames.WeaponWheel.SgWeaponWheelInput>() ??
+                    _toolWheelController.m_WeaponWheel.GetComponentInParent<
+                        ShellanderGames.WeaponWheel.SgWeaponWheelInput>(true) ??
+                    FindObjectOfType<
+                        ShellanderGames.WeaponWheel.SgWeaponWheelInput>(true);
+                if (_toolWheelInput != null)
+                {
+                    _toolWheelInputWasEnabled = _toolWheelInput.enabled;
+                    _toolWheelInput.enabled = false;
+                }
+                _openXrToolWheelHasSelection = false;
+                _toolWheelController.m_WeaponWheel.IsVisible = true;
+                _openXrToolWheelOwnsVisibility = true;
+                if (!_openXrToolWheelLogged)
+                {
+                    _openXrToolWheelLogged = true;
+                    Plugin.Logger.LogInfo(
+                        "[ToolWheelVR] left-secondary hold opened the game's " +
+                        "tool wheel; selection=right-thumbstick; release=select.");
+                }
+            }
+
+            if (_openXrToolWheelOwnsVisibility &&
+                _toolWheelController != null &&
+                _toolWheelController.m_WeaponWheel != null)
+            {
+                if (!_toolWheelController.m_WeaponWheel.IsVisible)
+                {
+                    _toolWheelController.m_WeaponWheel.IsVisible = true;
+                }
+                const float selectionDeadzone = 0.20f;
+                if (selection.magnitude > selectionDeadzone)
+                {
+                    float angle = Mathf.Atan2(selection.x, selection.y) *
+                        Mathf.Rad2Deg;
+                    if (angle < 0f)
+                    {
+                        angle += 360f;
+                    }
+                    _toolWheelController.m_WeaponWheel.HighlightClosest(angle);
+                    _openXrToolWheelHasSelection = true;
+                }
+
+                if (fallingEdge)
+                {
+                    CloseOpenXrToolWheel(true);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            _openXrToolWheelOwnsVisibility = false;
+            RestoreToolWheelInput();
+            if (!_openXrToolWheelFailureLogged)
+            {
+                _openXrToolWheelFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[ToolWheelVR] Controller tool-wheel mapping failed: {exception}");
+            }
+        }
+    }
+
+    private static void CloseOpenXrToolWheel(bool selectHighlighted)
+    {
+        if (!_openXrToolWheelOwnsVisibility || _toolWheelController == null ||
+            _toolWheelController.m_WeaponWheel == null)
+        {
+            _openXrToolWheelOwnsVisibility = false;
+            return;
+        }
+
+        if (selectHighlighted && _openXrToolWheelHasSelection)
+        {
+            _toolWheelController.m_WeaponWheel.SelectHighlighted();
+        }
+        _toolWheelController.m_WeaponWheel.IsVisible = false;
+        _openXrToolWheelOwnsVisibility = false;
+        _openXrToolWheelHasSelection = false;
+        RestoreToolWheelInput();
+    }
+
+    private static void RestoreToolWheelInput()
+    {
+        if (_toolWheelInput != null)
+        {
+            _toolWheelInput.enabled = _toolWheelInputWasEnabled;
+        }
+        _toolWheelInput = null;
+        _toolWheelInputWasEnabled = false;
+    }
+
+    internal static bool TryBeginControllerRay(
+        PlayerInteraction interaction,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        if (_localInteraction == null || interaction == null ||
+            interaction != _localInteraction ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray) ||
+            interaction.m_MainCamera == null)
+        {
+            return false;
+        }
+
+        Camera camera = interaction.m_MainCamera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
+        // ClickSimulate consumes the cached interaction ray rather than
+        // necessarily re-running PlayerInteraction.Raycast immediately.
+        // Keep that native field synchronized with the controller pose so
+        // targets remain selectable while the trash bag is active.
+        interaction.m_Ray = ray;
+        return true;
+    }
+
+    internal static bool TryBeginTrashbagRay(
+        TrashbagInteraction interaction,
+        out TrashbagRayOverride state)
+    {
+        state = default;
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        TrashbagInteraction localTrashbag =
+            player == null ? null : player.TrashbagInteraction;
+        if (interaction == null || localTrashbag == null ||
+            interaction.Pointer != localTrashbag.Pointer ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        // The trash component has used more than one camera across game builds
+        // (main/tool camera). Redirect every camera field so both garbage and
+        // trash-can checks use the controller ray, then restore them immediately
+        // after CheckForInteraction returns.
+        FieldInfo[] fields = interaction.GetType().GetFields(
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        var cameras = new System.Collections.Generic.List<Camera>();
+        var positions = new System.Collections.Generic.List<Vector3>();
+        var rotations = new System.Collections.Generic.List<Quaternion>();
+        Quaternion aimRotation = Quaternion.LookRotation(ray.direction, Vector3.up);
+        foreach (FieldInfo field in fields)
+        {
+            if (!typeof(Camera).IsAssignableFrom(field.FieldType))
+            {
+                continue;
+            }
+
+            Camera camera = field.GetValue(interaction) as Camera;
+            if (camera == null || cameras.Contains(camera))
+            {
+                continue;
+            }
+
+            cameras.Add(camera);
+            positions.Add(camera.transform.position);
+            rotations.Add(camera.transform.rotation);
+            camera.transform.SetPositionAndRotation(ray.origin, aimRotation);
+        }
+
+        if (cameras.Count == 0)
+        {
+            return false;
+        }
+
+        state = new TrashbagRayOverride(
+            cameras.ToArray(), positions.ToArray(), rotations.ToArray(), true);
+        return true;
+    }
+
+    internal static void EndTrashbagRay(TrashbagRayOverride state)
+    {
+        if (!state.Applied || state.Cameras == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < state.Cameras.Length; i++)
+        {
+            Camera camera = state.Cameras[i];
+            if (camera != null)
+            {
+                camera.transform.SetPositionAndRotation(
+                    state.Positions[i], state.Rotations[i]);
+            }
+        }
+    }
+
+    internal static void EndControllerRay(ControllerRayOverride state)
+    {
+        if (!state.Applied || state.Camera == null)
+        {
+            return;
+        }
+
+        state.Camera.transform.SetPositionAndRotation(
+            state.OriginalPosition,
+            state.OriginalRotation);
+    }
+
+    internal static bool TryBeginPlacementRay(
+        PlayerObjectHolder holder,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        if (_localInteraction == null || holder == null ||
+            holder.m_PlayerInstance == null ||
+            _localInteraction.PlayerInstance == null ||
+            holder.m_PlayerInstance.Pointer !=
+                _localInteraction.PlayerInstance.Pointer ||
+            !holder.PlacingMode || holder.m_Camera == null ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        Camera camera = holder.m_Camera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
+
+        if (!_openXrPlacementRayLogged)
+        {
+            _openXrPlacementRayLogged = true;
+            Plugin.Logger.LogInfo(
+                "[PlacementVR] PlayerObjectHolder placing ray redirected " +
+                "through the right-controller aim pose.");
+        }
+        return true;
+    }
+
+    internal static bool TryBeginFurniturePlacementRay(
+        FurniturePlacer placer,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        if (placer == null || player == null ||
+            placer.OwnPlayerInstance == null ||
+            placer.OwnPlayerInstance.Pointer != player.Pointer ||
+            !placer.PlacingMode || placer.m_Camera == null ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        Camera camera = placer.m_Camera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
+        placer.m_Ray = ray;
+
+        if (!_openXrPlacementRayLogged)
+        {
+            _openXrPlacementRayLogged = true;
+            Plugin.Logger.LogInfo(
+                "[PlacementVR] FurniturePlacer placing ray redirected " +
+                "through the right-controller aim pose.");
+        }
+        return true;
+    }
+
+    internal static bool TryBeginCheckoutRay(
+        CheckoutInteraction interaction,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        if (interaction == null || player == null ||
+            player.CheckoutInteraction == null ||
+            interaction.Pointer != player.CheckoutInteraction.Pointer ||
+            !interaction.Enable || interaction.m_MainCamera == null ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        Camera camera = interaction.m_MainCamera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
+        interaction.m_Ray = ray;
+
+        if (!_openXrCheckoutAimLogged)
+        {
+            _openXrCheckoutAimLogged = true;
+            Plugin.Logger.LogInfo(
+                "[CheckoutVR] checkout product ray redirected through " +
+                "the right-controller aim pose.");
+        }
+        return true;
+    }
+
+    internal readonly struct ControllerRayOverride
+    {
+        public ControllerRayOverride(
+            Camera camera,
+            Vector3 originalPosition,
+            Quaternion originalRotation,
+            bool applied)
+        {
+            Camera = camera;
+            OriginalPosition = originalPosition;
+            OriginalRotation = originalRotation;
+            Applied = applied;
+        }
+
+        public Camera Camera { get; }
+        public Vector3 OriginalPosition { get; }
+        public Quaternion OriginalRotation { get; }
+        public bool Applied { get; }
+    }
+
+    internal readonly struct TrashbagRayOverride
+    {
+        public TrashbagRayOverride(
+            Camera[] cameras,
+            Vector3[] positions,
+            Quaternion[] rotations,
+            bool applied)
+        {
+            Cameras = cameras;
+            Positions = positions;
+            Rotations = rotations;
+            Applied = applied;
+        }
+
+        public Camera[] Cameras { get; }
+        public Vector3[] Positions { get; }
+        public Quaternion[] Rotations { get; }
+        public bool Applied { get; }
+    }
+
+    internal static bool TryBeginOpenXrMove(
+        FirstPersonController controller,
+        out OpenXrMoveOverride state)
+    {
+        state = default;
+        if (!_openXrLocomotionAvailable || _localController == null ||
+            controller == null || controller.Pointer != _localController.Pointer ||
+            !controller.MovementInteraction)
+        {
+            return false;
+        }
+
+        InputActions input = controller.m_InputActions;
+        if (input == null)
+        {
+            return false;
+        }
+
+        Vector3 headForward = _openXrHeadRotation * Vector3.forward;
+        headForward.y = 0f;
+        if (headForward.sqrMagnitude < 0.0001f)
+        {
+            return false;
+        }
+        headForward.Normalize();
+        Vector3 headRight = Vector3.Cross(Vector3.up, headForward).normalized;
+        Vector3 desiredWorld =
+            headRight * _openXrMove.x + headForward * _openXrMove.y;
+        Vector3 desiredLocal =
+            Quaternion.Inverse(controller.transform.rotation) * desiredWorld;
+        Vector2 injectedMove = new Vector2(desiredLocal.x, desiredLocal.z);
+
+        state = new OpenXrMoveOverride(
+            controller,
+            input,
+            input.Move,
+            input.m_AnalogMovement,
+            input.m_Sprint,
+            input.m_gamepadSprint,
+            controller.MoveSpeed,
+            _openXrSprint,
+            true);
+        input.MoveInput(injectedMove);
+        input.m_AnalogMovement = true;
+        input.m_Sprint = _openXrSprint || state.OriginalSprint;
+        if (state.MoveSpeedOverridden)
+        {
+            controller.MoveSpeed = controller.SprintSpeed;
+        }
+
+        if (_openXrSprint && !_openXrSprintLogged)
+        {
+            _openXrSprintLogged = true;
+            Plugin.Logger.LogInfo(
+                "[SprintVR] source=left-thumbstick-click; " +
+                $"route=MoveSpeed promotion ({state.OriginalMoveSpeed:F2}->" +
+                $"{controller.SprintSpeed:F2}) plus InputActions.m_Sprint; " +
+                "mode=hold; unity-last-input-device-independent=true.");
+        }
+
+        if (!_openXrLocomotionLogged)
+        {
+            _openXrLocomotionLogged = true;
+            Plugin.Logger.LogInfo(
+                $"[Locomotion] firstMove={injectedMove}; " +
+                "source=left-thumbstick; space=hmd-yaw; " +
+                "route=InputActions.MoveInput; originalInputRestored=true.");
+        }
+        return true;
+    }
+
+    internal static void EndOpenXrMove(OpenXrMoveOverride state)
+    {
+        if (!state.Applied || state.Input == null)
+        {
+            return;
+        }
+        state.Input.MoveInput(state.OriginalMove);
+        state.Input.m_AnalogMovement = state.OriginalAnalogMovement;
+        state.Input.m_Sprint = state.OriginalSprint;
+        state.Input.m_gamepadSprint = state.OriginalGamepadSprint;
+        if (state.MoveSpeedOverridden && state.Controller != null)
+        {
+            state.Controller.MoveSpeed = state.OriginalMoveSpeed;
+        }
+    }
+
+    internal readonly struct OpenXrMoveOverride
+    {
+        public OpenXrMoveOverride(
+            FirstPersonController controller,
+            InputActions input,
+            Vector2 originalMove,
+            bool originalAnalogMovement,
+            bool originalSprint,
+            bool originalGamepadSprint,
+            float originalMoveSpeed,
+            bool moveSpeedOverridden,
+            bool applied)
+        {
+            Controller = controller;
+            Input = input;
+            OriginalMove = originalMove;
+            OriginalAnalogMovement = originalAnalogMovement;
+            OriginalSprint = originalSprint;
+            OriginalGamepadSprint = originalGamepadSprint;
+            OriginalMoveSpeed = originalMoveSpeed;
+            MoveSpeedOverridden = moveSpeedOverridden;
+            Applied = applied;
+        }
+
+        public FirstPersonController Controller { get; }
+        public InputActions Input { get; }
+        public Vector2 OriginalMove { get; }
+        public bool OriginalAnalogMovement { get; }
+        public bool OriginalSprint { get; }
+        public bool OriginalGamepadSprint { get; }
+        public float OriginalMoveSpeed { get; }
+        public bool MoveSpeedOverridden { get; }
+        public bool Applied { get; }
+    }
+
+    private static void ResolveLocalPlayer()
+    {
+        try
+        {
+            PlayerManager manager = FindObjectOfType<PlayerManager>(true);
+            PlayerInstance localPlayer = manager == null ? null : manager.LocalPlayer;
+            FirstPersonController controller =
+                localPlayer == null ? null : localPlayer.FirstPersonController;
+            GameObject cameraTarget =
+                controller == null ? null : controller.CinemachineCameraTarget;
+
+            if (controller == null || cameraTarget == null)
+            {
+                Plugin.Logger.LogWarning(
+                    "[GameplayVR] Waiting for PlayerManager.LocalPlayer camera target.");
+                return;
+            }
+
+            _localController = controller;
+            _localInteraction = localPlayer.PlayerInteraction;
+            _toolWheelController =
+                FindObjectOfType<__Project__.Scripts.UI.WeaponWheelController>(true);
+            _viewBase = cameraTarget.transform;
+            ++_bindingVersion;
+
+            Plugin.Logger.LogInfo(
+                $"[GameplayVR] localPlayer='{GetHierarchyPath(localPlayer.transform)}'; " +
+                $"controller='{GetHierarchyPath(controller.transform)}'; " +
+                $"viewBase='{GetHierarchyPath(_viewBase)}'; bindingVersion={_bindingVersion}.");
+            Plugin.Logger.LogInfo(
+                $"[GameplayVR] cameraInteraction={controller.CameraInteraction}; " +
+                $"movementInteraction={controller.MovementInteraction}.");
+            Plugin.Logger.LogInfo("[GameplayVR] desktopCameraRotationSuppressed=true");
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError($"[GameplayVR] Local-player binding failed: {exception}");
+        }
+    }
+
+    private static void ClearBinding()
+    {
+        if (_localController == null && _viewBase == null)
+        {
+            return;
+        }
+
+        _localController = null;
+        _localInteraction = null;
+        _viewBase = null;
+        _suppressionObserved = false;
+        _openXrMove = Vector2.zero;
+        _openXrLocomotionAvailable = false;
+        _openXrLocomotionLogged = false;
+        _openXrSprint = false;
+        _openXrSprintLogged = false;
+        _openXrJumpPressed = false;
+        _openXrJumpLogged = false;
+        _openXrJumpFailureLogged = false;
+        _openXrCheckoutApproveLogged = false;
+        _openXrCheckoutApproveFailureLogged = false;
+        _openXrCheckoutOpenClosePressed = false;
+        _openXrCheckoutOpenCloseOwnsButton = false;
+        _openXrCheckoutOpenCloseLogged = false;
+        _openXrCheckoutOpenCloseFailureLogged = false;
+        _openXrDropPressed = false;
+        _openXrDropLogged = false;
+        _openXrDropFailureLogged = false;
+        _openXrPlacementRayLogged = false;
+        _openXrThrowPressed = false;
+        _openXrThrowLogged = false;
+        _openXrThrowFailureLogged = false;
+        _openXrTakePressed = false;
+        _openXrTakeLogged = false;
+        _openXrTakeFailureLogged = false;
+        _openXrRotatePressed = false;
+        _openXrRotateMode = false;
+        _openXrRotateStickArmed = true;
+        _openXrNextRotateAt = 0f;
+        _openXrRotateLogged = false;
+        _openXrRotateFailureLogged = false;
+        _openXrOpenClosePressed = false;
+        _openXrOpenCloseUseHeld = false;
+        _openXrOpenCloseLogged = false;
+        _openXrOpenCloseFailureLogged = false;
+        _openXrPausePressed = false;
+        _openXrPauseLogged = false;
+        _openXrPauseFailureLogged = false;
+        _openXrBackLogged = false;
+        _openXrBackFailureLogged = false;
+        _openXrFinishDayPressed = false;
+        _openXrFinishDayLogged = false;
+        _openXrFinishDayFailureLogged = false;
+        _openXrTakeBackMoneyPressed = false;
+        _openXrTakeBackMoneyLogged = false;
+        _openXrTakeBackMoneyFailureLogged = false;
+        _openXrTurnLogged = false;
+        _openXrInteractionPressed = false;
+        _openXrInteractionLogged = false;
+        _openXrInteractionReleaseLogged = false;
+        _openXrPricingLogged = false;
+        _openXrPricingFailureLogged = false;
+        _openXrBoxUseReleaseLogged = false;
+        _openXrTrashUseReleaseLogged = false;
+        _openXrTrashBackLogged = false;
+        _openXrMopTarget = null;
+        _openXrBoxAimLogged = false;
+        _openXrCheckoutAimLogged = false;
+        _openXrCheckoutScanLogged = false;
+        _openXrCheckoutScanFailureLogged = false;
+        _openXrCheckoutPaymentLogged = false;
+        _openXrCheckoutPaymentFailureLogged = false;
+        _openXrCheckoutChangeLogged = false;
+        _openXrCheckoutChangeDiagnosticsLogged = false;
+        CloseOpenXrToolWheel(false);
+        _toolWheelController = null;
+        _toolWheelInput = null;
+        _toolWheelInputWasEnabled = false;
+        _openXrToolWheelPressed = false;
+        _openXrToolWheelHasSelection = false;
+        _openXrToolWheelLogged = false;
+        _openXrToolWheelFailureLogged = false;
+        ++_bindingVersion;
+        Plugin.Logger.LogInfo("[GameplayVR] Local-player binding cleared.");
+    }
+
+    private static string GetHierarchyPath(Transform transform)
+    {
+        if (transform == null)
+        {
+            return "<null>";
+        }
+
+        string path = transform.name;
+        while (transform.parent != null)
+        {
+            transform = transform.parent;
+            path = transform.name + "/" + path;
+        }
+        return path;
+    }
+}
+
+internal static class GridTutorialPopupGuard
+{
+    private static IntPtr _shownPointer;
+    private static IntPtr _permittedPointer;
+    private static bool _blockedCloseLogged;
+
+    internal static void ObserveShow(
+        __Project__.Scripts.UI.Popups.GridSystemInfoCanvas canvas,
+        bool show)
+    {
+        if (canvas == null)
+        {
+            return;
+        }
+
+        IntPtr pointer = canvas.Pointer;
+        if (show)
+        {
+            _shownPointer = pointer;
+            _permittedPointer = IntPtr.Zero;
+            _blockedCloseLogged = false;
+        }
+        else if (_permittedPointer == pointer)
+        {
+            _shownPointer = IntPtr.Zero;
+            _permittedPointer = IntPtr.Zero;
+        }
+    }
+
+    internal static __Project__.Scripts.UI.Popups.GridSystemInfoCanvas
+        PermitControllerClick(GameObject target)
+    {
+        if (target == null)
+        {
+            return null;
+        }
+
+        __Project__.Scripts.UI.Popups.GridSystemInfoCanvas canvas =
+            target.GetComponentInParent<
+                __Project__.Scripts.UI.Popups.GridSystemInfoCanvas>(true);
+        UnityEngine.UI.Button button =
+            target.GetComponentInParent<UnityEngine.UI.Button>(true);
+        if (canvas != null && button != null && canvas.m_OkayButton != null &&
+            button.Pointer == canvas.m_OkayButton.Pointer)
+        {
+            _permittedPointer = canvas.Pointer;
+            return canvas;
+        }
+        return null;
+    }
+
+    internal static bool AllowClose(
+        __Project__.Scripts.UI.Popups.GridSystemInfoCanvas canvas)
+    {
+        if (canvas == null)
+        {
+            return true;
+        }
+
+        IntPtr pointer = canvas.Pointer;
+        bool guarded = pointer != IntPtr.Zero && pointer == _shownPointer;
+        bool permitted = pointer != IntPtr.Zero && pointer == _permittedPointer;
+        if (!guarded || permitted)
+        {
+            return true;
+        }
+
+        if (!_blockedCloseLogged)
+        {
+            _blockedCloseLogged = true;
+            Plugin.Logger.LogInfo(
+                "[TutorialVR] blocked automatic GridSystemInfoCanvas close; " +
+                "waiting for an explicit controller OK click.");
+        }
+        return false;
+    }
+}
+
+[HarmonyPatch(
+    typeof(__Project__.Scripts.UI.Popups.GridSystemInfoCanvas),
+    "set_Show")]
+internal static class GridTutorialShowPatch
+{
+    private static bool Prefix(
+        __Project__.Scripts.UI.Popups.GridSystemInfoCanvas __instance,
+        bool value)
+    {
+        if (!value && !GridTutorialPopupGuard.AllowClose(__instance))
+        {
+            return false;
+        }
+        GridTutorialPopupGuard.ObserveShow(__instance, value);
+        return true;
+    }
+}
+
+[HarmonyPatch(typeof(PlayerInteraction), "Update")]
+internal static class PlayerInteractionUpdatePatch
+{
+    private static void Prefix(
+        PlayerInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginControllerRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(SettingPriceCanvas), nameof(SettingPriceCanvas.OpenMenu))]
+internal static class SettingPriceCanvasOpenMenuPatch
+{
+    private static void Postfix(SettingPriceCanvas __instance)
+    {
+        try
+        {
+            if (__instance != null)
+            {
+                // Reuse the game's own connected keypad and price-input path.
+                // It is normally hidden unless a conventional gamepad is active.
+                __instance.SwitchNumpad(true);
+            }
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError(
+                $"[PricingVR] Native numpad activation failed: {exception}");
+        }
+    }
+}
+
+[HarmonyPatch(typeof(PlayerObjectHolder), "PlacingRaycast")]
+internal static class PlayerObjectHolderPlacingRaycastPatch
+{
+    private static void Prefix(
+        PlayerObjectHolder __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginPlacementRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(FurniturePlacer), "PlacingRaycast")]
+internal static class FurniturePlacerPlacingRaycastPatch
+{
+    private static void Prefix(
+        FurniturePlacer __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginFurniturePlacementRay(
+            __instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(BoxInteraction), "CheckForInteraction")]
+internal static class BoxInteractionRayDiagnosticPatch
+{
+    private static void Prefix(
+        BoxInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginBoxInteractionRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(TrashbagInteraction), "CheckForInteraction")]
+internal static class TrashbagInteractionRayPatch
+{
+    private static void Prefix(
+        TrashbagInteraction __instance,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginTrashbagRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(BoxInteraction), "CheckForPlacingItem")]
+internal static class BoxInteractionPlaceRayPatch
+{
+    private static void Prefix(
+        BoxInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginBoxInteractionRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(BoxInteraction), "CheckForTakingItem")]
+internal static class BoxInteractionTakeRayPatch
+{
+    private static void Prefix(
+        BoxInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginBoxInteractionRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(CheckoutInteraction), "InteractWithProduct")]
+internal static class CheckoutInteractionProductRayPatch
+{
+    private static void Prefix(
+        CheckoutInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginCheckoutRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(CheckoutInteraction), "InteractWithCustomerPayment")]
+internal static class CheckoutInteractionCustomerPaymentRayPatch
+{
+    private static void Prefix(
+        CheckoutInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginCheckoutRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(CheckoutInteraction), "InteractWithMoney")]
+internal static class CheckoutInteractionMoneyRayPatch
+{
+    private static void Prefix(
+        CheckoutInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginCheckoutRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(CheckoutInteraction), "InteractWithPosTerminal")]
+internal static class CheckoutInteractionPosTerminalRayPatch
+{
+    private static void Prefix(
+        CheckoutInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginCheckoutRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(FirstPersonController), nameof(FirstPersonController.CameraRotation))]
+internal static class FirstPersonControllerCameraRotationPatch
+{
+    private static bool Prefix(FirstPersonController __instance)
+    {
+        if (!GameplayVrBinding.ShouldSuppressCameraRotation(__instance))
+        {
+            return true;
+        }
+
+        GameplayVrBinding.MarkCameraRotationSuppressed();
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(FirstPersonController), nameof(FirstPersonController.Move))]
+internal static class FirstPersonControllerMovePatch
+{
+    private static void Prefix(
+        FirstPersonController __instance,
+        out GameplayVrBinding.OpenXrMoveOverride __state)
+    {
+        GameplayVrBinding.TryBeginOpenXrMove(__instance, out __state);
+    }
+
+    private static void Postfix(GameplayVrBinding.OpenXrMoveOverride __state)
+    {
+        GameplayVrBinding.EndOpenXrMove(__state);
+    }
+}
