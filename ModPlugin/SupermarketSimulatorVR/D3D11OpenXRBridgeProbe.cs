@@ -67,7 +67,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private const int EyeTextureWidth = 2212;
     private const int EyeTextureHeight = 2352;
     private const float EyeRenderScale = 0.70f;
-    private const float UiViewportScale = 0.85f;
     private const int VrUiLayer = 5;
     private const int VrUiLayerMask = 1 << VrUiLayer;
     private const int VrUiPanelLayer = 30;
@@ -3644,40 +3643,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
     }
 
-    private static float GetUiAspect()
-    {
-        if (Screen.width > 0 && Screen.height > 0)
-        {
-            return Mathf.Clamp((float)Screen.width / Screen.height, 1f, 2.5f);
-        }
-        return 16f / 9f;
-    }
-
-    private static Rect CalculateFittedUiRect()
-    {
-        float targetAspect = (float)EyeTextureWidth / EyeTextureHeight;
-        float uiAspect = GetUiAspect();
-        Rect fitted;
-        if (uiAspect >= targetAspect)
-        {
-            float height = targetAspect / uiAspect;
-            fitted = new Rect(0f, (1f - height) * 0.5f, 1f, height);
-        }
-        else
-        {
-            float width = uiAspect / targetAspect;
-            fitted = new Rect((1f - width) * 0.5f, 0f, width, 1f);
-        }
-
-        float scaledWidth = fitted.width * UiViewportScale;
-        float scaledHeight = fitted.height * UiViewportScale;
-        return new Rect(
-            fitted.x + (fitted.width - scaledWidth) * 0.5f,
-            fitted.y + (fitted.height - scaledHeight) * 0.5f,
-            scaledWidth,
-            scaledHeight);
-    }
-
     private void ApplyVrUiLayer()
     {
         for (int index = 0; index < _overlayTransforms.Length; ++index)
@@ -3817,7 +3782,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 $"overlayCanvases={_overlayCanvases.Length}; " +
                 $"uiTransforms={_overlayTransforms.Length}; originalLayersPreserved=true; " +
                 "renderPath=inline-stereo-eye-camera; " +
-                $"viewportScale={UiViewportScale:F2}.");
+                "desktopResolutionIndependent=true.");
         }
     }
 
@@ -4086,7 +4051,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             return null;
         }
         bool computerPanel = canvas.name == "Desktop Canvas";
-        int textureSize = computerPanel ? 1024 : 512;
+        int textureSize = computerPanel ? 2048 : 1024;
         var texture = new RenderTexture(
             textureSize, textureSize, 24, RenderTextureFormat.ARGB32,
             RenderTextureReadWrite.sRGB)

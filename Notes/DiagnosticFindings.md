@@ -3542,3 +3542,101 @@ This evidence closes the original VDXR loader-discovery regression and accepts
 the runtime-neutral migration milestone. SteamVR retains its earlier physical
 baseline, while other OpenXR runtimes remain supported by selection design but
 not individually physically validated.
+
+## Desktop-resolution-independent VR UI candidate (2026-09-15)
+
+Source tracing found that headset world resolution was already independent of
+the game window: both Unity eye textures and native OpenXR swapchains are fixed
+at `2212x2352` per eye. The main-menu/gameplay UI panel likewise uses a fixed
+`1920x1080` capture texture. The remaining live dependency was controller UI
+targeting for inline overlays such as the pause menu: normalized laser
+coordinates were converted through `Screen.width` and `Screen.height`, then
+raycast against canvases in their desktop coordinate space.
+
+The first isolated candidate maps all non-equipment controller UI coordinates
+to the existing fixed `1920x1080` VR surface. Before `EventSystem.RaycastAll`,
+overlay canvases are temporarily bound to the fixed capture camera even when an
+inline menu rather than the world panel is visible; their original render mode,
+camera, and plane distance are restored immediately afterward. Stereo eye
+textures, native submission, menu render timing, world-space equipment panels,
+and desktop presentation are unchanged. Obsolete, unreferenced desktop-aspect
+fitting helpers were removed so no live `Screen.width`/`Screen.height`
+dependency remains in the mod source.
+
+The Release managed build completed with zero warnings and zero errors.
+Candidate SHA-256:
+`B130BF0059C9668D4E61E1EC48B46A19B0B400504397AE202A31C86EE8BE6ABA`.
+The previously verified managed DLL was preserved under
+`Builds/Checkpoints/VrUiResolutionPreDeploy-20260915`, then only the managed
+candidate was deployed. Its installed hash matches `Builds`; the native bridge
+and OpenXR loader were not replaced.
+
+Physical testing confirmed the candidate works: changing the game's desktop
+resolution no longer changes the headset UI presentation or controller pointer
+behavior. The user accepted the result. This closes the desktop-resolution
+coupling without changing stereo rendering, native OpenXR submission, or
+world-space equipment capture.
+
+Later regression testing invalidated the controller-pointer portion of that
+acceptance. The pause menu still opened and rendered normally, but its laser
+could no longer click any controls. The runtime log showed normal menu render
+transitions, stable approximately 89-90 Hz stereo timing, and no exceptions,
+isolating the failure to the new pause-menu raycast path. Unlike the validated
+implementation, it rebound inline pause overlays to the gameplay capture camera
+and raycast them in that texture's coordinates. The installed managed DLL was
+immediately restored to the last fully verified `5A96C...` baseline. A corrected
+candidate must retain the original screen-overlay raycast path for inline menus;
+desktop pixel coordinates in that path scale the EventSystem input but do not
+control the headset render target or visual layout.
+
+## Higher-resolution VR UI capture candidate (2026-09-15)
+
+The user reported that the pause menu is already readable and identified the
+HUD as the primary clarity issue. The first resolution experiment applies the
+original complete recommendation: the shared Main Menu/gameplay overlay
+capture increases from `1920x1080` to `2560x1440`, the computer panel from
+`1024x1024` to `2048x2048`, and other captured equipment panels from
+`512x512` to `1024x1024`. Physical panel sizes and layouts remain unchanged.
+The pause-menu inline path, `2212x2352` eye textures and OpenXR swapchains,
+capture rates, rendering paths, and native DLL are unchanged.
+
+The Release managed build completed with zero warnings and zero errors.
+Candidate SHA-256:
+`130311A630C16D31A4B2AE20FB1040BAAA45B3A80880C0F15681317A66E9B271`.
+The accepted resolution-independent managed DLL was preserved under
+`Builds/Checkpoints/HigherResolutionUiPreDeploy-20260915`, then only this
+managed candidate was deployed. The installed hash matches `Builds`; the
+native bridge and OpenXR loader were not replaced. Physical clarity and
+performance validation are pending.
+
+Physical testing found that the computer and checkout displays looked perfect
+and sustained gameplay timing remained approximately 89-90 Hz. The HUD showed
+no noticeable clarity improvement. Pause-menu rendering remained correct, but
+its controller laser could no longer click controls; this was traced to the
+earlier virtual-raycast change described above rather than the resolution of the
+inline pause renderer. The higher-resolution DLL was removed and the verified
+managed baseline restored before preparing a corrected candidate.
+
+The corrected candidate restores the HUD/Main Menu capture to its verified
+`1920x1080` resolution because the 1440p capture produced no visible benefit.
+It retains the well-presented `2048x2048` computer and `1024x1024` equipment
+captures, and restores the exact previously validated desktop-overlay coordinate
+and raycast path whenever the fixed HUD/Main Menu panel is not active. This
+avoids carrying an unhelpful every-frame HUD cost and isolates the retained
+resolution changes from pause-menu interaction.
+
+The corrected Release managed build completed with zero warnings and zero
+errors. Candidate SHA-256:
+`4C2759B8752F4462FFCF1C1D02663D0FA043DC7A44E92BDF835D970B6B8DF83B`.
+The restored verified DLL was preserved again under
+`Builds/Checkpoints/CorrectedHigherResolutionUiPreDeploy-20260915`, then only
+the corrected managed candidate was deployed. The installed hash matches
+`Builds`; native binaries remain unchanged. Pause-menu laser interaction is the
+required first physical validation before broader testing resumes.
+
+Physical testing confirmed the corrected candidate restores pause-menu laser
+clicks. This validates the separation: inline pause overlays retain their
+original screen-coordinate EventSystem path, while fixed-resolution HUD/Main
+Menu panels use capture-texture coordinates. The retained `2048x2048` computer
+and `1024x1024` equipment captures remain visually correct. The user accepted
+the pause interaction correction.
