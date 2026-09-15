@@ -3409,3 +3409,136 @@ placement-state detection now includes `FurniturePlacer.PlacingMode`, so the
 validated grip rotation callbacks apply to equipment as well as boxes and held
 objects. Managed SHA-256:
 `5A96C17FBED196E68F6A3216D6846D6F6ADD38D85C79C6006F8D0BD8FC43678F`.
+
+Physical testing then confirmed the complete equipment-placement path: the
+right-controller laser moves furniture/equipment, the left and right grips
+rotate it in opposite directions, and right trigger confirms placement. The
+user accepted this behavior as working.
+
+## Git baseline and concise handoff (2026-09-14)
+
+The previously uncommitted working project was placed under a clean Git
+baseline. Generated builds, local binary checkpoints, copied game assemblies,
+RenderDoc captures, and IDE output are ignored. Commit `918ebb8` on `master`
+contains the physically accepted implementation, and active work moved to the
+`development` branch. There is no configured remote.
+
+`Notes/CurrentStatus.md` is now the authoritative concise handoff. It records
+the verified installed hashes, current controls, working systems, deferred
+issues, architecture, build/deployment steps, and safe branch workflow. This
+file remains the full chronological diagnostic and regression history.
+
+## Runtime-neutral OpenXR / VDXR handoff (2026-09-14)
+
+Source review confirmed that the mod is OpenXR but the persistent native
+session currently prefers SteamVR whenever its manifest is installed, setting
+the process-local `XR_RUNTIME_JSON` before loading SteamVR's OpenXR loader. The
+July 30 VDXR attempt failed at `status=loader-unavailable` before
+`xrCreateInstance`, so it did not establish a VDXR incompatibility.
+
+The installed VDXR directory contains its runtime manifest and implementation
+DLL but no application-facing `openxr_loader.dll`. A runtime-neutral migration
+must therefore provide or link a Khronos OpenXR loader as well as removing the
+SteamVR preference. The detailed evidence, implementation constraints, staged
+physical validation checklist, and rollback hashes are recorded in
+`Notes/VDXRMigrationPlan.md`. No runtime code or installed binary was changed
+during this documentation step.
+
+## Runtime-neutral loader and VDXR instance candidate (2026-09-14)
+
+The first migration candidate is isolated on `codex/vdxr-migration`; managed
+rendering, input, UI, transforms, and gameplay code are unchanged.
+
+Root-cause correction:
+
+- Vendored the official Khronos x64 Windows desktop `openxr_loader.dll` from
+  OpenXR SDK release 1.1.63 and made the native build copy it to `Builds`.
+- The native bridge resolves that loader from its own DLL directory. It no
+  longer searches the process path, active runtime directory, or SteamVR tree.
+- Removed `FindSteamVrRuntime` and the automatic process-local SteamVR
+  `XR_RUNTIME_JSON` assignment.
+- Normal startup now leaves runtime selection to Windows `ActiveRuntime`.
+  A pre-existing, explicit `XR_RUNTIME_JSON` remains supported and is logged.
+- Added startup evidence for required extensions, actual runtime name/version,
+  Unity/runtime adapter LUIDs and feature levels, available/selected swapchain
+  formats, while retaining existing controller-binding and session-state logs.
+
+The x64 Release build completed with zero warnings and zero errors. Hashes:
+
+```text
+SupermarketSimulatorVR.OpenXR.dll
+E56FF645904B590B5B2A6D79E1A4B2B032C67AAC4DA5EE68C49CDFACBBA0794D
+
+openxr_loader.dll
+66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF
+```
+
+Two isolated loader probes were run without changing the system runtime. An
+invalid explicit manifest produced the expected loader diagnostic and proved
+the adjacent loader path was used. An explicit VDXR manifest then reported:
+
+```text
+requestedRuntime=C:\Program Files\Virtual Desktop Streamer\OpenXR\virtualdesktop-openxr.json
+loader=C:\Projects\SupermarketSimulatorVR\Builds\openxr_loader.dll
+requiredExtension[XR_KHR_D3D11_enable]=available
+xrCreateInstance=0
+runtimeName=VirtualDesktopXR
+runtimeVersion=1.0.10
+xrGetSystem(HMD)=-35
+status=hmd-unavailable
+```
+
+This proves the former VDXR loader-discovery failure is fixed and that VDXR can
+negotiate an instance for this application. The headset was not connected, so
+the HMD system, D3D11 requirements, persistent session, swapchains, rendering,
+controllers, gameplay regressions, and performance still require the staged
+physical validation in `VDXRMigrationPlan.md`.
+
+Before deployment, the last headset-verified managed and native DLLs were
+copied to:
+
+```text
+C:\Projects\SupermarketSimulatorVR\Builds\Checkpoints\VDXRMigrationPreDeploy-20260914
+```
+
+Their hashes match the documented rollback baseline. With the game process
+closed, the candidate native bridge and `openxr_loader.dll` were deployed to
+the game plugin directory. The installed hashes match `Builds`; the verified
+managed DLL was left unchanged. A post-deployment process-scoped VDXR probe
+again created a `VirtualDesktopXR 1.0.10` instance and confirmed that the loader
+path was the deployed plugin directory, not SteamVR or the VDXR runtime folder.
+
+## Accepted physical VDXR migration (2026-09-14)
+
+The user physically tested the deployed runtime-neutral candidate and reported
+that it worked. The captured BepInEx log independently confirms:
+
+```text
+systemActiveRuntime=C:\Program Files\Virtual Desktop Streamer\OpenXR\virtualdesktop-openxr.json
+runtimeOverride=<not set>
+runtimeName=VirtualDesktopXR
+runtimeVersion=1.0.10
+xrGetSystem(HMD)=0
+runtimeAdapterLuid=00000000:0000F55C
+adapterLuidMatches=true
+featureLevelSufficient=true
+xrCreateSession=0
+xrSuggestBindings(/interaction_profiles/oculus/touch_controller)=0
+controllerActions=ready-read-only
+xrCreateSwapchain[0]=0
+xrCreateSwapchain[1]=0
+sessionState=FOCUSED
+firstFrame=success
+firstProjection=success
+predictedDisplayPeriodNs=11111111
+```
+
+The loader path was the adjacent deployed `openxr_loader.dll`. Controller
+tracking became active, the game entered `Main Scene`, pause input was observed,
+and sustained later stereo samples were approximately 84-90 Hz. The log had no
+OpenXR loader, extension, adapter, session, event, or frame errors.
+
+This evidence closes the original VDXR loader-discovery regression and accepts
+the runtime-neutral migration milestone. SteamVR retains its earlier physical
+baseline, while other OpenXR runtimes remain supported by selection design but
+not individually physically validated.
