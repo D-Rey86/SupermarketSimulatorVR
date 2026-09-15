@@ -1,0 +1,213 @@
+# Supermarket Simulator VR — Current Status
+
+Last updated: September 14, 2026
+
+This is the authoritative handoff for continuing development. Read this file
+first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
+or regression history behind a system is needed.
+
+## Current baseline
+
+- Git repository: `C:\Projects\SupermarketSimulatorVR`
+- Stable baseline branch: `master`
+- Active development branch: `development`
+- Baseline commit: `918ebb8` (`Initial working Supermarket Simulator VR mod`)
+- No Git remote is configured; all history is local.
+- Steam app: Supermarket Simulator (`2670630`)
+- Installed game directory:
+  `H:\Games\Steam\steamapps\common\Supermarket Simulator`
+- Plugin deployment directory:
+  `H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR`
+- Active system OpenXR runtime:
+  `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`
+- Runtime: SteamVR through Virtual Desktop, tested at 72 Hz.
+
+The last headset-verified binaries are:
+
+- Managed `SupermarketSimulatorVR.dll`:
+  `5A96C17FBED196E68F6A3216D6846D6F6ADD38D85C79C6006F8D0BD8FC43678F`
+- Installed native `SupermarketSimulatorVR.OpenXR.dll`:
+  `43074E37428E18E047513F9A216BDEFBC931726A5338AC5B96D48B8A19D44674`
+
+The managed build artifact and installed managed DLL currently match. A later
+local rebuild of the unchanged native project produced a different binary hash;
+the installed native DLL above is the physically verified version. Do not
+replace it merely to make the hashes match. Rebuild and deploy native code only
+when the native source is intentionally changed and then physically retest it.
+
+## Verified working behavior
+
+### VR runtime and rendering
+
+- Native OpenXR runtime/HMD/session/D3D11 probing works with SteamVR.
+- The game renders stable, upright stereo views with correct head tracking.
+- Head movement and frame pacing are smooth at the verified baseline.
+- Main menu, pause menu, tutorials, HUD, and gameplay UI render in the headset.
+- UI is kept in front of world geometry where required.
+- Products, stockroom boxes, tools, NPCs, lighting, and instanced objects render
+  in both eyes.
+- Progressive hitching was removed by caching/reusing equipment panels and
+  reducing capture/logging work.
+- Progressive lighting/material/front-face flicker was fixed by explicitly
+  controlling and restoring `GL.invertCulling` around every eye render.
+
+### World and UI interaction
+
+- The right-controller laser drives world interaction and UI pointing.
+- The white reticle remains visible over menus, computer screens, pricing UI,
+  checkout displays, and equipment screens.
+- Main menu, pause menu, tutorial dialogs, and in-world screen controls accept
+  laser clicks.
+- Price tags open the price dialog. Its VR keypad edits and commits prices.
+- Checkout supports product scanning, cash/card handoff, making and removing
+  change, cash approval, card-terminal entry, decimal entry, and card approval.
+- The card-reader tutorial and indicator clear without forcing the desktop
+  zoom-in behavior.
+- Computer apps render and accept clicks: Market, Management, Pricing, Bank,
+  and Music Player.
+- Computer scrolling is gradual. Market, Management, and Pricing filters use a
+  popup-free selector that does not leave the computer input locked.
+
+### Locomotion, items, tools, and equipment
+
+- HMD-relative analog locomotion, sprint, jump, and smooth turning work.
+- Boxes can be picked up, opened/closed, stocked one product at a time, dropped,
+  and picked up again without losing general interaction.
+- Stocking targets the shelf slot indicated by the right-controller laser.
+- Held objects and boxes follow the laser in placement mode.
+- Trash can be collected repeatedly and disposed of; B exits trash-bag mode.
+- Bat, crate, tablet, scanner, sponge, mop, paper bag, and online-ordering paper
+  render in VR. Their assigned hand attachments work.
+- Mop cleaning works.
+- Tablet and scanner have baked user-calibrated orientations.
+- Holding right trigger for 0.35 seconds while targeting movable equipment
+  enters the game's native furniture-placement mode without activating the
+  equipment's normal short-click action.
+- Equipment placement follows the right-controller laser.
+- In any placement mode, left grip rotates counterclockwise, right grip rotates
+  clockwise, and right trigger confirms placement.
+
+## Current controller bindings
+
+Names below use the Oculus/Quest-style layout exposed through OpenXR.
+
+| Control | Normal action | Context-sensitive action |
+| --- | --- | --- |
+| Left stick | HMD-relative movement | None |
+| Left-stick click | Sprint while held | With right-stick click: end the day |
+| X | Drop held object / enter placement mode | None |
+| Y | Hold Tool Wheel; release to equip | Point at/use a checkout: open or close it |
+| Left trigger | Open or close a held box | With right trigger: take back aimed change |
+| Left grip | Take shelf product into an open box | Placement: rotate counterclockwise |
+| Right stick | Smooth turning | Tool Wheel selection; computer scroll/filter navigation |
+| Right-stick click | No independent action | With left-stick click: end the day |
+| A | Jump | Checkout: approve cash or card transaction |
+| B | Toggle pause menu | Back out of active station/computer/trash interaction |
+| Right trigger | Aim, click, interact, scan, take/give payment, use tools | Placement: confirm; hold movable equipment to place it |
+| Right grip | Throw held object | Placement: rotate clockwise |
+
+Additional context:
+
+- Hold Y and move the right stick to choose a Tool Wheel item; release Y to
+  equip it. Smooth turning and the UI pointer are suppressed during selection.
+- On the computer, right stick scrolls. For Market/Management/Pricing filters,
+  right trigger enters the selector, right stick changes the value, and right
+  trigger confirms.
+- Controller system/menu buttons are deliberately unused because SteamVR
+  intercepts them.
+- Runtime tool calibration is deliberately disabled during normal play.
+
+## Deferred or unresolved work
+
+- Bat and mop attachment positions were not reliably preserved by the temporary
+  runtime calibration system. The user chose to defer this because both tools
+  are usable. Do not resume calibration without first tracing the baked/runtime
+  transform ownership and preserving the current verified gameplay baseline.
+- Continue broad physical play-testing as additional equipment and game systems
+  are unlocked. Runtime and visual correctness cannot be established by a
+  successful build alone.
+- There is no configured remote backup. Add one only when the user requests it.
+
+## Architecture map
+
+- `ModPlugin/SupermarketSimulatorVR/D3D11OpenXRBridgeProbe.cs`
+  owns managed stereo rendering, UI/equipment capture panels, controller poses,
+  the laser/reticle, computer interaction, and the managed/native bridge.
+- `ModPlugin/SupermarketSimulatorVR/GameplayVrBinding.cs`
+  owns gameplay input mapping and narrowly scoped Harmony patches for rays and
+  interaction lifecycles.
+- `ModPlugin/SupermarketSimulatorVR/NativeOpenXRProbe.cs`
+  is the managed P/Invoke surface for the native bridge.
+- `NativeOpenXR/OpenXRProbe.cpp`
+  owns OpenXR loader/runtime/session setup, frame submission, swapchains,
+  controller actions, and native D3D11 transfer/flip work.
+- `Notes/DiagnosticFindings.md`
+  is the chronological evidence and rejected-experiment record.
+- `Builds/Checkpoints/`
+  contains local binary checkpoints and is intentionally ignored by Git.
+
+## Safe development workflow
+
+1. Begin on `development`; keep `master` at the last accepted baseline.
+2. Inspect the latest source, this handoff, and the relevant portion of
+   `DiagnosticFindings.md` before changing a regression-sensitive system.
+3. Diagnose with logs or source tracing before modifying code. Do not deploy
+   guessed transforms, timing changes, or broad render/input patches.
+4. Change one behavior at a time. Preserve known-good binaries before an
+   experiment and restore them immediately if the hypothesis fails.
+5. Build and run proportionate static checks.
+6. Confirm the game process is closed before copying DLLs into its plugin
+   directory.
+7. Compare source/build/deployed SHA-256 hashes.
+8. Have the user physically validate the exact behavior and nearby regression
+   paths in the headset.
+9. Record the result in `DiagnosticFindings.md` and update this file when the
+   verified current state changes.
+10. Commit accepted work on `development`. Merge a tested milestone into
+    `master` only after the user accepts it.
+
+## Build commands
+
+Managed build (writes the plugin DLL to `Builds` through the project target):
+
+```powershell
+dotnet build ModPlugin\SupermarketSimulatorVR\SupermarketSimulatorVR.csproj --configuration Release --no-restore
+```
+
+Native x64 build (Visual Studio 2022 Community on the current machine):
+
+```powershell
+& 'C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe' NativeOpenXR\SupermarketSimulatorVR.OpenXR.vcxproj /p:Configuration=Release /p:Platform=x64 /m
+```
+
+Deploy only the DLLs intentionally changed in the candidate:
+
+```powershell
+Copy-Item -LiteralPath 'Builds\SupermarketSimulatorVR.dll' -Destination 'H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR\SupermarketSimulatorVR.dll' -Force
+Copy-Item -LiteralPath 'Builds\SupermarketSimulatorVR.OpenXR.dll' -Destination 'H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR\SupermarketSimulatorVR.OpenXR.dll' -Force
+```
+
+The native copy command is included for future native changes; do not run it
+for managed-only work.
+
+## Runtime diagnostics
+
+- Primary BepInEx runtime log:
+  `H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\LogOutput.log`
+- Look for tagged entries such as `[OpenXR]`, `[Stereo]`, `[ControllerUI]`,
+  `[GameplayVR]`, `[CheckoutVR]`, `[PlacementVR]`, and `[FurnitureVR]`.
+- RenderDoc helper scripts live under `Tools/`; captures and generated summaries
+  are intentionally ignored by Git.
+- When a physical test fails, leave the game open if live state/log inspection
+  is useful; otherwise close it before deployment. State explicitly which is
+  needed for that test.
+
+## Next-session prompt
+
+Use this when starting a separate Codex chat:
+
+> Continue the Supermarket Simulator VR mod from `Notes/CurrentStatus.md`.
+> Treat `master` commit `918ebb8` and the verified installed DLL hashes as the
+> rollback baseline. Work on `development`, diagnose before changing code,
+> preserve validated rendering and controls, build and deploy only the changed
+> component, and update both status documents after physical validation.

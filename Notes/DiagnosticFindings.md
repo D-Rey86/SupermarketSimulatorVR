@@ -3409,3 +3409,21 @@ placement-state detection now includes `FurniturePlacer.PlacingMode`, so the
 validated grip rotation callbacks apply to equipment as well as boxes and held
 objects. Managed SHA-256:
 `5A96C17FBED196E68F6A3216D6846D6F6ADD38D85C79C6006F8D0BD8FC43678F`.
+
+Physical testing then confirmed the complete equipment-placement path: the
+right-controller laser moves furniture/equipment, the left and right grips
+rotate it in opposite directions, and right trigger confirms placement. The
+user accepted this behavior as working.
+
+## Git baseline and concise handoff (2026-09-14)
+
+The previously uncommitted working project was placed under a clean Git
+baseline. Generated builds, local binary checkpoints, copied game assemblies,
+RenderDoc captures, and IDE output are ignored. Commit `918ebb8` on `master`
+contains the physically accepted implementation, and active work moved to the
+`development` branch. There is no configured remote.
+
+`Notes/CurrentStatus.md` is now the authoritative concise handoff. It records
+the verified installed hashes, current controls, working systems, deferred
+issues, architecture, build/deployment steps, and safe branch workflow. This
+file remains the full chronological diagnostic and regression history.
