@@ -67,7 +67,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private const int EyeTextureWidth = 2212;
     private const int EyeTextureHeight = 2352;
     private const float EyeRenderScale = 0.70f;
-    private const float UiViewportScale = 0.85f;
     private const int VrUiLayer = 5;
     private const int VrUiLayerMask = 1 << VrUiLayer;
     private const int VrUiPanelLayer = 30;
@@ -1382,7 +1381,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _controllerUiHitValid = false;
         _controllerUiHitEquipmentRoot = null;
         _controllerUiHitEquipmentPanel = null;
-        if (!_rightAimWorldValid || Screen.width <= 0 || Screen.height <= 0)
+        if (!_rightAimWorldValid)
         {
             return false;
         }
@@ -1528,15 +1527,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _controllerUiHitRotation = hitRotation;
         if (_controllerUiHitEquipmentRoot == null)
         {
-            bool capturedOverlay = _gameplayUiPanelObject != null &&
-                _gameplayUiPanelObject.activeSelf;
-            screenPosition = capturedOverlay
-                ? new Vector2(
-                    normalizedX * GameplayUiTextureWidth,
-                    normalizedY * GameplayUiTextureHeight)
-                : new Vector2(
-                    normalizedX * Screen.width,
-                    normalizedY * Screen.height);
+            // UI raycasts use the same fixed virtual surface as the VR overlay
+            // capture. Do not map back through the desktop window dimensions:
+            // doing so makes controller targeting resolution/aspect dependent.
+            screenPosition = new Vector2(
+                normalizedX * GameplayUiTextureWidth,
+                normalizedY * GameplayUiTextureHeight);
         }
         return true;
     }
@@ -1801,10 +1797,11 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _controllerPointerData.delta = pointerPosition - previousPosition;
         _controllerPointerData.position = pointerPosition;
         var results = new Il2CppSystem.Collections.Generic.List<RaycastResult>();
-        bool preparedCapturedOverlay =
-            _controllerUiHitEquipmentRoot == null &&
-            _gameplayUiPanelObject != null &&
-            _gameplayUiPanelObject.activeSelf;
+        // Temporarily bind all overlay UI to the fixed 1920x1080 capture
+        // camera for raycasting, including pause-menu overlays rendered inline
+        // rather than through the world panel. The original canvas state is
+        // restored immediately below, preserving the desktop presentation.
+        bool preparedCapturedOverlay = _controllerUiHitEquipmentRoot == null;
         if (preparedCapturedOverlay)
         {
             PrepareCapturedOverlayForPointerRaycast();
@@ -3644,40 +3641,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
     }
 
-    private static float GetUiAspect()
-    {
-        if (Screen.width > 0 && Screen.height > 0)
-        {
-            return Mathf.Clamp((float)Screen.width / Screen.height, 1f, 2.5f);
-        }
-        return 16f / 9f;
-    }
-
-    private static Rect CalculateFittedUiRect()
-    {
-        float targetAspect = (float)EyeTextureWidth / EyeTextureHeight;
-        float uiAspect = GetUiAspect();
-        Rect fitted;
-        if (uiAspect >= targetAspect)
-        {
-            float height = targetAspect / uiAspect;
-            fitted = new Rect(0f, (1f - height) * 0.5f, 1f, height);
-        }
-        else
-        {
-            float width = uiAspect / targetAspect;
-            fitted = new Rect((1f - width) * 0.5f, 0f, width, 1f);
-        }
-
-        float scaledWidth = fitted.width * UiViewportScale;
-        float scaledHeight = fitted.height * UiViewportScale;
-        return new Rect(
-            fitted.x + (fitted.width - scaledWidth) * 0.5f,
-            fitted.y + (fitted.height - scaledHeight) * 0.5f,
-            scaledWidth,
-            scaledHeight);
-    }
-
     private void ApplyVrUiLayer()
     {
         for (int index = 0; index < _overlayTransforms.Length; ++index)
@@ -3817,7 +3780,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 $"overlayCanvases={_overlayCanvases.Length}; " +
                 $"uiTransforms={_overlayTransforms.Length}; originalLayersPreserved=true; " +
                 "renderPath=inline-stereo-eye-camera; " +
-                $"viewportScale={UiViewportScale:F2}.");
+                "desktopResolutionIndependent=true.");
         }
     }
 

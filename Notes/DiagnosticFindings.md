@@ -3542,3 +3542,34 @@ This evidence closes the original VDXR loader-discovery regression and accepts
 the runtime-neutral migration milestone. SteamVR retains its earlier physical
 baseline, while other OpenXR runtimes remain supported by selection design but
 not individually physically validated.
+
+## Desktop-resolution-independent VR UI candidate (2026-09-15)
+
+Source tracing found that headset world resolution was already independent of
+the game window: both Unity eye textures and native OpenXR swapchains are fixed
+at `2212x2352` per eye. The main-menu/gameplay UI panel likewise uses a fixed
+`1920x1080` capture texture. The remaining live dependency was controller UI
+targeting for inline overlays such as the pause menu: normalized laser
+coordinates were converted through `Screen.width` and `Screen.height`, then
+raycast against canvases in their desktop coordinate space.
+
+The first isolated candidate maps all non-equipment controller UI coordinates
+to the existing fixed `1920x1080` VR surface. Before `EventSystem.RaycastAll`,
+overlay canvases are temporarily bound to the fixed capture camera even when an
+inline menu rather than the world panel is visible; their original render mode,
+camera, and plane distance are restored immediately afterward. Stereo eye
+textures, native submission, menu render timing, world-space equipment panels,
+and desktop presentation are unchanged. Obsolete, unreferenced desktop-aspect
+fitting helpers were removed so no live `Screen.width`/`Screen.height`
+dependency remains in the mod source.
+
+The Release managed build completed with zero warnings and zero errors.
+Candidate SHA-256:
+`B130BF0059C9668D4E61E1EC48B46A19B0B400504397AE202A31C86EE8BE6ABA`.
+The previously verified managed DLL was preserved under
+`Builds/Checkpoints/VrUiResolutionPreDeploy-20260915`, then only the managed
+candidate was deployed. Its installed hash matches `Builds`; the native bridge
+and OpenXR loader were not replaced. Physical validation is pending. It must
+compare at least two different desktop resolutions and aspect ratios while
+checking Main Menu, pause/settings, HUD/tutorial, pricing, checkout, computer,
+and pointer alignment before this candidate is accepted.
