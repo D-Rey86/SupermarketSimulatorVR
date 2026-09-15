@@ -3427,3 +3427,19 @@ contains the physically accepted implementation, and active work moved to the
 the verified installed hashes, current controls, working systems, deferred
 issues, architecture, build/deployment steps, and safe branch workflow. This
 file remains the full chronological diagnostic and regression history.
+
+## Runtime-neutral OpenXR / VDXR handoff (2026-09-14)
+
+Source review confirmed that the mod is OpenXR but the persistent native
+session currently prefers SteamVR whenever its manifest is installed, setting
+the process-local `XR_RUNTIME_JSON` before loading SteamVR's OpenXR loader. The
+July 30 VDXR attempt failed at `status=loader-unavailable` before
+`xrCreateInstance`, so it did not establish a VDXR incompatibility.
+
+The installed VDXR directory contains its runtime manifest and implementation
+DLL but no application-facing `openxr_loader.dll`. A runtime-neutral migration
+must therefore provide or link a Khronos OpenXR loader as well as removing the
+SteamVR preference. The detailed evidence, implementation constraints, staged
+physical validation checklist, and rollback hashes are recorded in
+`Notes/VDXRMigrationPlan.md`. No runtime code or installed binary was changed
+during this documentation step.

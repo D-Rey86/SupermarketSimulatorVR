@@ -119,6 +119,10 @@ Additional context:
 
 ## Deferred or unresolved work
 
+- Runtime portability is the next planned milestone. The native session
+  currently forces SteamVR when it is installed. The proven cause, loader
+  requirement, VDXR migration design, validation sequence, and rollback plan
+  are documented in `Notes/VDXRMigrationPlan.md`.
 - Bat and mop attachment positions were not reliably preserved by the temporary
   runtime calibration system. The user chose to defer this because both tools
   are usable. Do not resume calibration without first tracing the baked/runtime
@@ -143,6 +147,9 @@ Additional context:
   controller actions, and native D3D11 transfer/flip work.
 - `Notes/DiagnosticFindings.md`
   is the chronological evidence and rejected-experiment record.
+- `Notes/VDXRMigrationPlan.md`
+  is the focused handoff for removing the current SteamVR preference and
+  validating Virtual Desktop's VDXR runtime safely.
 - `Builds/Checkpoints/`
   contains local binary checkpoints and is intentionally ignored by Git.
 
