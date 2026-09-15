@@ -3576,3 +3576,23 @@ resolution no longer changes the headset UI presentation or controller pointer
 behavior. The user accepted the result. This closes the desktop-resolution
 coupling without changing stereo rendering, native OpenXR submission, or
 world-space equipment capture.
+
+## Higher-resolution VR UI capture candidate (2026-09-15)
+
+The user reported that the pause menu is already readable and identified the
+HUD as the primary clarity issue. The first resolution experiment applies the
+original complete recommendation: the shared Main Menu/gameplay overlay
+capture increases from `1920x1080` to `2560x1440`, the computer panel from
+`1024x1024` to `2048x2048`, and other captured equipment panels from
+`512x512` to `1024x1024`. Physical panel sizes and layouts remain unchanged.
+The pause-menu inline path, `2212x2352` eye textures and OpenXR swapchains,
+capture rates, rendering paths, and native DLL are unchanged.
+
+The Release managed build completed with zero warnings and zero errors.
+Candidate SHA-256:
+`130311A630C16D31A4B2AE20FB1040BAAA45B3A80880C0F15681317A66E9B271`.
+The accepted resolution-independent managed DLL was preserved under
+`Builds/Checkpoints/HigherResolutionUiPreDeploy-20260915`, then only this
+managed candidate was deployed. The installed hash matches `Builds`; the
+native bridge and OpenXR loader were not replaced. Physical clarity and
+performance validation are pending.
