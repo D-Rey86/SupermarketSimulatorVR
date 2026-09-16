@@ -11,7 +11,8 @@ or regression history behind a system is needed.
 - Git repository: `C:\Projects\SupermarketSimulatorVR`
 - Stable baseline branch: `master`
 - Active development branch: `development`
-- Accepted UI implementation commit: `2799e88`
+- Accepted pre-menu UI milestone: merge commit `8c2f01b`
+- Accepted VR settings-menu milestone: current tested merge on `master`
 - No Git remote is configured; all history is local.
 - Steam app: Supermarket Simulator (`2670630`)
 - Installed game directory:
@@ -25,9 +26,9 @@ or regression history behind a system is needed.
 The last headset-verified binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
-  `4C2759B8752F4462FFCF1C1D02663D0FA043DC7A44E92BDF835D970B6B8DF83B`
+  `558BD74E37AE0B34E10B7199192E2EC1C288D1F66C525F87AC3C46AAF43BA245`
 - Native `SupermarketSimulatorVR.OpenXR.dll`:
-  `E56FF645904B590B5B2A6D79E1A4B2B032C67AAC4DA5EE68C49CDFACBBA0794D`
+  `122E3543253A001924F6DC89B785A6285D97C7BA978BDF15BDE7C0E64AEDE84C`
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
@@ -50,9 +51,10 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 - The game renders stable, upright stereo views with correct head tracking.
 - Head movement and frame pacing are smooth at the verified baseline.
 - Main menu, pause menu, tutorials, HUD, and gameplay UI render in the headset.
-- Headset eye buffers remain fixed at `2212x2352` per eye and the HUD/Main Menu
-  capture remains `1920x1080`; changing the desktop game resolution does not
-  change either headset render target.
+- Headset eye buffers default to `2212x2352` per eye and can be configured from
+  50-200%; Unity and OpenXR use matching dimensions after restart. HUD/Main Menu
+  capture defaults to `1920x1080`, has its own 50-200% restart-applied scale,
+  and remains independent of the desktop game resolution.
 - UI is kept in front of world geometry where required.
 - Products, stockroom boxes, tools, NPCs, lighting, and instanced objects render
   in both eyes.
@@ -63,7 +65,8 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 
 ### World and UI interaction
 
-- The right-controller laser drives world interaction and UI pointing.
+- The configured dominant-controller laser drives world interaction and UI
+  pointing; Right is the default.
 - The white reticle remains visible over menus, computer screens, pricing UI,
   checkout displays, and equipment screens.
 - Main menu, pause menu, tutorial dialogs, and in-world screen controls accept
@@ -84,24 +87,47 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 - Computer scrolling is gradual. Market, Management, and Pricing filters use a
   popup-free selector that does not leave the computer input locked.
 
+### VR settings menu
+
+- Hold L3+R3 for 0.70 seconds to open or close the fixed-resolution headset
+  menu. A short L3+R3 press retains end-day behavior on release.
+- The menu is a fixed `2880x1600` capture displayed on a VR-only quad, so its
+  clarity does not follow the desktop window resolution.
+- Left/right grips cycle Picture, Controls, and UI. Left stick selects rows,
+  right stick changes values, and A activates reset actions.
+- Picture provides 50-200% eye resolution, Low/Medium/High/Ultra/Max presets,
+  Off/FXAA/SMAA/TAA, 50-150% world scale, 50-150% brightness, and 0-200% stereo
+  separation. TAA is applied to the world while UI is composited afterward to
+  remain sharp.
+- Controls provides Smooth/Snap turning, 15/30/45/90-degree snap angles,
+  Smooth/Teleport movement, and Left/Right dominant hand.
+- Teleport uses the dominant laser while the left stick is held forward and
+  commits on release. Ground layers, slope, and player clearance are validated.
+- Dominant Hand owns the only visible selectable laser, UI/world interaction,
+  placement, teleport aim, and reticle. Right is the default.
+- UI provides 50-200% restart-applied capture resolution, 50-150% live size,
+  horizontal/vertical offsets of -100 to +100 cm, and 0.75-4.00 m distance.
+- Each tab has an explicit reset action. Live values reset immediately;
+  resource-resolution changes continue to show `RESTART REQUIRED`.
+
 ### Locomotion, items, tools, and equipment
 
 - HMD-relative analog locomotion, sprint, jump, and smooth turning work.
 - Boxes can be picked up, opened/closed, stocked one product at a time, dropped,
   and picked up again without losing general interaction.
-- Stocking targets the shelf slot indicated by the right-controller laser.
+- Stocking targets the shelf slot indicated by the dominant-controller laser.
 - Held objects and boxes follow the laser in placement mode.
 - Trash can be collected repeatedly and disposed of; B exits trash-bag mode.
 - Bat, crate, tablet, scanner, sponge, mop, paper bag, and online-ordering paper
   render in VR. Their assigned hand attachments work.
 - Mop cleaning works.
 - Tablet and scanner have baked user-calibrated orientations.
-- Holding right trigger for 0.35 seconds while targeting movable equipment
+- Holding the dominant trigger for 0.35 seconds while targeting movable equipment
   enters the game's native furniture-placement mode without activating the
   equipment's normal short-click action.
-- Equipment placement follows the right-controller laser.
+- Equipment placement follows the dominant-controller laser.
 - In any placement mode, left grip rotates counterclockwise, right grip rotates
-  clockwise, and right trigger confirms placement.
+  clockwise, and the dominant trigger confirms placement.
 
 ## Current controller bindings
 
@@ -109,18 +135,18 @@ Names below use the Oculus/Quest-style layout exposed through OpenXR.
 
 | Control | Normal action | Context-sensitive action |
 | --- | --- | --- |
-| Left stick | HMD-relative movement | None |
-| Left-stick click | Sprint while held | With right-stick click: end the day |
+| Left stick | HMD-relative movement | Teleport: hold forward to aim and release; menu: navigate rows |
+| Left-stick click | Sprint while held | With right-stick click: hold 0.70 s for VR menu, short press ends day |
 | X | Drop held object / enter placement mode | None |
 | Y | Hold Tool Wheel; release to equip | Point at/use a checkout: open or close it |
-| Left trigger | Open or close a held box | With right trigger: take back aimed change |
-| Left grip | Take shelf product into an open box | Placement: rotate counterclockwise |
-| Right stick | Smooth turning | Tool Wheel selection; computer scroll/filter navigation |
-| Right-stick click | No independent action | With left-stick click: end the day |
-| A | Jump | Checkout: approve cash or card transaction |
+| Left grip | Take shelf product into an open box | Placement: rotate counterclockwise; menu: previous category |
+| Right stick | Smooth or snap turning | Menu: adjust value; Tool Wheel selection; computer scroll/filter navigation |
+| Right-stick click | No independent action | With left-stick click: hold 0.70 s for VR menu, short press ends day |
+| A | Jump | Menu: activate reset; checkout: approve cash or card transaction |
 | B | Toggle pause menu | Back out of active station/computer/trash interaction |
-| Right trigger | Aim, click, interact, scan, take/give payment, use tools | Placement: confirm; hold movable equipment to place it |
-| Right grip | Throw held object | Placement: rotate clockwise |
+| Dominant trigger | Aim, click, interact, scan, take/give payment, use tools | Placement: confirm; hold movable equipment to place it |
+| Nondominant trigger | Open or close a held box | With dominant trigger: take back aimed change |
+| Right grip | Throw held object | Placement: rotate clockwise; menu: next category |
 
 Additional context:
 
@@ -147,6 +173,11 @@ Additional context:
   clarity improvement and was reverted. Future HUD readability work should use
   an explicit VR-menu scale/readability option or investigate an OpenXR
   compositor layer rather than increasing the existing capture texture again.
+- MSAA restart candidates produced black/white headset output and were removed
+  from the menu. Do not restore that path without first proving compatible
+  multisample resolve and submission behavior on a preserved baseline. FXAA is
+  subtle; TAA best addresses shimmer but must retain the accepted post-TAA UI
+  composite to avoid blurring UI.
 - Continue broad physical play-testing as additional equipment and game systems
   are unlocked. Runtime and visual correctness cannot be established by a
   successful build alone.
@@ -157,6 +188,9 @@ Additional context:
 - `ModPlugin/SupermarketSimulatorVR/D3D11OpenXRBridgeProbe.cs`
   owns managed stereo rendering, UI/equipment capture panels, controller poses,
   the laser/reticle, computer interaction, and the managed/native bridge.
+- `ModPlugin/SupermarketSimulatorVR/VrSettingsMenu.cs` owns menu presentation,
+  controller navigation, configuration persistence, active/selected status,
+  and explicit per-tab defaults.
 - `ModPlugin/SupermarketSimulatorVR/GameplayVrBinding.cs`
   owns gameplay input mapping and narrowly scoped Harmony patches for rays and
   interaction lifecycles.
@@ -239,8 +273,8 @@ for managed-only work.
 Use this when starting a separate Codex chat:
 
 > Continue the Supermarket Simulator VR mod from `Notes/CurrentStatus.md`.
-> Treat accepted UI implementation commit `2799e88` and the verified installed
-> DLL hashes as the rollback baseline. Work on `development`, diagnose before
+> Treat the accepted VR settings-menu merge and the verified installed DLL
+> hashes as the rollback baseline. Work on `development`, diagnose before
 > changing code,
 > preserve validated rendering and controls, build and deploy only the changed
 > component, and update both status documents after physical validation.
