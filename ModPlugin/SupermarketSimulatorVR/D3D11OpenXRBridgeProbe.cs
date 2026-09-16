@@ -64,8 +64,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private const int ControllerHandStride = 25;
     private const float StatusPollIntervalSeconds = 1f;
     private const float StartupDelaySeconds = 3f;
-    private const int EyeTextureWidth = 2212;
-    private const int EyeTextureHeight = 2352;
+    private const int BaseEyeTextureWidth = 2212;
+    private const int BaseEyeTextureHeight = 2352;
     private const float EyeRenderScale = 0.70f;
     private const int VrUiLayer = 5;
     private const int VrUiLayerMask = 1 << VrUiLayer;
@@ -73,13 +73,26 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private const int VrUiPanelLayerMask = 1 << VrUiPanelLayer;
     private const int VrToolLayer = 29;
     private const int VrToolLayerMask = 1 << VrToolLayer;
-    private const int GameplayUiTextureWidth = 1920;
-    private const int GameplayUiTextureHeight = 1080;
     private const float ControllerAimRayLength = 3.0f;
+    private const float GameplayUiAimRayLength = 6.0f;
     private const float ControllerAimRayWidth = 0.004f;
+    private const float TeleportAimRayLength = 12.0f;
     // Runtime tool calibration is intentionally disabled during normal play.
     // Re-enable when a new calibration session is needed.
     private static readonly bool EnableRuntimeToolCalibration = false;
+
+    private int _eyeTextureWidth = BaseEyeTextureWidth;
+    private int _eyeTextureHeight = BaseEyeTextureHeight;
+    private int _gameplayUiTextureWidth = 1920;
+    private int _gameplayUiTextureHeight = 1080;
+    private int _uiSizePercent = 100;
+    private int _uiHorizontalPositionCentimeters;
+    private int _uiVerticalPositionCentimeters;
+    private float _uiDistanceMeters = 2f;
+
+    internal static string CurrentVrResolution => Active == null
+        ? $"{BaseEyeTextureWidth} × {BaseEyeTextureHeight} per eye"
+        : $"{Active._eyeTextureWidth} × {Active._eyeTextureHeight} per eye";
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int StartFrameLoopDelegate(
@@ -107,6 +120,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private delegate void NotifyUnityStereoFrameDelegate(ulong viewSequence);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int SetBrightnessScaleDelegate(float scale);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int SetStereoSeparationScaleDelegate(float scale);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate IntPtr GetRenderEventFuncDelegate();
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -120,6 +139,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private delegate void StopFrameLoopDelegate();
 
     private readonly RenderTexture[] _cameraRenderTextures = new RenderTexture[2];
+    private readonly RenderTexture[] _submissionRenderTextures = new RenderTexture[2];
     private readonly GameObject[] _sourceCameraObjects = new GameObject[2];
     private readonly Camera[] _sourceCameras = new Camera[2];
     private readonly float[] _viewValues = new float[StereoViewFloatCount];
@@ -139,6 +159,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private Material _controllerUiReticleMaterial;
     private GameObject _controllerUiReticleOutlineObject;
     private Material _controllerUiReticleOutlineMaterial;
+    private GameObject _teleportMarkerObject;
+    private Mesh _teleportMarkerMesh;
+    private Material _teleportMarkerMaterial;
+    private bool _teleportAimActive;
+    private bool _teleportTargetValid;
+    private Vector3 _teleportRootDestination;
+    private string _lastTeleportDiagnostic;
 
     private IntPtr _library;
     private IntPtr _viewBuffer;
@@ -147,6 +174,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private GetLatestControllerStateDelegate _getLatestControllerState;
     private GetFrameLoopStatusDelegate _getStatus;
     private NotifyUnityStereoFrameDelegate _notifyUnityFrame;
+    private SetBrightnessScaleDelegate _setBrightnessScale;
+    private SetStereoSeparationScaleDelegate _setStereoSeparationScale;
     private GetFrameTimingStatsDelegate _getTimingStats;
     private StopFrameLoopDelegate _stop;
     private IntPtr _renderEventFunc;
@@ -199,6 +228,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private Camera _gameplayUiCaptureCamera;
     private RenderTexture _gameplayUiTexture;
     private GameObject _gameplayUiPanelObject;
+    private MeshRenderer _gameplayUiPanelRenderer;
     private Mesh _gameplayUiPanelMesh;
     private Material _gameplayUiPanelMaterial;
     private GameObject _controllerUiOverlayCursorObject;
@@ -213,9 +243,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private bool _controllerTrackingLogged;
     private bool _controllerVisualsLogged;
     private int _lastControllerInputMask = -1;
-    private bool _rightAimWorldValid;
-    private Vector3 _rightAimWorldPosition;
-    private Quaternion _rightAimWorldRotation;
+    private bool _dominantAimWorldValid;
+    private Vector3 _dominantAimWorldPosition;
+    private Quaternion _dominantAimWorldRotation;
     private PointerEventData _controllerPointerData;
     private EventSystem _controllerPointerEventSystem;
     private int _controllerPointerSceneHandle = -1;
@@ -265,17 +295,57 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private int _lastLoggedMainRendererIndex = -1;
     private Vector3 _trackingOriginPosition;
     private Quaternion _trackingOriginRotation;
+    private Vector3 _latestTrackingCenterPosition;
+    private bool _latestTrackingCenterValid;
     private string _lastStatus = string.Empty;
+    private VrSettingsMenu.VrAntiAliasingMode _activeAntiAliasing =
+        VrSettingsMenu.VrAntiAliasingMode.Off;
+    private int _msaaSamples = 1;
+    private int _worldScalePercent = 100;
+    private float _trackingSpaceScale = 1f;
+    private int _brightnessPercent = 100;
+    private int _stereoSeparationPercent = 100;
+    private int _lastResolvedFrame = -1;
+    private bool _msaaResolveFailureLogged;
+    private VrSettingsMenu.VrAntiAliasingMode? _lastLoggedEyeAntiAliasing;
+    private readonly VrSettingsMenu.VrAntiAliasingMode?[]
+        _lastConfiguredEyeAntiAliasing = new VrSettingsMenu.VrAntiAliasingMode?[2];
+    private readonly MeshRenderer[] _postTaaUiRenderers = new MeshRenderer[2];
+    private readonly bool[] _postTaaUiRendererWasEnabled = new bool[2];
+    private CommandBuffer _postTaaUiCommandBuffer;
+    private bool _postTaaUiCompositeEnabled = true;
+    private bool _postTaaUiCompositeLogged;
+    private bool _inlineUiTaaBypassLogged;
 
     internal static D3D11OpenXRBridgeProbe Active { get; private set; }
 
-    internal static bool TryGetRightAimRay(out Ray ray)
+    private static int DominantHandIndex =>
+        (int)VrSettingsMenu.ConfiguredDominantHand;
+
+    private static int NonDominantHandIndex => 1 - DominantHandIndex;
+
+    private float DominantTrigger =>
+        _controllerValues[DominantHandIndex * ControllerHandStride + 18];
+
+    private float NonDominantTrigger =>
+        _controllerValues[NonDominantHandIndex * ControllerHandStride + 18];
+
+    private LineRenderer DominantAimLine => _controllerAimLines[DominantHandIndex];
+
+    private static Color ControllerAimColor(int hand)
     {
-        if (Active != null && Active._rightAimWorldValid)
+        return hand == 0
+            ? new Color(0.10f, 0.65f, 1.00f, 1.00f)
+            : new Color(1.00f, 0.35f, 0.10f, 1.00f);
+    }
+
+    internal static bool TryGetDominantAimRay(out Ray ray)
+    {
+        if (Active != null && Active._dominantAimWorldValid)
         {
             ray = new Ray(
-                Active._rightAimWorldPosition,
-                Active._rightAimWorldRotation * Vector3.forward);
+                Active._dominantAimWorldPosition,
+                Active._dominantAimWorldRotation * Vector3.forward);
             return true;
         }
 
@@ -283,12 +353,197 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         return false;
     }
 
+    internal bool TryApplyPostProcessAntiAliasing(
+        VrSettingsMenu.VrAntiAliasingMode mode)
+    {
+        bool requestedPostProcessMode =
+            mode == VrSettingsMenu.VrAntiAliasingMode.Off ||
+            mode == VrSettingsMenu.VrAntiAliasingMode.Fxaa ||
+            mode == VrSettingsMenu.VrAntiAliasingMode.Smaa ||
+            mode == VrSettingsMenu.VrAntiAliasingMode.Temporal;
+        if (!requestedPostProcessMode || _msaaSamples > 1)
+        {
+            return false;
+        }
+
+        _activeAntiAliasing = mode;
+        _lastLoggedEyeAntiAliasing = null;
+        VrSettingsMenu.Active?.SetActiveAntiAliasing(mode);
+        Plugin.Logger.LogInfo(
+            $"[VRAA] liveSwitch={mode}; renderTargets=single-sample.");
+        return true;
+    }
+
+    internal bool TryApplyWorldScale(int scalePercent)
+    {
+        scalePercent = Mathf.Clamp(scalePercent, 50, 150);
+        float previousTrackingScale = _trackingSpaceScale;
+        float nextTrackingScale = 100f / scalePercent;
+        if (_trackingOriginCaptured &&
+            _latestTrackingCenterValid &&
+            nextTrackingScale > 0.0001f)
+        {
+            // Keep the current head center stationary while changing the scale.
+            // Controller offsets from the head still change immediately, which
+            // is required for their reach to remain consistent with world size.
+            Vector3 centerOffset =
+                _latestTrackingCenterPosition - _trackingOriginPosition;
+            _trackingOriginPosition =
+                _latestTrackingCenterPosition -
+                centerOffset * (previousTrackingScale / nextTrackingScale);
+        }
+
+        _worldScalePercent = scalePercent;
+        _trackingSpaceScale = nextTrackingScale;
+        VrSettingsMenu.Active?.SetActiveWorldScale(scalePercent);
+        Plugin.Logger.LogInfo(
+            $"[VRWorldScale] active={scalePercent}%; " +
+            $"trackingSpaceScale={_trackingSpaceScale:F4}; " +
+            "headContinuity=preserved.");
+        return true;
+    }
+
+    internal bool TryApplyBrightness(int brightnessPercent)
+    {
+        _brightnessPercent = Mathf.Clamp(brightnessPercent, 50, 150);
+        if (_setBrightnessScale == null)
+        {
+            return false;
+        }
+
+        int applied;
+        try
+        {
+            applied = _setBrightnessScale(_brightnessPercent / 100f);
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError(
+                $"[VRBrightness] Native brightness update failed: {exception}");
+            return false;
+        }
+
+        if (applied == 0)
+        {
+            Plugin.Logger.LogWarning(
+                "[VRBrightness] Native shader pipeline is unavailable; " +
+                "the verified 100% copy path remains active.");
+            return false;
+        }
+
+        VrSettingsMenu.Active?.SetActiveBrightness(_brightnessPercent);
+        Plugin.Logger.LogInfo(
+            $"[VRBrightness] active={_brightnessPercent}%; " +
+            $"linearScale={_brightnessPercent / 100f:F2}; " +
+            "scope=complete-vr-eye-image; desktop=unchanged.");
+        return true;
+    }
+
+    internal bool TryApplyStereoSeparation(int separationPercent)
+    {
+        _stereoSeparationPercent = Mathf.Clamp(separationPercent, 0, 200);
+        if (_setStereoSeparationScale == null)
+        {
+            return false;
+        }
+
+        int applied;
+        try
+        {
+            applied = _setStereoSeparationScale(_stereoSeparationPercent / 100f);
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError(
+                $"[VRStereoSeparation] Native update failed: {exception}");
+            return false;
+        }
+
+        if (applied == 0)
+        {
+            return false;
+        }
+
+        VrSettingsMenu.Active?.SetActiveStereoSeparation(_stereoSeparationPercent);
+        Plugin.Logger.LogInfo(
+            $"[VRStereoSeparation] active={_stereoSeparationPercent}%; " +
+            "headCenter=preserved; orientations=unchanged; fov=unchanged.");
+        return true;
+    }
+
+    internal bool TryApplyUiSize(int sizePercent)
+    {
+        _uiSizePercent = Mathf.Clamp(sizePercent, 50, 150);
+        ApplyGameplayUiPanelScale(
+            SceneManager.GetActiveScene().buildIndex == 1);
+        VrSettingsMenu.Active?.SetActiveUiSize(_uiSizePercent);
+        Plugin.Logger.LogInfo(
+            $"[VRUISize] active={_uiSizePercent}%; " +
+            $"physicalScale={_uiSizePercent / 100f:F2}; " +
+            "aspectRatio=preserved; captureResolution=unchanged.");
+        return true;
+    }
+
+    internal bool TryApplyUiPosition(
+        int horizontalCentimeters,
+        int verticalCentimeters)
+    {
+        _uiHorizontalPositionCentimeters = Mathf.Clamp(
+            horizontalCentimeters, -100, 100);
+        _uiVerticalPositionCentimeters = Mathf.Clamp(
+            verticalCentimeters, -100, 100);
+        VrSettingsMenu.Active?.SetActiveUiPosition(
+            _uiHorizontalPositionCentimeters,
+            _uiVerticalPositionCentimeters);
+        Plugin.Logger.LogInfo(
+            $"[VRUIPosition] activeHorizontal=" +
+            $"{_uiHorizontalPositionCentimeters}cm; " +
+            $"activeVertical={_uiVerticalPositionCentimeters}cm; " +
+            "space=head-relative; panelRotation=unchanged.");
+        return true;
+    }
+
+    internal bool TryApplyUiDistance(float distanceMeters)
+    {
+        _uiDistanceMeters = Mathf.Clamp(distanceMeters, 0.75f, 4f);
+        VrSettingsMenu.Active?.SetActiveUiDistance(_uiDistanceMeters);
+        Plugin.Logger.LogInfo(
+            $"[VRUIDistance] active={_uiDistanceMeters:F2}m; " +
+            "space=head-relative; panelScale=unchanged.");
+        return true;
+    }
+
     public void Awake()
     {
         Active = this;
         DontDestroyOnLoad(gameObject);
+        _eyeTextureWidth = VrSettingsMenu.ConfiguredEyeWidth;
+        _eyeTextureHeight = VrSettingsMenu.ConfiguredEyeHeight;
+        _gameplayUiTextureWidth = VrSettingsMenu.ConfiguredUiWidth;
+        _gameplayUiTextureHeight = VrSettingsMenu.ConfiguredUiHeight;
+        _uiSizePercent = VrSettingsMenu.ConfiguredUiSizePercent;
+        _uiHorizontalPositionCentimeters =
+            VrSettingsMenu.ConfiguredUiHorizontalPositionCentimeters;
+        _uiVerticalPositionCentimeters =
+            VrSettingsMenu.ConfiguredUiVerticalPositionCentimeters;
+        _uiDistanceMeters = VrSettingsMenu.ConfiguredUiDistanceMeters;
+        _activeAntiAliasing = VrSettingsMenu.ConfiguredAntiAliasing;
+        _worldScalePercent = VrSettingsMenu.ConfiguredWorldScalePercent;
+        _trackingSpaceScale = 100f / _worldScalePercent;
+        _brightnessPercent = VrSettingsMenu.ConfiguredBrightnessPercent;
+        _stereoSeparationPercent = VrSettingsMenu.ConfiguredStereoSeparationPercent;
+        _msaaSamples = _activeAntiAliasing switch
+        {
+            VrSettingsMenu.VrAntiAliasingMode.Msaa2x => 2,
+            VrSettingsMenu.VrAntiAliasingMode.Msaa4x => 4,
+            _ => 1
+        };
         _eyeTimingWindowStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         _startAt = Time.unscaledTime + StartupDelaySeconds;
+        _postTaaUiCommandBuffer = new CommandBuffer
+        {
+            name = "SSVR Post-TAA UI Composite"
+        };
     }
 
     private void StartPersistentSession()
@@ -297,16 +552,46 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
         try
         {
+            if (_msaaSamples > 1)
+            {
+                var descriptor = new RenderTextureDescriptor(
+                    _eyeTextureWidth,
+                    _eyeTextureHeight,
+                    RenderTextureFormat.ARGB32,
+                    24)
+                {
+                    msaaSamples = _msaaSamples
+                };
+                int supportedSamples =
+                    SystemInfo.GetRenderTextureSupportedMSAASampleCount(descriptor);
+                if (supportedSamples < _msaaSamples)
+                {
+                    Plugin.Logger.LogWarning(
+                        $"[VRAA] requestedMsaa={_msaaSamples}x; " +
+                        $"supportedMsaa={supportedSamples}x; using={Mathf.Max(1, supportedSamples)}x.");
+                    _msaaSamples = Mathf.Max(1, supportedSamples);
+                    if (_msaaSamples == 1)
+                    {
+                        _activeAntiAliasing = VrSettingsMenu.VrAntiAliasingMode.Off;
+                    }
+                    else if (_msaaSamples == 2)
+                    {
+                        _activeAntiAliasing = VrSettingsMenu.VrAntiAliasingMode.Msaa2x;
+                    }
+                }
+            }
+
             for (int eye = 0; eye < 2; ++eye)
             {
                 _cameraRenderTextures[eye] = new RenderTexture(
-                    EyeTextureWidth,
-                    EyeTextureHeight,
+                    _eyeTextureWidth,
+                    _eyeTextureHeight,
                     24,
                     RenderTextureFormat.ARGB32,
                     RenderTextureReadWrite.sRGB)
                 {
-                    antiAliasing = 1,
+                    antiAliasing = _msaaSamples,
+                    bindTextureMS = false,
                     useMipMap = false,
                     autoGenerateMips = false,
                     name = eye == 0 ? "SSVR Left Eye Camera" : "SSVR Right Eye Camera"
@@ -326,13 +611,42 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _sourceCameraObjects[eye].AddComponent<InstancedRendererCamera>();
                 _sourceCameras[eye].enabled = false;
                 _sourceCameras[eye].targetTexture = _cameraRenderTextures[eye];
+
+                if (_msaaSamples > 1)
+                {
+                    _submissionRenderTextures[eye] = new RenderTexture(
+                        _eyeTextureWidth,
+                        _eyeTextureHeight,
+                        0,
+                        RenderTextureFormat.ARGB32,
+                        RenderTextureReadWrite.sRGB)
+                    {
+                        antiAliasing = 1,
+                        useMipMap = false,
+                        autoGenerateMips = false,
+                        name = eye == 0
+                            ? "SSVR Left Eye Submission"
+                            : "SSVR Right Eye Submission"
+                    };
+                    if (!_submissionRenderTextures[eye].Create())
+                    {
+                        Plugin.Logger.LogError(
+                            $"[VRAA] Unity failed to create eye {eye} resolve texture.");
+                        Shutdown();
+                        return;
+                    }
+                }
             }
 
             CreateGameplayUiPanelResources();
             CreateControllerVisuals();
 
-            IntPtr leftTexture = _cameraRenderTextures[0].GetNativeTexturePtr();
-            IntPtr rightTexture = _cameraRenderTextures[1].GetNativeTexturePtr();
+            RenderTexture leftSubmission =
+                _submissionRenderTextures[0] ?? _cameraRenderTextures[0];
+            RenderTexture rightSubmission =
+                _submissionRenderTextures[1] ?? _cameraRenderTextures[1];
+            IntPtr leftTexture = leftSubmission.GetNativeTexturePtr();
+            IntPtr rightTexture = rightSubmission.GetNativeTexturePtr();
             if (leftTexture == IntPtr.Zero || rightTexture == IntPtr.Zero)
             {
                 Plugin.Logger.LogError("[D3D11Bridge] An eye texture has no native pointer.");
@@ -355,6 +669,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 NativeLibrary.GetExport(_library, "SSVR_GetD3D11FrameLoopStatus"));
             _notifyUnityFrame = Marshal.GetDelegateForFunctionPointer<NotifyUnityStereoFrameDelegate>(
                 NativeLibrary.GetExport(_library, "SSVR_NotifyUnityStereoFrame"));
+            _setBrightnessScale =
+                Marshal.GetDelegateForFunctionPointer<SetBrightnessScaleDelegate>(
+                    NativeLibrary.GetExport(_library, "SSVR_SetBrightnessScale"));
+            _setStereoSeparationScale =
+                Marshal.GetDelegateForFunctionPointer<SetStereoSeparationScaleDelegate>(
+                    NativeLibrary.GetExport(_library, "SSVR_SetStereoSeparationScale"));
             var getRenderEventFunc =
                 Marshal.GetDelegateForFunctionPointer<GetRenderEventFuncDelegate>(
                     NativeLibrary.GetExport(_library, "SSVR_GetRenderEventFunc"));
@@ -375,6 +695,15 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 "[D3D11Bridge]",
                 (buffer, capacity) =>
                     start(leftTexture, rightTexture, buffer, capacity));
+            VrSettingsMenu.Active?.SetActiveResolution(
+                _eyeTextureWidth, _eyeTextureHeight);
+            VrSettingsMenu.Active?.SetActiveAntiAliasing(_activeAntiAliasing);
+            VrSettingsMenu.Active?.SetActiveWorldScale(_worldScalePercent);
+            TryApplyBrightness(_brightnessPercent);
+            TryApplyStereoSeparation(_stereoSeparationPercent);
+            Plugin.Logger.LogInfo(
+                $"[VRAA] mode={_activeAntiAliasing}; msaaSamples={_msaaSamples}; " +
+                $"resolveTarget={(_msaaSamples > 1 ? "single-sample-intermediate" : "direct")}.");
             _nextStatusPoll = Time.unscaledTime + StatusPollIntervalSeconds;
             _timingLogAt = Time.unscaledTime + 10f;
         }
@@ -388,8 +717,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private void CreateGameplayUiPanelResources()
     {
         _gameplayUiTexture = new RenderTexture(
-            GameplayUiTextureWidth,
-            GameplayUiTextureHeight,
+            _gameplayUiTextureWidth,
+            _gameplayUiTextureHeight,
             24,
             RenderTextureFormat.ARGB32,
             RenderTextureReadWrite.sRGB)
@@ -403,6 +732,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         {
             throw new InvalidOperationException("Unity failed to create the gameplay UI texture.");
         }
+        VrSettingsMenu.Active?.SetActiveUiResolution(
+            _gameplayUiTextureWidth, _gameplayUiTextureHeight);
 
         _gameplayUiCaptureCameraObject = new GameObject("SSVR Gameplay UI Capture Camera");
         DontDestroyOnLoad(_gameplayUiCaptureCameraObject);
@@ -417,7 +748,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _gameplayUiCaptureCamera.nearClipPlane = 0.01f;
         _gameplayUiCaptureCamera.farClipPlane = 100f;
         _gameplayUiCaptureCamera.aspect =
-            (float)GameplayUiTextureWidth / GameplayUiTextureHeight;
+            (float)_gameplayUiTextureWidth / _gameplayUiTextureHeight;
         _gameplayUiCaptureCamera.clearFlags = CameraClearFlags.SolidColor;
         _gameplayUiCaptureCamera.backgroundColor = Color.clear;
         _gameplayUiCaptureCamera.cullingMask = VrUiLayerMask;
@@ -430,7 +761,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         DontDestroyOnLoad(_gameplayUiPanelObject);
         _gameplayUiPanelObject.layer = VrUiPanelLayer;
         MeshFilter meshFilter = _gameplayUiPanelObject.AddComponent<MeshFilter>();
-        MeshRenderer meshRenderer = _gameplayUiPanelObject.AddComponent<MeshRenderer>();
+        _gameplayUiPanelRenderer = _gameplayUiPanelObject.AddComponent<MeshRenderer>();
         _gameplayUiPanelMesh = new Mesh { name = "SSVR Gameplay UI Quad" };
         _gameplayUiPanelMesh.vertices = new[]
         {
@@ -470,10 +801,17 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
         _gameplayUiPanelMaterial.renderQueue = 4000;
         Shader.SetGlobalInt("unity_GUIZTestMode", (int)CompareFunction.Always);
-        meshRenderer.sharedMaterial = _gameplayUiPanelMaterial;
-        meshRenderer.shadowCastingMode = ShadowCastingMode.Off;
-        meshRenderer.receiveShadows = false;
+        _gameplayUiPanelRenderer.sharedMaterial = _gameplayUiPanelMaterial;
+        _gameplayUiPanelRenderer.shadowCastingMode = ShadowCastingMode.Off;
+        _gameplayUiPanelRenderer.receiveShadows = false;
         _gameplayUiPanelObject.SetActive(false);
+        ApplyGameplayUiPanelScale(
+            SceneManager.GetActiveScene().buildIndex == 1);
+        VrSettingsMenu.Active?.SetActiveUiSize(_uiSizePercent);
+        VrSettingsMenu.Active?.SetActiveUiPosition(
+            _uiHorizontalPositionCentimeters,
+            _uiVerticalPositionCentimeters);
+        VrSettingsMenu.Active?.SetActiveUiDistance(_uiDistanceMeters);
 
         _controllerUiOverlayCursorObject =
             new GameObject("SSVR Controller Overlay Cursor");
@@ -786,6 +1124,55 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _controllerUiReticleOutlineObject.SetActive(false);
             }
 
+            const int teleportRingSegments = 48;
+            const float teleportRingInnerRadius = 0.16f;
+            const float teleportRingOuterRadius = 0.20f;
+            Vector3[] teleportVertices = new Vector3[teleportRingSegments * 2];
+            int[] teleportTriangles = new int[teleportRingSegments * 6];
+            for (int segment = 0; segment < teleportRingSegments; ++segment)
+            {
+                float angle = segment * Mathf.PI * 2f / teleportRingSegments;
+                float sin = Mathf.Sin(angle);
+                float cos = Mathf.Cos(angle);
+                teleportVertices[segment * 2] = new Vector3(
+                    sin * teleportRingInnerRadius, 0f, cos * teleportRingInnerRadius);
+                teleportVertices[segment * 2 + 1] = new Vector3(
+                    sin * teleportRingOuterRadius, 0f, cos * teleportRingOuterRadius);
+                int next = (segment + 1) % teleportRingSegments;
+                int triangle = segment * 6;
+                teleportTriangles[triangle] = segment * 2;
+                teleportTriangles[triangle + 1] = segment * 2 + 1;
+                teleportTriangles[triangle + 2] = next * 2 + 1;
+                teleportTriangles[triangle + 3] = segment * 2;
+                teleportTriangles[triangle + 4] = next * 2 + 1;
+                teleportTriangles[triangle + 5] = next * 2;
+            }
+            _teleportMarkerMesh = new Mesh
+            {
+                name = "SSVR Teleport Target Ring",
+                vertices = teleportVertices,
+                triangles = teleportTriangles
+            };
+            _teleportMarkerMesh.RecalculateNormals();
+            _teleportMarkerMesh.RecalculateBounds();
+            _teleportMarkerMaterial = new Material(shader)
+            {
+                name = "SSVR Teleport Target Material",
+                renderQueue = 4998
+            };
+            SetTeleportVisualColor(false);
+            _teleportMarkerObject = new GameObject("SSVR Teleport Target");
+            _teleportMarkerObject.layer = VrUiPanelLayer;
+            _teleportMarkerObject.transform.SetParent(transform, false);
+            MeshFilter teleportFilter = _teleportMarkerObject.AddComponent<MeshFilter>();
+            teleportFilter.sharedMesh = _teleportMarkerMesh;
+            MeshRenderer teleportRenderer =
+                _teleportMarkerObject.AddComponent<MeshRenderer>();
+            teleportRenderer.sharedMaterial = _teleportMarkerMaterial;
+            teleportRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            teleportRenderer.receiveShadows = false;
+            _teleportMarkerObject.SetActive(false);
+
             Plugin.Logger.LogInfo(
                 "[ControllerVisuals] created=true; mode=pose-only; gameplayInput=unchanged.");
         }
@@ -802,8 +1189,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         if (!active)
         {
             RestoreHeldToolAttachments();
-            _rightAimWorldValid = false;
+            _dominantAimWorldValid = false;
             _controllerUiHitValid = false;
+            CancelTeleportAim();
             UpdateControllerUiPointerVisual(false);
         }
         for (int hand = 0; hand < 2; ++hand)
@@ -814,7 +1202,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             }
             if (_controllerAimObjects[hand] != null)
             {
-                _controllerAimObjects[hand].SetActive(active);
+                _controllerAimObjects[hand].SetActive(
+                    active && hand == (int)VrSettingsMenu.ConfiguredDominantHand);
             }
         }
     }
@@ -865,6 +1254,21 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             Destroy(_controllerUiReticleOutlineMaterial);
             _controllerUiReticleOutlineMaterial = null;
         }
+        if (_teleportMarkerObject != null)
+        {
+            Destroy(_teleportMarkerObject);
+            _teleportMarkerObject = null;
+        }
+        if (_teleportMarkerMaterial != null)
+        {
+            Destroy(_teleportMarkerMaterial);
+            _teleportMarkerMaterial = null;
+        }
+        if (_teleportMarkerMesh != null)
+        {
+            Destroy(_teleportMarkerMesh);
+            _teleportMarkerMesh = null;
+        }
     }
 
     private void UpdateControllerVisuals(
@@ -876,7 +1280,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         int sceneBuildIndex = SceneManager.GetActiveScene().buildIndex;
         bool supportedScene = sceneBuildIndex == 1 || sceneBuildIndex == 3;
         bool poseBaseAvailable = gameplayViewBaseAvailable || sceneBuildIndex == 1;
-        _rightAimWorldValid = false;
+        _dominantAimWorldValid = false;
         if (!supportedScene || !poseBaseAvailable || !_trackingOriginCaptured ||
             _lastControllerSequence == 0)
         {
@@ -906,7 +1310,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                         _controllerValues[offset + 5],
                         _controllerValues[offset + 6]);
                     Vector3 relativePosition =
-                        inverseOriginRotation * (trackingPosition - _trackingOriginPosition);
+                        inverseOriginRotation *
+                        (trackingPosition - _trackingOriginPosition) *
+                        _trackingSpaceScale;
                     Quaternion relativeRotation =
                         inverseOriginRotation * trackingRotation;
                     grip.transform.SetPositionAndRotation(
@@ -921,7 +1327,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             GameObject aim = _controllerAimObjects[hand];
             if (aim != null)
             {
-                aim.SetActive(aimValid);
+                aim.SetActive(
+                    aimValid && hand == (int)VrSettingsMenu.ConfiguredDominantHand);
                 if (aimValid)
                 {
                     Vector3 trackingPosition = new(
@@ -934,17 +1341,19 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                         _controllerValues[offset + 13],
                         _controllerValues[offset + 14]);
                     Vector3 relativePosition =
-                        inverseOriginRotation * (trackingPosition - _trackingOriginPosition);
+                        inverseOriginRotation *
+                        (trackingPosition - _trackingOriginPosition) *
+                        _trackingSpaceScale;
                     Quaternion relativeRotation =
                         inverseOriginRotation * trackingRotation;
                     aim.transform.SetPositionAndRotation(
                         viewBasePosition + viewBaseRotation * relativePosition,
                         viewBaseRotation * relativeRotation);
-                    if (hand == 1)
+                    if (hand == (int)VrSettingsMenu.ConfiguredDominantHand)
                     {
-                        _rightAimWorldValid = true;
-                        _rightAimWorldPosition = aim.transform.position;
-                        _rightAimWorldRotation = aim.transform.rotation;
+                        _dominantAimWorldValid = true;
+                        _dominantAimWorldPosition = aim.transform.position;
+                        _dominantAimWorldRotation = aim.transform.rotation;
                     }
                     anyVisible = true;
                 }
@@ -1328,7 +1737,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool gameplayScene = SceneManager.GetActiveScene().buildIndex == 3;
         GameplayVrBinding.SetOpenXrPauseButton(
             _controllerValues[ControllerHandStride + 21] > 0.5f,
-            gameplayScene);
+            gameplayScene && !VrSettingsMenu.IsOpen);
 
         int inputMask = 0;
         bool anyTracked = false;
@@ -1381,13 +1790,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _controllerUiHitValid = false;
         _controllerUiHitEquipmentRoot = null;
         _controllerUiHitEquipmentPanel = null;
-        if (!_rightAimWorldValid || Screen.width <= 0 || Screen.height <= 0)
+        if (!_dominantAimWorldValid || Screen.width <= 0 || Screen.height <= 0)
         {
             return false;
         }
 
-        Vector3 rayOrigin = _rightAimWorldPosition;
-        Vector3 rayDirection = _rightAimWorldRotation * Vector3.forward;
+        Vector3 rayOrigin = _dominantAimWorldPosition;
+        Vector3 rayDirection = _dominantAimWorldRotation * Vector3.forward;
         float normalizedX;
         float normalizedY;
         float hitDistance;
@@ -1466,7 +1875,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
             float distance =
                 Vector3.Dot(panel.position - rayOrigin, normal) / denominator;
-            if (distance <= 0f || distance > ControllerAimRayLength)
+            if (distance <= 0f || distance > GameplayUiAimRayLength)
             {
                 return false;
             }
@@ -1489,9 +1898,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 return false;
             }
 
-            const float planeDistance = 2f;
+            float planeDistance = _uiDistanceMeters;
             float distance = (planeDistance - localOrigin.z) / localDirection.z;
-            if (distance <= 0f || distance > ControllerAimRayLength)
+            if (distance <= 0f || distance > GameplayUiAimRayLength)
             {
                 return false;
             }
@@ -1531,8 +1940,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _gameplayUiPanelObject.activeSelf;
             screenPosition = capturedOverlay
                 ? new Vector2(
-                    normalizedX * GameplayUiTextureWidth,
-                    normalizedY * GameplayUiTextureHeight)
+                    normalizedX * _gameplayUiTextureWidth,
+                    normalizedY * _gameplayUiTextureHeight)
                 : new Vector2(
                     normalizedX * Screen.width,
                     normalizedY * Screen.height);
@@ -1558,12 +1967,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             : (_checkoutInteraction == null
                 ? default
                 : _checkoutInteraction.m_MoneyLayer);
-        if (_rightAimWorldValid && _checkoutInteraction != null &&
+        if (_dominantAimWorldValid && _checkoutInteraction != null &&
             _checkoutInteraction.Enable && _checkoutInteraction.Checkout != null &&
             (checkoutScanning || checkoutPaymentHandoff || checkoutPaymentChange) &&
             Physics.Raycast(
-                _rightAimWorldPosition,
-                _rightAimWorldRotation * Vector3.forward,
+                _dominantAimWorldPosition,
+                _dominantAimWorldRotation * Vector3.forward,
                 out RaycastHit productHit,
                 _checkoutInteraction.m_MaxRaycastDistance_ForScanning,
                 checkoutHitLayer,
@@ -1576,7 +1985,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _controllerUiHitRotation = Quaternion.LookRotation(
                 productHit.normal.sqrMagnitude > 0.001f
                     ? productHit.normal
-                    : -(_rightAimWorldRotation * Vector3.forward),
+                    : -(_dominantAimWorldRotation * Vector3.forward),
                 _controllerUiReticleViewerRotation * Vector3.up);
         }
         // The captured-canvas cursor is necessarily one render behind a moving
@@ -1596,13 +2005,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _controllerUiOverlayCursorRect.anchoredPosition = Vector2.zero;
             }
         }
-        LineRenderer rightAimLine = _controllerAimLines[1];
-        if (rightAimLine != null)
+        LineRenderer dominantAimLine = DominantAimLine;
+        if (dominantAimLine != null && !_teleportAimActive)
         {
             float length = showHit
                 ? Mathf.Max(0.02f, _controllerUiHitDistance - 0.006f)
                 : ControllerAimRayLength;
-            rightAimLine.SetPosition(1, Vector3.forward * length);
+            dominantAimLine.SetPosition(1, Vector3.forward * length);
         }
 
         if (_controllerUiReticleObject != null)
@@ -1620,7 +2029,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     _controllerUiReticleViewerPosition - _controllerUiHitPosition;
                 Vector3 viewerDirection = toViewer.sqrMagnitude > 0.0001f
                     ? toViewer.normalized
-                    : -(_rightAimWorldRotation * Vector3.forward);
+                    : -(_dominantAimWorldRotation * Vector3.forward);
                 Quaternion reticleRotation = toViewer.sqrMagnitude > 0.0001f
                     ? Quaternion.LookRotation(
                         -viewerDirection,
@@ -1859,7 +2268,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     _controllerUiFirstHoverLogged = true;
                     Plugin.Logger.LogInfo(
                         $"[ControllerUI] firstHover='{_controllerHoverTarget.name}'; " +
-                        $"screen={pointerPosition}; hand=right; " +
+                        $"screen={pointerPosition}; hand=" +
+                        $"{VrSettingsMenu.ConfiguredDominantHand.ToString().ToLowerInvariant()}; " +
                         "interaction=ui-click-handlers-only.");
                 }
             }
@@ -1870,7 +2280,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             ProcessComputerThumbstickScroll();
         }
 
-        float trigger = _controllerValues[ControllerHandStride + 18];
+        float trigger = DominantTrigger;
         if (!_controllerUiTriggerPressed && trigger >= 0.75f)
         {
             _controllerUiTriggerPressed = true;
@@ -2041,7 +2451,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 $"equipmentRoot='{GetTransformPath(_controllerUiHitEquipmentRoot)}'; " +
                 $"hover='{GetTransformPath(hoverTarget == null ? null : hoverTarget.transform)}'; " +
                 $"press='{GetTransformPath(_controllerPressTarget == null ? null : _controllerPressTarget.transform)}'; " +
-                $"trigger={_controllerValues[ControllerHandStride + 18]:F2}; " +
+                $"trigger={DominantTrigger:F2}; " +
                 $"results={resultCount}; hits=[{string.Join(" | ", hitDescriptions)}]; " +
                 $"dropdowns=[{string.Join(" | ", dropdownDescriptions)}].");
         }
@@ -2674,7 +3084,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private bool TryInvokeNativePosTerminalControl()
     {
-        if (!_rightAimWorldValid || _checkoutInteraction == null ||
+        if (!_dominantAimWorldValid || _checkoutInteraction == null ||
             !_checkoutInteraction.Enable ||
             _checkoutInteraction.State != Checkout.State.PAYMENT_CREDIT_CARD)
         {
@@ -2687,8 +3097,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             return false;
         }
 
-        Vector3 rayOrigin = _rightAimWorldPosition;
-        Vector3 rayDirection = _rightAimWorldRotation * Vector3.forward;
+        Vector3 rayOrigin = _dominantAimWorldPosition;
+        Vector3 rayDirection = _dominantAimWorldRotation * Vector3.forward;
         Button nearestButton = null;
         float nearestPerpendicular = 0.10f;
         float nearestAlongRay = float.MaxValue;
@@ -2746,6 +3156,145 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             $"offset={nearestPerpendicular:F3}m; " +
             $"dispatch={(labelText.Length == 1 && char.IsDigit(labelText[0]) ? "AddChar" : "onClick")}.");
         return true;
+    }
+
+    private bool UpdateTeleportMovement(
+        Vector2 leftStick,
+        bool available,
+        Vector3 headWorldPosition)
+    {
+        const float engageThreshold = 0.65f;
+        const float releaseThreshold = 0.35f;
+
+        if (VrSettingsMenu.ConfiguredMovementMode !=
+                VrSettingsMenu.VrMovementMode.Teleport ||
+            !available || !_dominantAimWorldValid)
+        {
+            CancelTeleportAim();
+            return false;
+        }
+
+        if (!_teleportAimActive)
+        {
+            if (leftStick.y < engageThreshold)
+            {
+                return false;
+            }
+            _teleportAimActive = true;
+            _lastTeleportDiagnostic = null;
+            Plugin.Logger.LogInfo(
+                "[TeleportVR] aiming=started; activation=left-stick-forward; " +
+                "commit=release; source=dominant-controller-ray.");
+        }
+
+        Ray aimRay = new(
+            _dominantAimWorldPosition,
+            _dominantAimWorldRotation * Vector3.forward);
+        _teleportTargetValid = GameplayVrBinding.TryEvaluateTeleportTarget(
+            aimRay,
+            headWorldPosition,
+            out RaycastHit hit,
+            out _teleportRootDestination,
+            out string rejection);
+        bool hasSurface = hit.collider != null;
+        float rayLength = hasSurface
+            ? Mathf.Clamp(hit.distance, 0.02f, TeleportAimRayLength)
+            : TeleportAimRayLength;
+        LineRenderer dominantAimLine = DominantAimLine;
+        if (dominantAimLine != null)
+        {
+            dominantAimLine.SetPosition(1, Vector3.forward * rayLength);
+        }
+        SetTeleportVisualColor(_teleportTargetValid);
+
+        if (_teleportMarkerObject != null)
+        {
+            _teleportMarkerObject.SetActive(hasSurface);
+            if (hasSurface)
+            {
+                _teleportMarkerObject.transform.SetPositionAndRotation(
+                    hit.point + hit.normal.normalized * 0.012f,
+                    Quaternion.FromToRotation(Vector3.up, hit.normal.normalized));
+            }
+        }
+
+        string colliderDescription = hasSurface
+            ? $"{GetTransformPath(hit.collider.transform)}/layer={hit.collider.gameObject.layer}"
+            : "<none>";
+        string diagnostic = $"{rejection}|{colliderDescription}";
+        if (!string.Equals(_lastTeleportDiagnostic, diagnostic, StringComparison.Ordinal))
+        {
+            _lastTeleportDiagnostic = diagnostic;
+            Plugin.Logger.LogInfo(
+                $"[TeleportVR] target={(_teleportTargetValid ? "valid" : "invalid")}; " +
+                $"reason={rejection}; collider='{colliderDescription}'.");
+        }
+
+        UpdateControllerUiPointerVisual(false);
+        ClearControllerUiPointer(true);
+        if (leftStick.y > releaseThreshold)
+        {
+            return true;
+        }
+
+        bool teleported = _teleportTargetValid &&
+            GameplayVrBinding.TryTeleportLocalPlayer(_teleportRootDestination);
+        Plugin.Logger.LogInfo(
+            $"[TeleportVR] aiming=finished; result=" +
+            $"{(teleported ? "teleported" : "cancelled")}.");
+        CancelTeleportAim();
+        return true;
+    }
+
+    private void CancelTeleportAim()
+    {
+        if (!_teleportAimActive &&
+            (_teleportMarkerObject == null || !_teleportMarkerObject.activeSelf))
+        {
+            return;
+        }
+
+        _teleportAimActive = false;
+        _teleportTargetValid = false;
+        _teleportRootDestination = default;
+        _lastTeleportDiagnostic = null;
+        if (_teleportMarkerObject != null)
+        {
+            _teleportMarkerObject.SetActive(false);
+        }
+        LineRenderer dominantAimLine = DominantAimLine;
+        if (dominantAimLine != null)
+        {
+            dominantAimLine.SetPosition(1, Vector3.forward * ControllerAimRayLength);
+            Color dominantColor = ControllerAimColor(DominantHandIndex);
+            dominantAimLine.startColor = dominantColor;
+            dominantAimLine.endColor = new Color(
+                dominantColor.r, dominantColor.g, dominantColor.b, 0.15f);
+        }
+    }
+
+    private void SetTeleportVisualColor(bool valid)
+    {
+        Color color = valid
+            ? new Color(0.10f, 0.65f, 1.00f, 1.00f)
+            : new Color(1.00f, 0.15f, 0.10f, 1.00f);
+        if (_teleportMarkerMaterial != null)
+        {
+            if (_teleportMarkerMaterial.HasProperty("_BaseColor"))
+            {
+                _teleportMarkerMaterial.SetColor("_BaseColor", color);
+            }
+            if (_teleportMarkerMaterial.HasProperty("_Color"))
+            {
+                _teleportMarkerMaterial.SetColor("_Color", color);
+            }
+        }
+        LineRenderer dominantAimLine = DominantAimLine;
+        if (dominantAimLine != null && _teleportAimActive)
+        {
+            dominantAimLine.startColor = color;
+            dominantAimLine.endColor = new Color(color.r, color.g, color.b, 0.18f);
+        }
     }
 
     private void PrepareCapturedOverlayForPointerRaycast()
@@ -2839,10 +3388,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _viewValues[offset + 6]);
         }
 
+        _latestTrackingCenterPosition = (positions[0] + positions[1]) * 0.5f;
+        _latestTrackingCenterValid = true;
         if (!_trackingOriginCaptured)
         {
             _trackingOriginCaptured = true;
-            _trackingOriginPosition = (positions[0] + positions[1]) * 0.5f;
+            _trackingOriginPosition = _latestTrackingCenterPosition;
             Quaternion centerRotation = Quaternion.Slerp(rotations[0], rotations[1], 0.5f);
             Vector3 levelForward = centerRotation * Vector3.forward;
             levelForward.y = 0.0f;
@@ -2880,6 +3431,33 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             if (mainCameraData != null && eyeCameraData != null)
             {
                 eyeCameraData.SetRenderer(mainCameraData.m_RendererIndex);
+                eyeCameraData.volumeLayerMask = mainCameraData.volumeLayerMask;
+                eyeCameraData.renderPostProcessing =
+                    _activeAntiAliasing == VrSettingsMenu.VrAntiAliasingMode.Fxaa ||
+                    _activeAntiAliasing == VrSettingsMenu.VrAntiAliasingMode.Smaa ||
+                    _activeAntiAliasing == VrSettingsMenu.VrAntiAliasingMode.Temporal;
+                eyeCameraData.antialiasing = _activeAntiAliasing switch
+                {
+                    VrSettingsMenu.VrAntiAliasingMode.Fxaa =>
+                        AntialiasingMode.FastApproximateAntialiasing,
+                    VrSettingsMenu.VrAntiAliasingMode.Smaa =>
+                        AntialiasingMode.SubpixelMorphologicalAntiAliasing,
+                    VrSettingsMenu.VrAntiAliasingMode.Temporal =>
+                        AntialiasingMode.TemporalAntiAliasing,
+                    _ => AntialiasingMode.None
+                };
+                eyeCameraData.antialiasingQuality = AntialiasingQuality.High;
+                if (_lastConfiguredEyeAntiAliasing[eye] != _activeAntiAliasing)
+                {
+                    if (_activeAntiAliasing == VrSettingsMenu.VrAntiAliasingMode.Temporal)
+                    {
+                        // Each persistent eye camera owns independent temporal
+                        // history. Reset it when entering TAA so no history from
+                        // another AA mode can contaminate the first frames.
+                        eyeCameraData.resetHistory = true;
+                    }
+                    _lastConfiguredEyeAntiAliasing[eye] = _activeAntiAliasing;
+                }
                 if (_lastLoggedMainRendererIndex != mainCameraData.m_RendererIndex)
                 {
                     _lastLoggedMainRendererIndex = mainCameraData.m_RendererIndex;
@@ -2887,6 +3465,16 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                         $"[Stereo] urpRendererIndex={mainCameraData.m_RendererIndex}; " +
                         "sourceEyeRendererMatched=true.");
                 }
+            }
+            eyeCamera.allowMSAA = _msaaSamples > 1;
+            if (eye == 0 && _lastLoggedEyeAntiAliasing != _activeAntiAliasing)
+            {
+                _lastLoggedEyeAntiAliasing = _activeAntiAliasing;
+                Plugin.Logger.LogInfo(
+                    $"[VRAA] eyeCameraMode={eyeCameraData?.antialiasing}; " +
+                    $"postProcessing={eyeCameraData?.renderPostProcessing}; " +
+                    $"allowMSAA={eyeCamera.allowMSAA}; " +
+                    $"renderTextureSamples={_cameraRenderTextures[eye]?.antiAliasing ?? 0}.");
             }
             eyeCamera.useOcclusionCulling = false;
             eyeCamera.cullingMask |= VrUiPanelLayerMask;
@@ -2902,7 +3490,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             eyeCamera.targetTexture = _cameraRenderTextures[eye];
 
             Vector3 relativePosition =
-                inverseOriginRotation * (positions[eye] - _trackingOriginPosition);
+                inverseOriginRotation *
+                (positions[eye] - _trackingOriginPosition) *
+                _trackingSpaceScale;
             Quaternion relativeRotation = inverseOriginRotation * rotations[eye];
             eyeCamera.transform.SetPositionAndRotation(
                 viewBasePosition + levelViewBaseRotation * relativePosition,
@@ -2931,13 +3521,44 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _sourceCameras[0].transform.rotation,
             _sourceCameras[1].transform.rotation,
             0.5f);
+        VrSettingsMenu.InputResult menuInput = VrSettingsMenu.Active == null
+            ? new VrSettingsMenu.InputResult(false, false)
+            : VrSettingsMenu.Active.ProcessControllerInput(
+                new Vector2(_controllerValues[16], _controllerValues[17]),
+                new Vector2(
+                    _controllerValues[ControllerHandStride + 16],
+                    _controllerValues[ControllerHandStride + 17]),
+                _controllerValues[19],
+                _controllerValues[ControllerHandStride + 19],
+                _controllerValues[ControllerHandStride + 20] > 0.5f,
+                _controllerValues[24] > 0.5f,
+                _controllerValues[ControllerHandStride + 24] > 0.5f,
+                headWorldPosition,
+                headWorldRotation);
+        bool menuGestureActive = menuInput.MenuOpen ||
+            (_controllerValues[24] > 0.5f &&
+             _controllerValues[ControllerHandStride + 24] > 0.5f);
+        if (menuInput.MenuOpen && VrSettingsMenu.Active != null)
+        {
+            bool previousSuppressPipelineHooks = _suppressPipelineHooks;
+            _suppressPipelineHooks = true;
+            try
+            {
+                VrSettingsMenu.Active.CaptureIfDirty();
+            }
+            finally
+            {
+                _suppressPipelineHooks = previousSuppressPipelineHooks;
+            }
+        }
         UpdatePricingOverlayCursorBeforeCapture(
             headWorldPosition, headWorldRotation);
         CaptureGameplayUiToPanel();
         UpdateWorldSpaceCanvasPanels(headWorldPosition);
         bool gameplayInputAvailable =
             SceneManager.GetActiveScene().buildIndex == 3 &&
-            !IsGameplayMenuOpen();
+            !IsGameplayMenuOpen() &&
+            !menuGestureActive;
         bool leftSecondaryPressed = _controllerValues[21] > 0.5f;
         bool checkoutOwnsLeftSecondary =
             GameplayVrBinding.SetOpenXrCheckoutOpenCloseButton(
@@ -2971,8 +3592,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             takeBackMoney,
             gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrFinishDayButton(
-            _controllerValues[24] > 0.5f &&
-                _controllerValues[ControllerHandStride + 24] > 0.5f,
+            menuInput.FinishDayRequested,
             gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrThrowGrip(
             _controllerValues[ControllerHandStride + 19],
@@ -2981,20 +3601,25 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _controllerValues[19],
             gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrOpenCloseTrigger(
-            _controllerValues[18],
+            NonDominantTrigger,
             gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrRotateMode(
             _controllerValues[19],
             _controllerValues[ControllerHandStride + 19],
             gameplayControlsAvailable);
+        Vector2 leftStick = new(_controllerValues[16], _controllerValues[17]);
+        bool teleportInputOwned = UpdateTeleportMovement(
+            leftStick,
+            gameplayControlsAvailable && !_rotationMode[0],
+            headWorldPosition);
+        bool smoothMovement = VrSettingsMenu.ConfiguredMovementMode ==
+            VrSettingsMenu.VrMovementMode.Smooth;
         GameplayVrBinding.SetOpenXrLocomotion(
-            _rotationMode[0]
-                ? Vector2.zero
-                : new Vector2(_controllerValues[16], _controllerValues[17]),
+            smoothMovement && !_rotationMode[0] ? leftStick : Vector2.zero,
             headWorldRotation,
-            gameplayControlsAvailable && !_rotationMode[0]);
+            gameplayControlsAvailable && !_rotationMode[0] && smoothMovement);
         bool computerDesktopOpen = IsComputerDesktopOpen();
-        GameplayVrBinding.SetOpenXrSmoothTurn(
+        GameplayVrBinding.SetOpenXrTurn(
             _rotationMode[1] || computerDesktopOpen
                 ? Vector2.zero
                 : new Vector2(
@@ -3003,11 +3628,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             gameplayControlsAvailable &&
             !_rotationMode[1] &&
             !computerDesktopOpen &&
-            !GameplayVrBinding.IsOpenXrRotateModeActive);
+            !teleportInputOwned &&
+            !GameplayVrBinding.IsOpenXrRotateModeActive,
+            VrSettingsMenu.ConfiguredTurnMode,
+            VrSettingsMenu.ConfiguredSnapAngleDegrees);
         GameplayVrBinding.SetOpenXrInteractionTrigger(
-            _controllerValues[ControllerHandStride + 18] > 0.5f &&
+            DominantTrigger > 0.5f &&
                 !takeBackMoney,
-            gameplayControlsAvailable);
+            gameplayControlsAvailable && !teleportInputOwned);
         bool toolWheelActive = GameplayVrBinding.IsOpenXrToolWheelActive;
         if (toolWheelActive)
         {
@@ -3018,10 +3646,15 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             UpdateControllerUiPointerVisual(false);
             ClearControllerUiPointer(true);
             if (!toolWheelActive &&
-                _controllerValues[ControllerHandStride + 18] <= 0.25f)
+                DominantTrigger <= 0.25f)
             {
                 _controllerUiSuppressedByToolWheel = false;
             }
+        }
+        else if (menuInput.MenuOpen || teleportInputOwned)
+        {
+            UpdateControllerUiPointerVisual(false);
+            ClearControllerUiPointer(true);
         }
         else if (!_controllerUiFaulted)
         {
@@ -3045,11 +3678,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         if (!_firstStereoRenderLogged)
         {
             _firstStereoRenderLogged = true;
-            float ipd = Vector3.Distance(positions[0], positions[1]);
+            float ipd = Vector3.Distance(
+                _sourceCameras[0].transform.position,
+                _sourceCameras[1].transform.position);
             Plugin.Logger.LogInfo(
                 $"[Stereo] firstRender=success; source='{mainCamera.name}'; " +
                 $"sequence={_lastViewSequence}; ipdMeters={ipd:F4}; " +
-                $"texture={EyeTextureWidth}x{EyeTextureHeight}x2; " +
+                $"worldScale={_worldScalePercent}%; " +
+                $"texture={_eyeTextureWidth}x{_eyeTextureHeight}x2; " +
                 $"renderScale={EyeRenderScale:F2}; " +
                 "verticalFlip=projection-with-inverted-culling; " +
                 "uiPass=inline-overlay-non-gameplay; " +
@@ -3097,6 +3733,122 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         return _settingPriceCanvas;
     }
 
+    private bool IsTemporalAntiAliasingActive =>
+        _activeAntiAliasing == VrSettingsMenu.VrAntiAliasingMode.Temporal;
+
+    private bool ShouldCompositeUiAfterWorldPostProcessing =>
+        IsTemporalAntiAliasingActive;
+
+    private int DisablePostTaaUiRenderers()
+    {
+        if (!ShouldCompositeUiAfterWorldPostProcessing ||
+            !_postTaaUiCompositeEnabled)
+        {
+            return 0;
+        }
+
+        _postTaaUiRenderers[0] = _gameplayUiPanelRenderer;
+        _postTaaUiRenderers[1] = VrSettingsMenu.Active?.PanelRenderer;
+        int activeCount = 0;
+        for (int index = 0; index < _postTaaUiRenderers.Length; ++index)
+        {
+            MeshRenderer renderer = _postTaaUiRenderers[index];
+            bool wasEnabled = renderer != null &&
+                renderer.enabled &&
+                renderer.gameObject.activeInHierarchy;
+            _postTaaUiRendererWasEnabled[index] = wasEnabled;
+            if (wasEnabled)
+            {
+                renderer.enabled = false;
+                activeCount++;
+            }
+        }
+        return activeCount;
+    }
+
+    private void RestorePostTaaUiRenderers()
+    {
+        for (int index = 0; index < _postTaaUiRenderers.Length; ++index)
+        {
+            MeshRenderer renderer = _postTaaUiRenderers[index];
+            if (renderer != null && _postTaaUiRendererWasEnabled[index])
+            {
+                renderer.enabled = true;
+            }
+        }
+    }
+
+    private void CompositePostTaaUi(
+        Camera eyeCamera,
+        int activeRendererCount,
+        ScriptableRenderContext renderContext,
+        bool useRenderContext)
+    {
+        if (activeRendererCount == 0 ||
+            eyeCamera == null ||
+            eyeCamera.targetTexture == null ||
+            _postTaaUiCommandBuffer == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _postTaaUiCommandBuffer.Clear();
+            _postTaaUiCommandBuffer.SetRenderTarget(
+                new RenderTargetIdentifier(eyeCamera.targetTexture));
+            _postTaaUiCommandBuffer.SetViewport(
+                new Rect(
+                    0f,
+                    0f,
+                    eyeCamera.targetTexture.width,
+                    eyeCamera.targetTexture.height));
+            _postTaaUiCommandBuffer.SetViewProjectionMatrices(
+                eyeCamera.worldToCameraMatrix,
+                eyeCamera.projectionMatrix);
+            _postTaaUiCommandBuffer.SetGlobalInt(
+                "unity_GUIZTestMode", (int)CompareFunction.Always);
+
+            for (int index = 0; index < _postTaaUiRenderers.Length; ++index)
+            {
+                MeshRenderer renderer = _postTaaUiRenderers[index];
+                Material material = renderer?.sharedMaterial;
+                if (_postTaaUiRendererWasEnabled[index] &&
+                    renderer != null &&
+                    material != null)
+                {
+                    _postTaaUiCommandBuffer.DrawRenderer(renderer, material);
+                }
+            }
+
+            if (useRenderContext)
+            {
+                renderContext.ExecuteCommandBuffer(_postTaaUiCommandBuffer);
+            }
+            else
+            {
+                Graphics.ExecuteCommandBuffer(_postTaaUiCommandBuffer);
+            }
+
+            if (!_postTaaUiCompositeLogged)
+            {
+                _postTaaUiCompositeLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[VRPostProcess] uiExclusion=post-world-panel-composite; " +
+                    "worldTaaAndExposurePreserved=true.");
+            }
+        }
+        catch (Exception exception)
+        {
+            // Return to the previously visible (but TAA-filtered) path on the
+            // next frame if this runtime rejects direct post-camera commands.
+            _postTaaUiCompositeEnabled = false;
+            Plugin.Logger.LogError(
+                $"[VRPostProcess] Post-world UI composite failed; reverting UI to the " +
+                $"eye-camera path: {exception}");
+        }
+    }
+
     internal void RenderScheduledEyes(ScriptableRenderContext context)
     {
         if (!_started ||
@@ -3126,6 +3878,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             for (int eye = 0; eye < 2; ++eye)
             {
                 long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                int postTaaUiRendererCount = DisablePostTaaUiRenderers();
                 try
                 {
                     // The eye projection requires inverted winding. Do not toggle
@@ -3141,6 +3894,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     UniversalRenderPipeline.RenderSingleCamera(
                         context,
                         _sourceCameras[eye]);
+                    RestorePostTaaUiRenderers();
+                    CompositePostTaaUi(
+                        _sourceCameras[eye],
+                        postTaaUiRendererCount,
+                        context,
+                        true);
                     if (!_instancedRendererLogged)
                     {
                         _instancedRendererLogged = true;
@@ -3154,6 +3913,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 }
                 finally
                 {
+                    RestorePostTaaUiRenderers();
                     // Unity's normal monitor and auxiliary camera renders expect
                     // standard winding. Restore that known state deterministically.
                     GL.invertCulling = false;
@@ -3214,7 +3974,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         uiCamera.enabled = false;
         uiCamera.targetTexture = _gameplayUiTexture;
         uiCamera.rect = new Rect(0f, 0f, 1f, 1f);
-        uiCamera.aspect = (float)GameplayUiTextureWidth / GameplayUiTextureHeight;
+        uiCamera.aspect = (float)_gameplayUiTextureWidth / _gameplayUiTextureHeight;
         uiCamera.cullingMask = VrUiLayerMask;
         uiCamera.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         uiCamera.ResetProjectionMatrix();
@@ -3252,14 +4012,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _sourceCameras[0].transform.rotation,
                 _sourceCameras[1].transform.rotation,
                 0.5f);
+            Vector3 panelOffset = new(
+                _uiHorizontalPositionCentimeters / 100f,
+                _uiVerticalPositionCentimeters / 100f,
+                _uiDistanceMeters);
             _gameplayUiPanelObject.transform.SetPositionAndRotation(
-                center + rotation * Vector3.forward * 2f,
-                rotation);
-            float panelWidth = isMainMenu ? 1.45f : 1.8f;
-            _gameplayUiPanelObject.transform.localScale = new Vector3(
-                panelWidth,
-                panelWidth * GameplayUiTextureHeight / GameplayUiTextureWidth,
-                1f);
+                center + rotation * panelOffset, rotation);
+            float panelWidth = ApplyGameplayUiPanelScale(isMainMenu);
             _gameplayUiPanelObject.SetActive(true);
 
             if (_lastUiPassLoggedSceneHandle != scene.handle)
@@ -3269,8 +4028,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     $"[StereoUI] gameplayWorldPanel=success; " +
                     $"overlayCanvases={_overlayCanvases.Length}; " +
                     $"uiTransforms={_overlayTransforms.Length}; " +
-                    $"texture={GameplayUiTextureWidth}x{GameplayUiTextureHeight}; " +
-                    $"distance=2.0m; panelWidth={panelWidth:F2}m; " +
+                    $"texture={_gameplayUiTextureWidth}x{_gameplayUiTextureHeight}; " +
+                    $"distance={_uiDistanceMeters:F2}m; " +
+                    $"panelWidth={panelWidth:F2}m; " +
+                    $"uiSize={_uiSizePercent}%; " +
+                    $"horizontalOffset={_uiHorizontalPositionCentimeters}cm; " +
+                    $"verticalOffset={_uiVerticalPositionCentimeters}cm; " +
                     "panelLayer=30; eyeCamerasOnly=true.");
             }
         }
@@ -3290,6 +4053,20 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             RestoreOverlayLayers();
             Canvas.ForceUpdateCanvases();
         }
+    }
+
+    private float ApplyGameplayUiPanelScale(bool isMainMenu)
+    {
+        float basePanelWidth = isMainMenu ? 1.45f : 1.8f;
+        float panelWidth = basePanelWidth * (_uiSizePercent / 100f);
+        if (_gameplayUiPanelObject != null)
+        {
+            _gameplayUiPanelObject.transform.localScale = new Vector3(
+                panelWidth,
+                panelWidth * _gameplayUiTextureHeight / _gameplayUiTextureWidth,
+                1f);
+        }
+        return panelWidth;
     }
 
     private void RenderLegacyMenuEyes()
@@ -3323,14 +4100,56 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             for (int eye = 0; eye < 2; ++eye)
             {
                 bool menuUiPrepared = PrepareMenuUiForEye(eye);
+                UniversalAdditionalCameraData eyeCameraData =
+                    _sourceCameras[eye].GetComponent<UniversalAdditionalCameraData>();
+                bool bypassTaaForInlineUi =
+                    ShouldCompositeUiAfterWorldPostProcessing &&
+                    menuUiPrepared &&
+                    eyeCameraData != null;
+                AntialiasingMode previousAntialiasing = AntialiasingMode.None;
+                bool previousPostProcessing = false;
+                if (bypassTaaForInlineUi)
+                {
+                    previousAntialiasing = eyeCameraData.antialiasing;
+                    previousPostProcessing = eyeCameraData.renderPostProcessing;
+                    eyeCameraData.antialiasing = AntialiasingMode.None;
+                    eyeCameraData.renderPostProcessing = false;
+                    if (!_inlineUiTaaBypassLogged)
+                    {
+                        _inlineUiTaaBypassLogged = true;
+                        Plugin.Logger.LogInfo(
+                            "[VRPostProcess] inlineUiExclusion=" +
+                            "world-post-processing-bypassed-for-menu-frame; " +
+                            "historyResetOnResume=true.");
+                    }
+                }
+                int postTaaUiRendererCount = menuUiPrepared
+                    ? 0
+                    : DisablePostTaaUiRenderers();
                 long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                 try
                 {
                     GL.invertCulling = true;
                     _sourceCameras[eye].Render();
+                    RestorePostTaaUiRenderers();
+                    if (!bypassTaaForInlineUi)
+                    {
+                        CompositePostTaaUi(
+                            _sourceCameras[eye],
+                            postTaaUiRendererCount,
+                            default,
+                            false);
+                    }
                 }
                 finally
                 {
+                    RestorePostTaaUiRenderers();
+                    if (bypassTaaForInlineUi)
+                    {
+                        eyeCameraData.antialiasing = previousAntialiasing;
+                        eyeCameraData.renderPostProcessing = previousPostProcessing;
+                        eyeCameraData.resetHistory = true;
+                    }
                     GL.invertCulling = false;
                     if (menuUiPrepared)
                     {
@@ -3459,6 +4278,33 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
 
         _pipelineEyesReady = false;
+        if (_msaaSamples > 1)
+        {
+            try
+            {
+                for (int eye = 0; eye < 2; ++eye)
+                {
+                    if (_cameraRenderTextures[eye] == null ||
+                        _submissionRenderTextures[eye] == null)
+                    {
+                        return;
+                    }
+                    _cameraRenderTextures[eye].ResolveAntiAliasedSurface(
+                        _submissionRenderTextures[eye]);
+                }
+                _lastResolvedFrame = Time.frameCount;
+            }
+            catch (Exception exception)
+            {
+                if (!_msaaResolveFailureLogged)
+                {
+                    _msaaResolveFailureLogged = true;
+                    Plugin.Logger.LogError(
+                        $"[VRAA] MSAA resolve failed; fresh-frame notification suppressed: {exception}");
+                }
+                return;
+            }
+        }
         _pipelineRenderTicks +=
             System.Diagnostics.Stopwatch.GetTimestamp() - pipelineStartedAt;
         _eyeTimingSamples++;
@@ -3475,6 +4321,11 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _renderEventFunc != IntPtr.Zero &&
             _lastQueuedOpenXRFrame != Time.frameCount)
         {
+            // The render-thread callback also polls OpenXR session events and
+            // publishes the first stereo views. Do not gate it on an MSAA
+            // resolve: no resolve can occur until those first views exist.
+            // CompleteScheduledEyes separately notifies native code only after
+            // both multisampled eyes have resolved successfully.
             _lastQueuedOpenXRFrame = Time.frameCount;
             GL.IssuePluginEvent(_renderEventFunc, 1);
         }
@@ -3563,11 +4414,18 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             }
         }
         DestroyControllerVisuals();
+        if (_postTaaUiCommandBuffer != null)
+        {
+            _postTaaUiCommandBuffer.Release();
+            _postTaaUiCommandBuffer = null;
+        }
 
         _getLatestViews = null;
         _getLatestControllerState = null;
         _getStatus = null;
         _notifyUnityFrame = null;
+        _setBrightnessScale = null;
+        _setStereoSeparationScale = null;
         _getTimingStats = null;
         _stop = null;
         _renderEventFunc = IntPtr.Zero;
@@ -3639,6 +4497,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _cameraRenderTextures[eye].Release();
                 Destroy(_cameraRenderTextures[eye]);
                 _cameraRenderTextures[eye] = null;
+            }
+            if (_submissionRenderTextures[eye] != null)
+            {
+                _submissionRenderTextures[eye].Release();
+                Destroy(_submissionRenderTextures[eye]);
+                _submissionRenderTextures[eye] = null;
             }
         }
     }

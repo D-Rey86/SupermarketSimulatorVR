@@ -3640,3 +3640,218 @@ original screen-coordinate EventSystem path, while fixed-resolution HUD/Main
 Menu panels use capture-texture coordinates. The retained `2048x2048` computer
 and `1024x1024` equipment captures remain visually correct. The user accepted
 the pause interaction correction.
+
+## Controller-driven VR settings menu candidate (2026-09-15)
+
+The first VR menu scaffold is implemented as a fixed-dimension world-space
+Canvas rendered directly by the existing stereo eye cameras on the VR-only UI
+panel layer. It is therefore independent of the desktop window resolution and
+does not modify the validated fixed HUD/Main Menu capture or inline pause-menu
+raycast paths.
+
+- The title is `SUPERMARKET SIMULATOR VR` with a blue-and-white visual theme.
+- Picture, Controls, and UI categories appear across the top. Left and right
+  grips cycle categories.
+- The left stick moves the whole-row highlight through evenly spaced options.
+- The right stick adjusts sliders, radio groups, anti-aliasing choices, and the
+  five individually rendered resolution-preset buttons.
+- A activates checkboxes and Reset actions. Checkbox support is present for
+  later settings even though the initial requested categories contain none.
+- Holding L3+R3 for 0.70 seconds opens or closes the menu. The existing end-day
+  chord is preserved as a short L3+R3 press and now fires on release, preventing
+  a menu-opening hold from ending the day first.
+- All displayed setting values are intentionally presentation-only until each
+  behavior is implemented and physically validated separately.
+
+The previous verified managed DLL was preserved at
+`Builds/Checkpoints/VrMenuPreDeploy-20260915`. The Release build completed with
+zero warnings and zero errors. Candidate and installed managed SHA-256:
+`6AECF403D836E15988C34EDA0DB9331A8626CA08ACE7F81C6A2ADBF9FFA50DF8`.
+The installed native OpenXR bridge and Khronos loader remain unchanged at their
+verified hashes. Headset layout, visibility, input, and regression validation
+are pending.
+
+Physical testing rejected the direct world-space Canvas presentation: the menu
+appeared on the monitor but not in either headset eye. The log confirmed clean
+menu open/close transitions and discovered the active `SSVR Settings Menu`
+world-space Canvas on layer 30 with no exception. This matches the earlier
+proven nested-URP limitation: live world-space Canvas geometry is not submitted
+by the manually scheduled `RenderSingleCamera` eye path.
+
+The corrected presentation reuses the validated gameplay-UI architecture. The
+menu Canvas is captured only when its state changes into a dedicated fixed
+`2880x1600` texture, independent of desktop resolution. An ordinary quad on
+the existing eye-only layer 30 displays that texture 1.65 m in front of the
+opening HMD pose, using the validated depth-always UI material behavior. The
+source Canvas is bound only to its disabled capture camera on reserved layer
+28, so it should no longer appear through the desktop camera. Stereo render
+scheduling, the existing HUD/Main Menu capture, pause-menu rendering, native
+OpenXR submission, and all setting behavior remain unchanged. Corrected
+headset visibility and monitor exclusion require physical validation.
+
+Physical testing confirmed the corrected fixed-texture/VR-quad menu appears in
+the headset as intended. This accepts the menu presentation path as the base
+for implementing individual settings.
+
+### Restart-applied VR resolution candidate
+
+The first functional menu setting controls the actual per-eye Unity render
+textures and the matching native OpenXR swapchain dimensions together:
+
+- Resolution Scale supports 50–150% in 5% increments relative to the verified
+  `2212x2352` per-eye baseline.
+- Low, Medium, High, Ultra, and Max buttons select 65%, 80%, 100%, 120%, and
+  140%, corresponding to the resolutions already displayed by the menu.
+- The selected scale is persisted in the BepInEx configuration under
+  `Picture/ResolutionScalePercent`.
+- The active resolution remains visible separately. A changed selection is
+  marked `RESTART REQUIRED` until the next launch.
+- On startup, the managed bridge creates both Unity eye textures at the saved
+  dimensions. The unchanged native bridge reads those textures and creates its
+  single-sample OpenXR swapchains at the same dimensions, preserving the
+  validated one-to-one D3D11 copy path.
+
+Live OpenXR session teardown/recreation is deliberately excluded from this
+candidate. Resolution changes apply on the next game launch, isolating render
+size from the verified session, frame, controller, and UI lifecycles. Physical
+validation must confirm the active-resolution label, headset image, frame
+rate, UI, and successful native swapchain creation after a changed scale.
+
+Physical testing confirmed the resolution setting works. The follow-up runtime
+log independently confirms a persisted 150% scale produced `3318x3528` Unity
+eye textures and two matching `3318x3528` OpenXR swapchains, both created
+successfully. First stereo rendering and sustained gameplay eye submission
+continued without frame/session/swapchain errors. The user also confirmed the
+higher-resolution image works in the headset. This accepts the restart-applied
+resolution architecture.
+
+### VR anti-aliasing candidate
+
+The Anti-Aliasing menu choice is now persisted and applied on the next launch.
+It defaults to `Off`, preserving the accepted rendering baseline until the user
+selects a mode.
+
+- FXAA and SMAA configure each custom stereo eye camera's
+  `UniversalAdditionalCameraData`, enable its post-processing path, and select
+  the corresponding URP anti-aliasing mode. SMAA uses High quality.
+- MSAA 2x/4x create multisampled Unity eye render textures with the requested
+  sample count (or the highest sample count Unity reports as supported).
+- The native OpenXR bridge deliberately remains unchanged and continues to
+  receive single-sample D3D11 textures. For MSAA, each completed eye is
+  explicitly resolved into a matching single-sample submission texture before
+  the existing Unity-frame notification and OpenXR plugin event.
+- OpenXR submission is suppressed if an MSAA resolve fails, preventing stale or
+  incompatible eye textures from being presented silently.
+- The active mode and MSAA/resolve configuration are logged. The menu marks a
+  changed mode `RESTART REQUIRED` until that exact mode is active.
+
+Validation must proceed one mode at a time, beginning with FXAA at a known
+resolution. Confirm image orientation, both eyes, UI, lighting/materials,
+frame pacing, and actual edge treatment before testing SMAA. Test MSAA only
+after both post-process modes, preferably at the verified 100% resolution
+first because its render-target memory and fill cost are substantially higher.
+
+The first FXAA physical check was visually inconclusive: the user could not
+tell whether it changed the headset image. Configuration and runtime evidence
+confirm `AntiAliasing=FXAA`, active mode `FXAA`, single-sample direct
+submission, successful `3318x3528` swapchains, and no render error. Because the
+test was performed at 150% resolution, compositor downsampling already reduces
+visible edge aliasing and can mask FXAA's comparatively subtle effect.
+
+The diagnostic follow-up makes Off, FXAA, and SMAA switch live whenever the
+active eye targets are single-sample. It also logs the eye camera's actual URP
+anti-aliasing enum, post-processing flag, `allowMSAA`, and render-texture sample
+count after each mode transition. This permits a same-pose, same-scene A/B
+comparison without a restart. MSAA remains restart-only because changing it
+requires different render-target resources and the explicit resolve path.
+
+### Accepted VR settings-menu milestone (2026-09-15)
+
+The remainder of the Picture, Controls, and UI menu was implemented one setting
+at a time, deployed behind a preserved binary checkpoint, and physically tested
+in the headset after each change. The user accepted every behavior listed below.
+
+#### Picture
+
+- Per-eye resolution scale now supports 50-200% in 5% steps. Presets are Low
+  65%, Medium 80%, High 100%, Ultra 150%, and Max 200%. Unity render textures
+  and native OpenXR swapchains use the same saved dimensions on the next launch.
+- FXAA was confirmed to change the image but did not remove the distant-edge
+  shimmer by itself. The experimental MSAA path produced a black screen and
+  then a white screen on restart, so MSAA was removed from the selectable menu
+  instead of leaving a known unsafe option. The accepted choices are Off, FXAA,
+  SMAA, and TAA.
+- TAA is the strongest available temporal treatment for shimmer, but it blurred
+  UI when the panel was rendered through the eye camera's post-processing. The
+  accepted renderer excludes the captured game UI and settings-menu quads from
+  the world TAA pass and composites them afterward. The world retains TAA while
+  UI remains sharp. Inline menu frames use a narrowly scoped non-TAA render and
+  reset temporal history when normal world rendering resumes.
+- UI capture resolution is independently selectable from 50-200% and is
+  recreated on the next launch. It does not follow the desktop game resolution.
+- World Scale is live and persisted from 50-150%. It scales tracked head and
+  controller translation around the same head center without changing
+  orientations or projection fields of view.
+- Brightness is live and persisted from 50-150%. The final implementation is a
+  native D3D11 full-eye-image scale immediately before OpenXR submission, which
+  leaves the desktop image unchanged. Earlier managed-camera exposure attempts
+  did not affect the submitted headset image and were not retained.
+- Stereo Separation is live and persisted from 0-200%. Native view positions
+  are moved symmetrically around the runtime-provided head center; orientations
+  and fields of view are unchanged.
+
+#### Controls
+
+- Turning switches live between Smooth and Snap. Snap turning is edge-triggered
+  and rearms only after the stick returns toward center.
+- Snap Angle supports 15, 30, 45, and 90 degrees, with 45 degrees as default.
+- Movement switches live between Smooth and Teleport. In Teleport mode, holding
+  the left stick forward enters aiming, the dominant-hand laser extends to the
+  ground, and releasing the stick commits a valid target. The target evaluator
+  uses the game's authoritative ground-layer mask, slope limit, and local
+  CharacterController clearance. Invalid targets are shown in red and never
+  move the player; valid targets are blue. Failed player moves restore the
+  previous transform.
+- Dominant Hand switches the only visible/selectable laser and gameplay
+  interaction trigger between Left and Right. Right is the default. The old
+  decorative blue left-hand laser was removed; UI pointing, world interaction,
+  equipment placement, teleport aiming, and reticle ownership share the selected
+  hand. The nondominant trigger retains the held-object open/close action.
+
+#### UI
+
+- UI Resolution Scale supports 50-200% and applies on the next launch.
+- UI Size supports 50-150% in 5% steps and applies live. It uniformly scales the
+  captured UI quad while preserving its aspect ratio, capture resolution,
+  distance, and transform-based laser mapping.
+- Horizontal and Vertical Position each support -100 to +100 cm in 5 cm steps.
+  Offsets are live, persisted, and expressed in headset-relative axes.
+- UI Distance supports 0.75-4.00 m in 0.05 m steps. The normal 3 m equipment and
+  world-interaction reach remains unchanged; only the captured game-UI plane has
+  a longer hit allowance so it remains selectable throughout its full range.
+- Picture, Controls, and UI Reset actions explicitly reset only their respective
+  persisted settings. Live settings update immediately. Eye resolution and UI
+  capture resolution correctly retain `RESTART REQUIRED` until their active
+  resources match the reset value.
+
+The accepted menu retains its fixed `2880x1600` capture surface, blue-and-white
+theme, evenly spaced whole-row selection highlight, grip category navigation,
+left-stick row navigation, right-stick value adjustment, A activation, and
+L3+R3 hold gesture. A short L3+R3 chord still requests end-day on release.
+
+Final Release builds completed with zero warnings and zero errors. The deployed
+binaries match `Builds`:
+
+```text
+SupermarketSimulatorVR.dll
+558BD74E37AE0B34E10B7199192E2EC1C288D1F66C525F87AC3C46AAF43BA245
+
+SupermarketSimulatorVR.OpenXR.dll
+122E3543253A001924F6DC89B785A6285D97C7BA978BDF15BDE7C0E64AEDE84C
+
+openxr_loader.dll
+66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF
+```
+
+Validated rollback checkpoints for each incremental menu setting are retained
+under `Builds/Checkpoints` and intentionally excluded from Git.

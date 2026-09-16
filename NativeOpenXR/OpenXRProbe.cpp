@@ -6,6 +6,7 @@
 #include <dxgi1_2.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <atomic>
 #include <chrono>
@@ -1279,9 +1280,13 @@ ID3D11Device* g_device = nullptr;
 ID3D11DeviceContext* g_deviceContext = nullptr;
 ID3D11Texture2D* g_unitySourceTextures[2]{};
 ID3D11ShaderResourceView* g_unitySourceViews[2]{};
-ID3D11VertexShader* g_flipVertexShader = nullptr;
-ID3D11PixelShader* g_flipPixelShader = nullptr;
-ID3D11SamplerState* g_flipSampler = nullptr;
+ID3D11VertexShader* g_brightnessVertexShader = nullptr;
+ID3D11PixelShader* g_brightnessPixelShader = nullptr;
+ID3D11SamplerState* g_brightnessSampler = nullptr;
+ID3D11Buffer* g_brightnessConstantBuffer = nullptr;
+std::atomic<float> g_brightnessScale{1.0f};
+std::atomic<bool> g_brightnessPipelineReady{false};
+std::atomic<float> g_stereoSeparationScale{1.0f};
 XrInstance g_instance = nullptr;
 XrSession g_session = nullptr;
 XrSpace g_localSpace = nullptr;
@@ -1289,7 +1294,7 @@ std::vector<XrSwapchain> g_swapchains;
 std::vector<XrExtent2Di> g_swapchainExtents;
 std::vector<std::vector<XrSwapchainImageD3D11KHR>> g_swapchainImages;
 std::vector<std::vector<ID3D11RenderTargetView*>> g_swapchainRenderTargets;
-std::vector<std::vector<ID3D11CommandList*>> g_flipCommandLists;
+std::vector<std::vector<ID3D11CommandList*>> g_brightnessCommandLists;
 std::mutex g_viewMutex;
 float g_latestStereoViews[22]{};
 std::uint64_t g_latestStereoViewSequence = 0;
@@ -1720,11 +1725,16 @@ void UpdateControllerState(XrTime displayTime)
     g_latestControllerStateValid = true;
 }
 
-bool CreateVerticalFlipPipeline(std::int64_t textureFormat, std::string& report)
+bool CreateBrightnessPipeline(std::int64_t textureFormat, std::string& report)
 {
     constexpr char shaderSource[] = R"(
 Texture2D sourceTexture : register(t0);
 SamplerState sourceSampler : register(s0);
+cbuffer BrightnessParameters : register(b0)
+{
+    float brightnessScale;
+    float3 padding;
+};
 
 struct VertexOutput
 {
@@ -1743,10 +1753,8 @@ VertexOutput VSMain(uint vertexId : SV_VertexID)
 
 float4 PSMain(VertexOutput input) : SV_TARGET
 {
-    return sourceTexture.SampleLevel(
-        sourceSampler,
-        float2(input.uv.x, 1.0 - input.uv.y),
-        0.0);
+    float4 color = sourceTexture.SampleLevel(sourceSampler, input.uv, 0.0);
+    return float4(saturate(color.rgb * brightnessScale), color.a);
 }
 )";
 
@@ -1756,7 +1764,7 @@ float4 PSMain(VertexOutput input) : SV_TARGET
     HRESULT result = D3DCompile(
         shaderSource,
         sizeof(shaderSource) - 1,
-        "SSVRVerticalFlip",
+        "SSVRBrightness",
         nullptr,
         nullptr,
         "VSMain",
@@ -1767,7 +1775,7 @@ float4 PSMain(VertexOutput input) : SV_TARGET
         &errors);
     if (FAILED(result))
     {
-        AppendLine(report, "verticalFlipVertexCompileHresult=" + std::to_string(result));
+        AppendLine(report, "brightnessVertexCompileHresult=" + std::to_string(result));
         if (errors != nullptr)
         {
             errors->Release();
@@ -1783,7 +1791,7 @@ float4 PSMain(VertexOutput input) : SV_TARGET
     result = D3DCompile(
         shaderSource,
         sizeof(shaderSource) - 1,
-        "SSVRVerticalFlip",
+        "SSVRBrightness",
         nullptr,
         nullptr,
         "PSMain",
@@ -1794,7 +1802,7 @@ float4 PSMain(VertexOutput input) : SV_TARGET
         &errors);
     if (FAILED(result))
     {
-        AppendLine(report, "verticalFlipPixelCompileHresult=" + std::to_string(result));
+        AppendLine(report, "brightnessPixelCompileHresult=" + std::to_string(result));
         vertexBytecode->Release();
         if (errors != nullptr)
         {
@@ -1811,20 +1819,20 @@ float4 PSMain(VertexOutput input) : SV_TARGET
         vertexBytecode->GetBufferPointer(),
         vertexBytecode->GetBufferSize(),
         nullptr,
-        &g_flipVertexShader);
+            &g_brightnessVertexShader);
     if (SUCCEEDED(result))
     {
         result = g_device->CreatePixelShader(
             pixelBytecode->GetBufferPointer(),
             pixelBytecode->GetBufferSize(),
             nullptr,
-            &g_flipPixelShader);
+            &g_brightnessPixelShader);
     }
     vertexBytecode->Release();
     pixelBytecode->Release();
     if (FAILED(result))
     {
-        AppendLine(report, "verticalFlipShaderCreateHresult=" + std::to_string(result));
+        AppendLine(report, "brightnessShaderCreateHresult=" + std::to_string(result));
         return false;
     }
 
@@ -1834,10 +1842,24 @@ float4 PSMain(VertexOutput input) : SV_TARGET
     samplerDescription.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
     samplerDescription.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     samplerDescription.MaxLOD = D3D11_FLOAT32_MAX;
-    result = g_device->CreateSamplerState(&samplerDescription, &g_flipSampler);
+    result = g_device->CreateSamplerState(&samplerDescription, &g_brightnessSampler);
     if (FAILED(result))
     {
-        AppendLine(report, "verticalFlipSamplerCreateHresult=" + std::to_string(result));
+        AppendLine(report, "brightnessSamplerCreateHresult=" + std::to_string(result));
+        return false;
+    }
+
+    D3D11_BUFFER_DESC constantBufferDescription{};
+    constantBufferDescription.ByteWidth = 16;
+    constantBufferDescription.Usage = D3D11_USAGE_DEFAULT;
+    constantBufferDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    result = g_device->CreateBuffer(
+        &constantBufferDescription,
+        nullptr,
+        &g_brightnessConstantBuffer);
+    if (FAILED(result))
+    {
+        AppendLine(report, "brightnessConstantBufferCreateHresult=" + std::to_string(result));
         return false;
     }
 
@@ -1855,16 +1877,16 @@ float4 PSMain(VertexOutput input) : SV_TARGET
         {
             AppendLine(
                 report,
-                "verticalFlipSourceViewHresult[" + std::to_string(eye) + "]=" +
+                "brightnessSourceViewHresult[" + std::to_string(eye) + "]=" +
                     std::to_string(result));
             return false;
         }
     }
 
-    g_flipCommandLists.resize(g_swapchainRenderTargets.size());
+    g_brightnessCommandLists.resize(g_swapchainRenderTargets.size());
     for (std::size_t eye = 0; eye < g_swapchainRenderTargets.size(); ++eye)
     {
-        auto& commandLists = g_flipCommandLists[eye];
+        auto& commandLists = g_brightnessCommandLists[eye];
         commandLists.resize(g_swapchainRenderTargets[eye].size(), nullptr);
         for (std::size_t image = 0; image < commandLists.size(); ++image)
         {
@@ -1872,7 +1894,7 @@ float4 PSMain(VertexOutput input) : SV_TARGET
             result = g_device->CreateDeferredContext(0, &deferredContext);
             if (FAILED(result) || deferredContext == nullptr)
             {
-                AppendLine(report, "verticalFlipDeferredContextHresult=" + std::to_string(result));
+                AppendLine(report, "brightnessDeferredContextHresult=" + std::to_string(result));
                 return false;
             }
 
@@ -1884,22 +1906,23 @@ float4 PSMain(VertexOutput input) : SV_TARGET
             deferredContext->RSSetViewports(1, &viewport);
             deferredContext->OMSetRenderTargets(1, &renderTarget, nullptr);
             deferredContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            deferredContext->VSSetShader(g_flipVertexShader, nullptr, 0);
-            deferredContext->PSSetShader(g_flipPixelShader, nullptr, 0);
+            deferredContext->VSSetShader(g_brightnessVertexShader, nullptr, 0);
+            deferredContext->PSSetShader(g_brightnessPixelShader, nullptr, 0);
             deferredContext->PSSetShaderResources(0, 1, &g_unitySourceViews[eye]);
-            deferredContext->PSSetSamplers(0, 1, &g_flipSampler);
+            deferredContext->PSSetSamplers(0, 1, &g_brightnessSampler);
+            deferredContext->PSSetConstantBuffers(0, 1, &g_brightnessConstantBuffer);
             deferredContext->Draw(3, 0);
             result = deferredContext->FinishCommandList(FALSE, &commandLists[image]);
             deferredContext->Release();
             if (FAILED(result) || commandLists[image] == nullptr)
             {
-                AppendLine(report, "verticalFlipCommandListHresult=" + std::to_string(result));
+                AppendLine(report, "brightnessCommandListHresult=" + std::to_string(result));
                 return false;
             }
         }
     }
 
-    AppendLine(report, "verticalFlipPipeline=native-d3d11-shader");
+    AppendLine(report, "brightnessPipeline=native-d3d11-shader");
     return true;
 }
 
@@ -2035,6 +2058,23 @@ void FrameThreadMain()
 
         if (projectionReady && frameState.shouldRender)
         {
+            if (locatedViewCount >= 2)
+            {
+                const float separationScale = g_stereoSeparationScale.load();
+                const XrVector3f center{
+                    (locatedViews[0].pose.position.x + locatedViews[1].pose.position.x) * 0.5f,
+                    (locatedViews[0].pose.position.y + locatedViews[1].pose.position.y) * 0.5f,
+                    (locatedViews[0].pose.position.z + locatedViews[1].pose.position.z) * 0.5f
+                };
+                for (std::uint32_t index = 0; index < 2; ++index)
+                {
+                    XrVector3f& position = locatedViews[index].pose.position;
+                    position.x = center.x + (position.x - center.x) * separationScale;
+                    position.y = center.y + (position.y - center.y) * separationScale;
+                    position.z = center.z + (position.z - center.z) * separationScale;
+                }
+            }
+
             {
                 std::lock_guard<std::mutex> lock(g_viewMutex);
                 for (std::uint32_t index = 0; index < locatedViewCount; ++index)
@@ -2112,9 +2152,43 @@ void FrameThreadMain()
                 }
                 else
                 {
-                    g_deviceContext->CopyResource(
-                        g_swapchainImages[index][imageIndex].texture,
-                        g_unitySourceTextures[index]);
+                    const float brightnessScale = g_brightnessScale.load();
+                    const bool useBrightnessPipeline =
+                        g_brightnessPipelineReady.load() &&
+                        std::fabs(brightnessScale - 1.0f) > 0.0001f &&
+                        index < g_brightnessCommandLists.size() &&
+                        imageIndex < g_brightnessCommandLists[index].size() &&
+                        g_brightnessCommandLists[index][imageIndex] != nullptr;
+                    if (useBrightnessPipeline)
+                    {
+                        struct BrightnessParameters
+                        {
+                            float scale;
+                            float padding[3];
+                        } parameters{brightnessScale, {0.0f, 0.0f, 0.0f}};
+                        g_deviceContext->UpdateSubresource(
+                            g_brightnessConstantBuffer,
+                            0,
+                            nullptr,
+                            &parameters,
+                            0,
+                            0);
+                        // This is Unity's immediate context. Restore its complete
+                        // state after the draw so the brightness pass cannot alter
+                        // any later Unity rendering.
+                        g_deviceContext->ExecuteCommandList(
+                            g_brightnessCommandLists[index][imageIndex],
+                            TRUE);
+                    }
+                    else
+                    {
+                        // Preserve the previously validated zero-shader copy path
+                        // exactly at 100%, and whenever the optional pipeline is
+                        // unavailable.
+                        g_deviceContext->CopyResource(
+                            g_swapchainImages[index][imageIndex].texture,
+                            g_unitySourceTextures[index]);
+                    }
                     g_firstUnityCameraCopyIssued.store(true);
                 }
 
@@ -2201,13 +2275,16 @@ void FrameThreadMain()
 
 void StopPersistentSession()
 {
+    g_brightnessPipelineReady.store(false);
+    g_brightnessScale.store(1.0f);
+    g_stereoSeparationScale.store(1.0f);
     g_stopRequested.store(true);
     if (g_frameThread.joinable())
     {
         g_frameThread.join();
     }
 
-    for (auto& commandLists : g_flipCommandLists)
+    for (auto& commandLists : g_brightnessCommandLists)
     {
         for (ID3D11CommandList* commandList : commandLists)
         {
@@ -2217,7 +2294,7 @@ void StopPersistentSession()
             }
         }
     }
-    g_flipCommandLists.clear();
+    g_brightnessCommandLists.clear();
 
     for (auto& renderTargets : g_swapchainRenderTargets)
     {
@@ -2264,20 +2341,25 @@ void StopPersistentSession()
         FreeLibrary(g_loader);
         g_loader = nullptr;
     }
-    if (g_flipSampler != nullptr)
+    if (g_brightnessConstantBuffer != nullptr)
     {
-        g_flipSampler->Release();
-        g_flipSampler = nullptr;
+        g_brightnessConstantBuffer->Release();
+        g_brightnessConstantBuffer = nullptr;
     }
-    if (g_flipPixelShader != nullptr)
+    if (g_brightnessSampler != nullptr)
     {
-        g_flipPixelShader->Release();
-        g_flipPixelShader = nullptr;
+        g_brightnessSampler->Release();
+        g_brightnessSampler = nullptr;
     }
-    if (g_flipVertexShader != nullptr)
+    if (g_brightnessPixelShader != nullptr)
     {
-        g_flipVertexShader->Release();
-        g_flipVertexShader = nullptr;
+        g_brightnessPixelShader->Release();
+        g_brightnessPixelShader = nullptr;
+    }
+    if (g_brightnessVertexShader != nullptr)
+    {
+        g_brightnessVertexShader->Release();
+        g_brightnessVertexShader = nullptr;
     }
     for (ID3D11ShaderResourceView*& sourceView : g_unitySourceViews)
     {
@@ -2826,6 +2908,16 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
             std::to_string(imageCount));
     }
 
+    if (CreateBrightnessPipeline(selectedFormat, report))
+    {
+        g_brightnessPipelineReady.store(true);
+    }
+    else
+    {
+        g_brightnessPipelineReady.store(false);
+        AppendLine(report, "brightnessPipeline=unavailable-copy-fallback");
+    }
+
     g_stopRequested.store(false);
     g_firstFrameCompleted.store(false);
     g_firstProjectionSubmitted.store(false);
@@ -2988,6 +3080,8 @@ extern "C" __declspec(dllexport) int __cdecl SSVR_GetD3D11FrameLoopStatus(
             std::string(g_firstUnityCameraCopyIssued.load() ? "issued\n" : "pending\n") +
             "projectionSource=unity-camera\n"
             "verticalFlip=none\n"
+            "stereoSeparationScale=" +
+                std::to_string(g_stereoSeparationScale.load()) + "\n" +
             "openXRFrames=" + std::to_string(g_openXRFrameCount.load()) + "\n" +
             "unityStereoRenders=" + std::to_string(g_unityRenderCount.load()) + "\n" +
             "repeatedUnityFrames=" +
@@ -3005,6 +3099,29 @@ extern "C" __declspec(dllexport) void __cdecl SSVR_NotifyUnityStereoFrame(
 {
     g_latestUnityRenderSequence.store(viewSequence);
     g_unityRenderCount.fetch_add(1);
+}
+
+extern "C" __declspec(dllexport) int __cdecl SSVR_SetBrightnessScale(float scale)
+{
+    if (!std::isfinite(scale))
+    {
+        return 0;
+    }
+
+    scale = std::clamp(scale, 0.5f, 1.5f);
+    g_brightnessScale.store(scale);
+    return g_brightnessPipelineReady.load() ? 1 : 0;
+}
+
+extern "C" __declspec(dllexport) int __cdecl SSVR_SetStereoSeparationScale(float scale)
+{
+    if (!std::isfinite(scale))
+    {
+        return 0;
+    }
+
+    g_stereoSeparationScale.store(std::clamp(scale, 0.0f, 2.0f));
+    return 1;
 }
 
 extern "C" __declspec(dllexport) int __cdecl SSVR_GetFrameTimingStats(

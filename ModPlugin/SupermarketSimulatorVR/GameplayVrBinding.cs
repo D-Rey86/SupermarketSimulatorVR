@@ -69,6 +69,9 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _openXrTakeBackMoneyFailureLogged;
     private static MethodInfo _pauseMethod;
     private static bool _openXrTurnLogged;
+    private static VrSettingsMenu.VrTurnMode _openXrTurnMode =
+        VrSettingsMenu.VrTurnMode.Smooth;
+    private static bool _openXrSnapTurnArmed = true;
     private static bool _openXrInteractionPressed;
     private static bool _openXrInteractionLogged;
     private static bool _openXrInteractionReleaseLogged;
@@ -654,7 +657,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             current != null && current.Pointer == checkout.Pointer;
         Checkout aimedCheckout = null;
         if (available && checkout != null &&
-            D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray checkoutRay))
+            D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray checkoutRay))
         {
             RaycastHit[] hits = Physics.RaycastAll(
                 checkoutRay,
@@ -798,7 +801,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
 
         try
         {
-            if (D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+            if (D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
             {
                 MoneyPack[] moneyPacks = FindObjectsOfType<MoneyPack>(true);
                 MoneyPack nearest = null;
@@ -932,33 +935,228 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
     }
 
-    internal static void SetOpenXrSmoothTurn(Vector2 stick, bool available)
+    internal static void SetOpenXrTurn(
+        Vector2 stick,
+        bool available,
+        VrSettingsMenu.VrTurnMode mode,
+        float snapAngleDegrees)
     {
-        const float deadzone = 0.20f;
+        const float smoothDeadzone = 0.20f;
+        const float snapEngageThreshold = 0.65f;
+        const float snapReleaseThreshold = 0.35f;
         const float degreesPerSecond = 90f;
+
+        float horizontal = stick.x;
+        float magnitude = Mathf.Abs(horizontal);
+        if (_openXrTurnMode != mode)
+        {
+            _openXrTurnMode = mode;
+            _openXrTurnLogged = false;
+            // A mode change commonly occurs while the same right-stick input is
+            // operating the VR menu. Require a neutral stick before snap turn can
+            // fire so closing the menu cannot rotate the player unexpectedly.
+            _openXrSnapTurnArmed = magnitude <= snapReleaseThreshold;
+        }
+
+        if (magnitude <= snapReleaseThreshold)
+        {
+            _openXrSnapTurnArmed = true;
+        }
+        else if (!available && mode == VrSettingsMenu.VrTurnMode.Snap)
+        {
+            _openXrSnapTurnArmed = false;
+        }
 
         if (!available || _localController == null)
         {
             return;
         }
 
-        float horizontal = stick.x;
-        float magnitude = Mathf.Abs(horizontal);
-        if (magnitude <= deadzone)
+        if (mode == VrSettingsMenu.VrTurnMode.Snap)
         {
-            return;
+            if (!_openXrSnapTurnArmed || magnitude < snapEngageThreshold)
+            {
+                return;
+            }
+
+            float degrees = Mathf.Sign(horizontal) *
+                Mathf.Clamp(snapAngleDegrees, 1f, 180f);
+            _localController.transform.Rotate(Vector3.up, degrees, Space.World);
+            _openXrSnapTurnArmed = false;
+        }
+        else
+        {
+            if (magnitude <= smoothDeadzone)
+            {
+                return;
+            }
+
+            float scaledMagnitude =
+                (magnitude - smoothDeadzone) / (1f - smoothDeadzone);
+            float degrees = Mathf.Sign(horizontal) * scaledMagnitude *
+                degreesPerSecond * Time.unscaledDeltaTime;
+            _localController.transform.Rotate(Vector3.up, degrees, Space.World);
         }
 
-        float scaledMagnitude = (magnitude - deadzone) / (1f - deadzone);
-        float degrees = Mathf.Sign(horizontal) * scaledMagnitude *
-            degreesPerSecond * Time.unscaledDeltaTime;
-        _localController.transform.Rotate(Vector3.up, degrees, Space.World);
         if (!_openXrTurnLogged)
         {
             _openXrTurnLogged = true;
+            if (mode == VrSettingsMenu.VrTurnMode.Snap)
+            {
+                Plugin.Logger.LogInfo(
+                    $"[SnapTurn] firstTurn=applied; angle={snapAngleDegrees:F0} degrees; " +
+                    "source=right-thumbstick; mode=one-snap-per-deflection.");
+            }
+            else
+            {
+                Plugin.Logger.LogInfo(
+                    $"[SmoothTurn] firstTurn=applied; degreesPerSecond={degreesPerSecond:F0}; " +
+                    "source=right-thumbstick; mode=analog-with-deadzone.");
+            }
+        }
+    }
+
+    internal static bool TryEvaluateTeleportTarget(
+        Ray aimRay,
+        Vector3 headWorldPosition,
+        out RaycastHit hit,
+        out Vector3 rootDestination,
+        out string rejection)
+    {
+        const float maximumDistance = 12f;
+        const float minimumUpNormal = 0.70f;
+
+        hit = default;
+        rootDestination = default;
+        rejection = string.Empty;
+        if (_localController == null || !_localController.MovementInteraction)
+        {
+            rejection = "movement-unavailable";
+            return false;
+        }
+
+        CharacterController characterController = _localController._controller;
+        if (characterController == null || !characterController.enabled)
+        {
+            rejection = "character-controller-unavailable";
+            return false;
+        }
+        if (!_localController.Grounded)
+        {
+            rejection = "player-not-grounded";
+            return false;
+        }
+
+        if (!Physics.Raycast(
+                aimRay,
+                out hit,
+                maximumDistance,
+                ~0,
+                QueryTriggerInteraction.Ignore) ||
+            hit.collider == null)
+        {
+            rejection = "no-surface";
+            return false;
+        }
+
+        int groundMask = (int)_localController.GroundLayers;
+        int hitLayerBit = 1 << hit.collider.gameObject.layer;
+        if ((groundMask & hitLayerBit) == 0)
+        {
+            rejection = $"non-ground-layer-{hit.collider.gameObject.layer}";
+            return false;
+        }
+        if (Vector3.Dot(hit.normal.normalized, Vector3.up) < minimumUpNormal)
+        {
+            rejection = "surface-too-steep";
+            return false;
+        }
+
+        Transform root = _localController.transform;
+        Vector3 scale = root.lossyScale;
+        float radius = characterController.radius *
+            Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
+        float height = Mathf.Max(
+            characterController.height * Mathf.Abs(scale.y),
+            radius * 2f);
+        float skin = Mathf.Max(characterController.skinWidth, 0.02f);
+        Vector3 scaledCenter = Vector3.Scale(
+            characterController.center,
+            new Vector3(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z)));
+        Vector3 worldCenterOffset = root.rotation * scaledCenter;
+        Vector3 physicalHeadOffset = headWorldPosition - root.position;
+        rootDestination = new Vector3(
+            hit.point.x - physicalHeadOffset.x,
+            hit.point.y - (worldCenterOffset.y - height * 0.5f) + skin,
+            hit.point.z - physicalHeadOffset.z);
+
+        Vector3 destinationCenter = rootDestination + worldCenterOffset;
+        float segmentHalf = Mathf.Max(0f, height * 0.5f - radius);
+        Vector3 capsuleBottom =
+            destinationCenter - Vector3.up * segmentHalf + Vector3.up * skin;
+        Vector3 capsuleTop =
+            destinationCenter + Vector3.up * segmentHalf - Vector3.up * skin;
+        float clearanceRadius = Mathf.Max(0.01f, radius - skin);
+        Collider[] overlaps = Physics.OverlapCapsule(
+            capsuleBottom,
+            capsuleTop,
+            clearanceRadius,
+            ~0,
+            QueryTriggerInteraction.Ignore);
+        foreach (Collider overlap in overlaps)
+        {
+            if (overlap == null || overlap == hit.collider ||
+                overlap.transform == root || overlap.transform.IsChildOf(root))
+            {
+                continue;
+            }
+
+            rejection = $"blocked-by-{overlap.name}";
+            return false;
+        }
+
+        rejection = "valid";
+        return true;
+    }
+
+    internal static bool TryTeleportLocalPlayer(Vector3 rootDestination)
+    {
+        if (_localController == null || !_localController.MovementInteraction ||
+            !_localController.Grounded)
+        {
+            return false;
+        }
+
+        CharacterController characterController = _localController._controller;
+        if (characterController == null || !characterController.enabled)
+        {
+            return false;
+        }
+
+        Vector3 previousPosition = _localController.transform.position;
+        try
+        {
+            characterController.enabled = false;
+            _localController.transform.position = rootDestination;
+            Physics.SyncTransforms();
+            characterController.enabled = true;
+            _localController._verticalVelocity = -2f;
+            _localController.Grounded = true;
             Plugin.Logger.LogInfo(
-                $"[SmoothTurn] firstTurn=applied; degreesPerSecond={degreesPerSecond:F0}; " +
-                "source=right-thumbstick; mode=analog-with-deadzone.");
+                $"[TeleportVR] movedRoot={previousPosition}->{rootDestination}; " +
+                "rotation=preserved; verticalVelocity=-2.0.");
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _localController.transform.position = previousPosition;
+            Physics.SyncTransforms();
+            if (!characterController.enabled)
+            {
+                characterController.enabled = true;
+            }
+            Plugin.Logger.LogError($"[TeleportVR] Player move failed and was restored: {exception}");
+            return false;
         }
     }
 
@@ -1013,7 +1211,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             {
                 _openXrInteractionReleaseLogged = true;
                 Plugin.Logger.LogInfo(
-                    "[InteractionVR] right-trigger release mirrored native " +
+                    "[InteractionVR] dominant-trigger release mirrored native " +
                     "input cleanup; consumed=false.");
             }
             return;
@@ -1048,7 +1246,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 checkoutForLog.Checkout != null)
             {
                 Plugin.Logger.LogInfo(
-                    $"[CheckoutVR] right-trigger context state={checkoutForLog.State}; " +
+                    $"[CheckoutVR] dominant-trigger context state={checkoutForLog.State}; " +
                     $"currentMoney={(checkoutForLog.m_CurrentMoney != null)}; " +
                     $"currentProduct={(checkoutForLog.m_CurrentProduct != null)}.");
             }
@@ -1101,7 +1299,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             {
                 _openXrInteractionLogged = true;
                 Plugin.Logger.LogInfo(
-                    "[InteractionVR] first right-trigger click routed through " +
+                    "[InteractionVR] first dominant-trigger click routed through " +
                     "PlayerInteraction.ClickSimulate.");
             }
         }
@@ -1147,7 +1345,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
         MopInteraction mop = FindObjectOfType<MopInteraction>(true);
         if (mop == null || player == null || mop.m_PlayerInstance == null ||
             mop.m_PlayerInstance.Pointer != player.Pointer || !mop.Enable ||
-            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
         {
             return false;
         }
@@ -1216,7 +1414,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
         TrashbagInteraction trashbag =
             player == null ? null : player.TrashbagInteraction;
         if (trashbag == null || !trashbag.Enable ||
-            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
         {
             return false;
         }
@@ -1316,7 +1514,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             if (checkout.State == Checkout.State.CUSTOMER_HANDING_CASH ||
                 checkout.State == Checkout.State.CUSTOMER_HANDING_CARD)
             {
-                if (D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray paymentRay))
+                if (D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray paymentRay))
                 {
                     MoneyPack money = null;
                     RaycastHit[] paymentHits = Physics.RaycastAll(
@@ -1380,7 +1578,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 {
                     _openXrCheckoutPaymentLogged = true;
                     Plugin.Logger.LogInfo(
-                        "[CheckoutVR] right trigger invoked the native " +
+                        "[CheckoutVR] dominant trigger invoked the native " +
                         "customer-payment handoff action.");
                 }
                 return true;
@@ -1389,7 +1587,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             if (checkout.State == Checkout.State.PAYMENT_CASH ||
                 checkout.State == Checkout.State.CASHIER)
             {
-                if (!D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray changeRay))
+                if (!D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray changeRay))
                 {
                     return false;
                 }
@@ -1471,13 +1669,13 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 {
                     _openXrCheckoutChangeLogged = true;
                     Plugin.Logger.LogInfo(
-                        "[CheckoutVR] right trigger invoked the native " +
+                        "[CheckoutVR] dominant trigger invoked the native " +
                         "add-to-change action.");
                 }
                 return true;
             }
 
-            if (!D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray) ||
+            if (!D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray) ||
                 !Physics.Raycast(
                     ray,
                     out RaycastHit hit,
@@ -1503,7 +1701,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             {
                 _openXrCheckoutScanLogged = true;
                 Plugin.Logger.LogInfo(
-                    "[CheckoutVR] right trigger scanned the controller-hit " +
+                    "[CheckoutVR] dominant trigger scanned the controller-hit " +
                     "Product directly during Checkout.State.SCANNING.");
             }
             return true;
@@ -1553,7 +1751,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             {
                 PosTerminal terminal = checkout.m_CurrentPosTerminal;
                 if (terminal == null &&
-                    D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+                    D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
                 {
                     RaycastHit[] hits = Physics.RaycastAll(
                         ray,
@@ -1634,7 +1832,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             {
                 _openXrPricingLogged = true;
                 Plugin.Logger.LogInfo(
-                    "[PricingVR] right-trigger price-tag selection opened " +
+                    "[PricingVR] dominant-trigger price-tag selection opened " +
                     "the native SettingPriceCanvas.");
             }
             return true;
@@ -1664,7 +1862,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             {
                 _openXrBoxUseReleaseLogged = true;
                 Plugin.Logger.LogInfo(
-                    "[StockingVR] right-trigger release cleared " +
+                    "[StockingVR] dominant-trigger release cleared " +
                     "BoxInteraction.m_holdingUse.");
             }
         }
@@ -1677,7 +1875,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             {
                 _openXrTrashUseReleaseLogged = true;
                 Plugin.Logger.LogInfo(
-                    "[TrashVR] right-trigger release routed through " +
+                    "[TrashVR] dominant-trigger release routed through " +
                     "TrashbagInteraction.OnUse(false).");
             }
         }
@@ -1709,7 +1907,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             player.PlayerObjectHolder.CurrentObject == null ||
             interaction.m_Box == null ||
             !(interaction.m_IsBoxOpen || interaction.m_Box.IsOpen) ||
-            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
         {
             return;
         }
@@ -1720,7 +1918,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             _openXrBoxAimLogged = true;
             Plugin.Logger.LogInfo(
                 "[StockingVR] BoxInteraction.CheckForInteraction ray " +
-                "redirected through the right-controller aim pose.");
+                "redirected through the dominant-controller aim pose.");
         }
     }
 
@@ -1739,7 +1937,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             interaction.m_Box == null ||
             !(interaction.m_IsBoxOpen || interaction.m_Box.IsOpen) ||
             interaction.m_MainCamera == null ||
-            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
         {
             return false;
         }
@@ -1888,7 +2086,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
         state = default;
         if (_localInteraction == null || interaction == null ||
             interaction != _localInteraction ||
-            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray) ||
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray) ||
             interaction.m_MainCamera == null)
         {
             return false;
@@ -1922,7 +2120,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             player == null ? null : player.TrashbagInteraction;
         if (interaction == null || localTrashbag == null ||
             interaction.Pointer != localTrashbag.Pointer ||
-            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
         {
             return false;
         }
@@ -2007,7 +2205,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             holder.m_PlayerInstance.Pointer !=
                 _localInteraction.PlayerInstance.Pointer ||
             !holder.PlacingMode || holder.m_Camera == null ||
-            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
         {
             return false;
         }
@@ -2027,7 +2225,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             _openXrPlacementRayLogged = true;
             Plugin.Logger.LogInfo(
                 "[PlacementVR] PlayerObjectHolder placing ray redirected " +
-                "through the right-controller aim pose.");
+                "through the dominant-controller aim pose.");
         }
         return true;
     }
@@ -2043,7 +2241,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             placer.OwnPlayerInstance == null ||
             placer.OwnPlayerInstance.Pointer != player.Pointer ||
             !placer.PlacingMode || placer.m_Camera == null ||
-            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
         {
             return false;
         }
@@ -2064,7 +2262,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             _openXrPlacementRayLogged = true;
             Plugin.Logger.LogInfo(
                 "[PlacementVR] FurniturePlacer placing ray redirected " +
-                "through the right-controller aim pose.");
+                "through the dominant-controller aim pose.");
         }
         return true;
     }
@@ -2080,7 +2278,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             player.CheckoutInteraction == null ||
             interaction.Pointer != player.CheckoutInteraction.Pointer ||
             !interaction.Enable || interaction.m_MainCamera == null ||
-            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
         {
             return false;
         }
@@ -2101,7 +2299,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
             _openXrCheckoutAimLogged = true;
             Plugin.Logger.LogInfo(
                 "[CheckoutVR] checkout product ray redirected through " +
-                "the right-controller aim pose.");
+                "the dominant-controller aim pose.");
         }
         return true;
     }
@@ -2365,6 +2563,8 @@ public sealed class GameplayVrBinding : MonoBehaviour
         _openXrTakeBackMoneyLogged = false;
         _openXrTakeBackMoneyFailureLogged = false;
         _openXrTurnLogged = false;
+        _openXrTurnMode = VrSettingsMenu.VrTurnMode.Smooth;
+        _openXrSnapTurnArmed = true;
         _openXrInteractionPressed = false;
         _openXrInteractionLogged = false;
         _openXrInteractionReleaseLogged = false;
