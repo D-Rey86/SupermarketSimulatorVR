@@ -303,6 +303,30 @@ baseline while the regression is investigated.
   managed caller in this export, so these inclusive numbers are incomplete
   and must not be converted to per-frame savings. The PerfView CSV is saved
   beside the ETL.
+- The user's 18-second tablet video (`C:\Users\Dustin\Downloads\Video Project 91.mp4`)
+  shows the VR display and the tablet body occupying separate planes, with
+  the apparent gap changing as the tablet rotates. Representative frames are
+  saved at `Builds/Checkpoints/TabletAlignmentVideo-20260919`. Read-only
+  inspection of the installed game's `level3` scene asset identified
+  `Tablet/Canvas/Tablet Screen` as an active `RectTransform`, size
+  `65 × 109.727` canvas units, local position `(0, 0, -0.0051)`, and local
+  scale approximately `0.0023987`. The tablet mesh spans local Z
+  approximately `-0.00295` to `0.00584`; the explicit screen rectangle sits
+  just beyond that surface. The scanner has an analogous `Scanner Screen`
+  rectangle that the mod already uses for panel placement. The tablet path
+  instead caches bounds from rendered canvas meshes. The asset and video
+  identify a precise screen surface and a real alignment fault, but do not
+  prove the live cached mesh bounds are wrong. A diagnostic candidate therefore
+  logs the tablet panel's current offset, dimensions, and plane alignment
+  against the screen rectangle up to 40 times at 0.5-second intervals. It does
+  not change placement, capture, selection, input, or native code. Release
+  build: zero warnings/errors. Verified baseline DLL/log and native/loader are
+  preserved at `Builds/Checkpoints/TabletAlignmentGeometryBaseline-20260919`.
+  The candidate DLL is staged at
+  `Builds/Checkpoints/TabletAlignmentGeometryDiagnostic-20260919` and installed
+  with matching hash `9AB1A61230E79A8B5F11E007A17FEA5F9DF5A30808B659FB138668D4E48D1C5D`.
+  Its headset run is pending. Hardware-specific offsets must not be used as a
+  fix; the explicit tablet geometry should work across headset and PC specs.
 
 ## Evidence and limits
 
