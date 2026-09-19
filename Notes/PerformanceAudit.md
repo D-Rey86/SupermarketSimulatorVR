@@ -294,6 +294,15 @@ baseline while the regression is investigated.
   on other CPUs, NVIDIA GPUs, and AMD GPUs. The user reported that the tablet
   screen still hovered slightly on the restored build; all other checked
   behavior was fine.
+  PerfView exported managed call-stack samples from the same ETL. Within the
+  mod's visible managed stacks, `D3D11OpenXRBridgeProbe.LateUpdate` had 6.59 s
+  inclusive sampled CPU time and `CaptureGameplayUiToPanel` 4.84 s over the
+  trace; `RenderScheduledEyes` had 3.17 s. This supports the earlier ordering
+  of overlay capture ahead of eye scheduling in sampled mod code. Native
+  Unity work appears in `UnityPlayer.dll` and is not reliably attached to the
+  managed caller in this export, so these inclusive numbers are incomplete
+  and must not be converted to per-frame savings. The PerfView CSV is saved
+  beside the ETL.
 
 ## Evidence and limits
 
