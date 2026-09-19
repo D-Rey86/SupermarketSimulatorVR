@@ -263,6 +263,14 @@ baseline while the regression is investigated.
   headset-verified `BDB1F7DE...719875D`; native DLL and loader are unchanged.
   The candidate source was reverted to the verified revision. The two
   accidental earlier launches did not overwrite the saved real-test log.
+  History review found the accepted tablet/scanner panel placement in commit
+  `8f12ead`: tablet placement uses canvas-renderer mesh bounds cached when the
+  panel is first updated, while the scanner uses its explicit screen rect.
+  This placement code and the recorded tablet attachment offset were identical
+  in the working and failed builds. A bad first cached tablet bound is a
+  possible explanation, not a demonstrated cause; neither log records the
+  bounds, panel transform, or visible screen location. Do not alter its offset
+  or bounds logic without a direct comparison from working and failed runs.
 
 ## Evidence and limits
 
