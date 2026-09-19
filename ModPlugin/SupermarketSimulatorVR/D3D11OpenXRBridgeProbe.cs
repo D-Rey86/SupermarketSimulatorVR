@@ -2288,6 +2288,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _controllerPointerData.position = pointerPosition;
         var results = new Il2CppSystem.Collections.Generic.List<RaycastResult>();
         long pointerStarted = PerformanceAuditTiming.Start();
+        long pointerPrepareStarted = PerformanceAuditTiming.Start();
         bool preparedCapturedOverlay =
             _controllerUiHitEquipmentRoot == null &&
             _gameplayUiPanelObject != null &&
@@ -2296,17 +2297,28 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         {
             PrepareCapturedOverlayForPointerRaycast();
         }
+        PerformanceAuditTiming.Record(
+            PerformanceAuditTiming.Phase.PointerPrepare,
+            pointerPrepareStarted);
         try
         {
+            long raycastStarted = PerformanceAuditTiming.Start();
             eventSystem.RaycastAll(_controllerPointerData, results);
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.PointerEventRaycast,
+                raycastStarted);
         }
         finally
         {
+            long pointerRestoreStarted = PerformanceAuditTiming.Start();
             if (preparedCapturedOverlay)
             {
                 RestoreOverlayCanvases();
                 Canvas.ForceUpdateCanvases();
             }
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.PointerRestore,
+                pointerRestoreStarted);
             PerformanceAuditTiming.Record(
                 PerformanceAuditTiming.Phase.PointerRaycast, pointerStarted);
         }
@@ -3793,17 +3805,29 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     InstancedRenderer instancedRenderer = InstancedRenderer.Instance;
                     if (instancedRenderer != null)
                     {
+                        long instancedStarted = PerformanceAuditTiming.Start();
                         instancedRenderer.Render(context, _sourceCameras[eye]);
+                        PerformanceAuditTiming.Record(
+                            PerformanceAuditTiming.Phase.StereoInstancedRender,
+                            instancedStarted);
                     }
+                    long cameraStarted = PerformanceAuditTiming.Start();
                     UniversalRenderPipeline.RenderSingleCamera(
                         context,
                         _sourceCameras[eye]);
+                    PerformanceAuditTiming.Record(
+                        PerformanceAuditTiming.Phase.StereoCameraRender,
+                        cameraStarted);
                     RestorePostTaaUiRenderers();
+                    long compositeStarted = PerformanceAuditTiming.Start();
                     CompositePostTaaUi(
                         _sourceCameras[eye],
                         postTaaUiRendererCount,
                         context,
                         true);
+                    PerformanceAuditTiming.Record(
+                        PerformanceAuditTiming.Phase.StereoUiComposite,
+                        compositeStarted);
                     if (!_instancedRendererLogged)
                     {
                         _instancedRendererLogged = true;
@@ -3865,7 +3889,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
 
         long overlayStarted = PerformanceAuditTiming.Start();
+        long refreshStarted = PerformanceAuditTiming.Start();
         RefreshOverlayCanvases();
+        PerformanceAuditTiming.Record(
+            PerformanceAuditTiming.Phase.OverlayRefresh, refreshStarted);
         if (_overlayCanvases.Length == 0)
         {
             _gameplayUiPanelObject.SetActive(false);
@@ -3883,7 +3910,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         uiCamera.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         uiCamera.ResetProjectionMatrix();
 
+        long layerStarted = PerformanceAuditTiming.Start();
         ApplyVrUiLayer();
+        PerformanceAuditTiming.Record(
+            PerformanceAuditTiming.Phase.OverlayLayerChange, layerStarted);
         try
         {
             foreach (Canvas canvas in _overlayCanvases)
@@ -3906,7 +3936,11 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _suppressPipelineHooks = true;
             try
             {
+                long renderStarted = PerformanceAuditTiming.Start();
                 uiCamera.Render();
+                PerformanceAuditTiming.Record(
+                    PerformanceAuditTiming.Phase.OverlayCameraRender,
+                    renderStarted);
             }
             finally
             {
@@ -3957,6 +3991,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
         finally
         {
+            long restoreStarted = PerformanceAuditTiming.Start();
             RestoreOverlayCanvases();
             RestoreOverlayLayers();
             long canvasUpdateStarted = PerformanceAuditTiming.Start();
@@ -3964,6 +3999,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             PerformanceAuditTiming.Record(
                 PerformanceAuditTiming.Phase.OverlayCanvasUpdate,
                 canvasUpdateStarted);
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.OverlayRestore,
+                restoreStarted);
             PerformanceAuditTiming.Record(
                 PerformanceAuditTiming.Phase.OverlayCapture, overlayStarted);
         }
@@ -4972,6 +5010,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         panel.NextCaptureAt = Time.unscaledTime +
             1f / (computerPanel ? 6f : 4f);
         long equipmentStarted = PerformanceAuditTiming.Start();
+        long hierarchyStarted = PerformanceAuditTiming.Start();
 
         Transform captureRoot = computerPanel && canvas.transform.parent != null
             ? canvas.transform.parent
@@ -4981,6 +5020,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Canvas[] captureCanvases = captureRoot.GetComponentsInChildren<Canvas>(true);
         Camera[] originalCameras = new Camera[captureCanvases.Length];
         float[] originalPlaneDistances = new float[captureCanvases.Length];
+        PerformanceAuditTiming.Record(
+            PerformanceAuditTiming.Phase.EquipmentHierarchy,
+            hierarchyStarted);
         Camera captureCamera = _gameplayUiCaptureCamera;
         RenderTexture previousActiveTexture = RenderTexture.active;
         bool previousSuppressPipelineHooks = _suppressPipelineHooks;
@@ -5012,7 +5054,11 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 panelRotation);
             Canvas.ForceUpdateCanvases();
             _suppressPipelineHooks = true;
+            long equipmentRenderStarted = PerformanceAuditTiming.Start();
             captureCamera.Render();
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.EquipmentCameraRender,
+                equipmentRenderStarted);
         }
         catch (Exception exception)
         {

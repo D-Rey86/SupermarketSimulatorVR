@@ -36,11 +36,15 @@ The accepted baseline binaries are:
 
 Performance-audit note (September 19): the installed managed DLL is temporarily
 replaced with a CPU-timing diagnostic build from `codex/performance-audit`, SHA-256
-`EB3138BFF60AE5D9F0FACDFC26841B63FB99000F22F61C156F1DAEC341C04B2D`.
+`BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`.
 The three DLLs and VR config preceding this experiment are preserved under
 `Builds/Checkpoints/PerformanceAuditBaseline-20260919`. The accepted managed
-hash above remains the rollback baseline. The timing build has not yet been
-headset-tested; native DLL and loader remain unchanged. See `PerformanceAudit.md`.
+hash above remains the rollback baseline. The first timing build and its
+headset log are preserved at
+`Builds/Checkpoints/PerformanceAuditFirstTiming-20260919`; the user reported
+no visual or control change. The finer installed timing build has not yet
+been headset-tested; native DLL and loader remain unchanged. See
+`PerformanceAudit.md`.
 
 The physical bat, sponge, and mop behavior was headset-verified on the
 pre-cleanup managed DLL (`419AB12E...EFE6F8A`). The cleanup removes only the

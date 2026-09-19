@@ -240,6 +240,7 @@ internal static class PhysicalToolGestures
             SpongeDisplayPose.Reset();
             return;
         }
+        long gesturesStarted = PerformanceAuditTiming.Start();
         try
         {
             ProcessBat(player, bat);
@@ -255,6 +256,12 @@ internal static class PhysicalToolGestures
             BatDisplayPose.Reset();
             SpongeDisplayPose.Reset();
             Plugin.Logger.LogError($"[ToolGesture] contact processing failed: {exception}");
+        }
+        finally
+        {
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.ToolGestures,
+                gesturesStarted);
         }
     }
 

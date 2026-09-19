@@ -13,9 +13,22 @@ internal static class PerformanceAuditTiming
     {
         OverlayCapture,
         OverlayCanvasUpdate,
+        OverlayRefresh,
+        OverlayLayerChange,
+        OverlayCameraRender,
+        OverlayRestore,
         PointerRaycast,
+        PointerPrepare,
+        PointerEventRaycast,
+        PointerRestore,
         EquipmentCapture,
+        EquipmentHierarchy,
+        EquipmentCameraRender,
         StereoEyePair,
+        StereoInstancedRender,
+        StereoCameraRender,
+        StereoUiComposite,
+        ToolGestures,
         Count
     }
 

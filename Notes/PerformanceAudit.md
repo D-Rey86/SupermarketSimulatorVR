@@ -1,26 +1,42 @@
 # Performance audit — September 19, 2026
 
 Branch: `codex/performance-audit` from `f1250a6`. The initial report was a
-read-only source and history audit. A temporary CPU-timing candidate was later
-built and deployed; it has not yet been tested in the headset.
+read-only source and history audit. The first CPU-timing candidate was tested
+in the headset; the user reported no visual or control change. A finer timing
+candidate is now installed for the next test.
 
 ## Current diagnostic candidate
 
-- Added aggregated ten-second CPU wall timings for overlay capture and canvas
-  updates, pointer raycast preparation, equipment captures, and the stereo eye
-  render pair. The instrumented code leaves the rendered scene, resolutions,
-  AA, input routing, and native binary unchanged. Timings include CPU waits and
-  are not GPU timings. The five phase summaries are logged at most once per
-  ten-second window, avoiding prior per-frame logging regressions.
-- Managed Release build: zero warnings and errors. Built and deployed SHA-256:
+- The first candidate added aggregated ten-second CPU wall timings for overlay
+  capture and canvas updates, pointer raycast preparation, equipment captures,
+  and the stereo eye render pair. The rendered scene, resolutions, AA, input
+  routing, and native binary were unchanged. Timings include CPU waits and
+  are not GPU timings. Its Release build had zero warnings and errors; built
+  and deployed SHA-256 was
   `EB3138BFF60AE5D9F0FACDFC26841B63FB99000F22F61C156F1DAEC341C04B2D`.
+- The headset run produced 19 gameplay ten-second windows. Sample-weighted
+  average CPU wall times were 6.09 ms for overlay capture (9,703 samples),
+  3.46 ms for the stereo eye pair (9,431 samples), and 0.74 ms for pointer
+  raycast preparation (7,052 samples). Each overlay capture forced two canvas
+  updates, averaging 0.50 ms per update (19,406 samples). Equipment captures
+  averaged 6.18 ms over 583 samples, with some active-computer windows at
+  14–17 ms per capture. These measurements establish work, not the precise
+  GPU/CPU bottleneck or savings from a proposed rewrite. There were no new
+  render errors in the log. The first timing DLL and log are preserved at
+  `Builds/Checkpoints/PerformanceAuditFirstTiming-20260919`.
+- A second candidate adds subphase timings for overlay refresh/layer changes/
+  camera render/restore, pointer prepare/event raycast/restore, equipment
+  hierarchy/camera render, the stereo render components, and active tool
+  gestures. It changes no rendering or control behavior. Release build:
+  zero warnings and errors. Built and deployed SHA-256:
+  `BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
-- Headset profiling is pending. Do not treat this instrumented build as an
-  accepted optimization. Compare the log phases during ordinary store play,
-  pointing at HUD/menus, computer/checkout use, and active tool use before
-  changing the UI implementation.
+- The second candidate's headset profile is pending. Do not treat either
+  instrumented build as an accepted optimization. Compare the subphase timings
+  during ordinary store play, pointing at HUD/menus, computer/checkout use,
+  and active tool use before changing the UI implementation.
 
 ## Evidence and limits
 
