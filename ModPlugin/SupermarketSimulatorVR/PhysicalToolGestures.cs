@@ -18,9 +18,6 @@ internal static class PhysicalToolGestures
         internal float StartedAt;
         internal float Travel;
         internal float ActiveUntil;
-        internal float LastTravel;
-        internal float LastDisplacement;
-        internal float LastDuration;
 
         internal void Reset()
         {
@@ -49,9 +46,6 @@ internal static class PhysicalToolGestures
             if (now - StartedAt >= windowSeconds)
             {
                 Vector3 net = Vector3.ProjectOnPlane(position - Origin, planeNormal);
-                LastTravel = Travel;
-                LastDisplacement = net.magnitude;
-                LastDuration = now - StartedAt;
                 if (Travel >= minimumTravel &&
                     net.magnitude >= minimumDisplacement)
                 {
@@ -71,14 +65,11 @@ internal static class PhysicalToolGestures
         internal Vector3 Position;
         internal Quaternion Rotation;
         internal Collider ContactCollider;
-        internal Collider LoggedCollider;
-        internal float NextContactLogAt;
 
         internal void Reset()
         {
             Valid = false;
             ContactCollider = null;
-            LoggedCollider = null;
         }
     }
 
@@ -100,16 +91,7 @@ internal static class PhysicalToolGestures
     private static float _nextBatHitAt;
     private static bool _mopUsing;
     private static bool _spongeUsing;
-    private static bool _processorLogged;
-    private static bool _batReadyLogged;
-    private static bool _batSwingLogged;
-    private static bool _spongeReadyLogged;
-    private static bool _mopStrokeLogged;
-    private static bool _spongeWipeLogged;
-    private static bool? _mopActionReadiness;
-    private static bool? _spongeActionReadiness;
     private static bool _streetNpcProxiesEnabled;
-    private static bool _streetNpcManagerLogged;
     private static float _nextStreetNpcContactRefreshAt;
     private static int _lastProcessedFrame = -1;
     private static MopInteraction _mopInteraction;
@@ -258,12 +240,6 @@ internal static class PhysicalToolGestures
             SpongeDisplayPose.Reset();
             return;
         }
-        if (!_processorLogged)
-        {
-            _processorLogged = true;
-            Plugin.Logger.LogInfo("[ToolGesture] physical tool processing active.");
-        }
-
         try
         {
             ProcessBat(player, bat);
@@ -297,8 +273,6 @@ internal static class PhysicalToolGestures
         {
             UpdateStreetNpcContacts(false);
             _batSampled = false;
-            _batReadyLogged = false;
-            _batSwingLogged = false;
             BatDisplayPose.Reset();
             return;
         }
@@ -308,11 +282,6 @@ internal static class PhysicalToolGestures
         {
             UpdateStreetNpcContacts(false);
             _batSampled = false;
-            if (!_batReadyLogged)
-            {
-                _batReadyLogged = true;
-                Plugin.Logger.LogWarning("[BatGesture] visible bat has no child mesh.");
-            }
             BatDisplayPose.Reset();
             return;
         }
@@ -321,12 +290,6 @@ internal static class PhysicalToolGestures
         Transform meshTransform = filter.transform;
         Vector3 desiredTip = meshTransform.TransformPoint(new Vector3(0f,
             Mathf.Lerp(mesh.min.y, mesh.max.y, 0.92f), 0f));
-        if (!_batReadyLogged)
-        {
-            _batReadyLogged = true;
-            Plugin.Logger.LogInfo($"[BatGesture] mesh='{filter.name}'; " +
-                $"nativeActionReady={OwnsShoplifterScan(interaction)}.");
-        }
         ConstrainBat(player, bat, meshTransform, mesh);
         float bottom = mesh.min.y;
         float top = mesh.max.y;
@@ -358,12 +321,6 @@ internal static class PhysicalToolGestures
         Vector3 relativeTip = player.transform.InverseTransformPoint(desiredTip);
         float relativeTravel = Vector3.Distance(relativeTip, _previousBatRelativeTip);
         float speed = relativeTravel / Mathf.Max(0.001f, Time.unscaledDeltaTime);
-        if (speed >= 0.7f && !_batSwingLogged)
-        {
-            _batSwingLogged = true;
-            Plugin.Logger.LogInfo($"[BatGesture] controller swing measured; " +
-                $"speed={speed:F2}m/s; NPC not required.");
-        }
         if (Time.unscaledTime >= _nextBatHitAt && speed >= 0.7f)
         {
             int mask = (int)interaction.m_CustomerInteractionLayer;
@@ -434,7 +391,6 @@ internal static class PhysicalToolGestures
                 interaction.m_ShoplifterTutorialCustomer = tutorial;
                 interaction.OnUse(true);
                 _nextBatHitAt = Time.unscaledTime + 0.8f;
-                Plugin.Logger.LogInfo($"[BatGesture] physical contact; target='{(customer != null ? customer.name : tutorial.name)}'; speed={speed:F2}m/s.");
             }
         }
         _previousBatBase = batBase;
@@ -470,7 +426,6 @@ internal static class PhysicalToolGestures
         if (sponge == null || !sponge.gameObject.activeInHierarchy ||
             !OwnsGlassScan(ResolveGlass(player)))
         {
-            _spongeReadyLogged = false;
             SpongeDisplayPose.Reset();
             return;
         }
@@ -481,12 +436,6 @@ internal static class PhysicalToolGestures
             return;
         }
         Bounds mesh = filter.sharedMesh.bounds;
-        if (!_spongeReadyLogged)
-        {
-            _spongeReadyLogged = true;
-            Plugin.Logger.LogInfo($"[SpongeGesture] mesh='{filter.name}'; " +
-                $"nativeActionReady={OwnsGlassScan(ResolveGlass(player))}.");
-        }
         SpongeSamples[0] = mesh.center +
             new Vector3(-mesh.extents.x, 0f, -mesh.extents.z);
         SpongeSamples[1] = mesh.center +
@@ -589,22 +538,6 @@ internal static class PhysicalToolGestures
                 Quaternion.Slerp(previous.Rotation, desiredRotation, allowed));
         }
         ResolveCurrentOverlaps(player, tool, geometry, shape, previous);
-        if (previous.ContactCollider != null &&
-            Time.unscaledTime >= previous.NextContactLogAt &&
-            previous.ContactCollider != previous.LoggedCollider)
-        {
-            string toolName = ReferenceEquals(previous, BatDisplayPose)
-                ? "Bat" : "Sponge";
-            Plugin.Logger.LogInfo($"[{toolName}Gesture] solid contact: " +
-                $"'{previous.ContactCollider.name}' " +
-                $"layer={previous.ContactCollider.gameObject.layer}.");
-            previous.LoggedCollider = previous.ContactCollider;
-            previous.NextContactLogAt = Time.unscaledTime + 2f;
-        }
-        else if (previous.ContactCollider == null)
-        {
-            previous.LoggedCollider = null;
-        }
         previous.Position = tool.position;
         previous.Rotation = tool.rotation;
     }
@@ -717,12 +650,6 @@ internal static class PhysicalToolGestures
         {
             return;
         }
-        if (enabled && !_streetNpcManagerLogged)
-        {
-            _streetNpcManagerLogged = true;
-            Plugin.Logger.LogInfo($"[BatGesture] street NPC manager found; " +
-                $"active={traffic.ActiveNPCs.Count}.");
-        }
         for (int i = 0; i < traffic.ActiveNPCs.Count; ++i)
         {
             WaypointNavigator navigator = traffic.ActiveNPCs[i];
@@ -752,7 +679,6 @@ internal static class PhysicalToolGestures
                 capsule.height = original.height;
                 capsule.direction = original.direction;
                 capsule.isTrigger = true;
-                Plugin.Logger.LogInfo($"[BatGesture] street NPC contact added to '{npc.name}'.");
             }
             if (proxy != null)
             {
@@ -775,20 +701,8 @@ internal static class PhysicalToolGestures
     {
         MopInteraction interaction = ResolveMop(player);
         Transform head = mop == null ? null : mop.Find("SM_Mop_1");
-        bool visible = mop != null && mop.gameObject.activeInHierarchy;
         bool ready = head != null && head.gameObject.activeInHierarchy &&
             OwnsMopScan(interaction);
-        if (visible && _mopActionReadiness != ready)
-        {
-            _mopActionReadiness = ready;
-            Plugin.Logger.LogInfo($"[MopGesture] headFound={head != null}; " +
-                $"nativeActionReady={ready}.");
-        }
-        else if (!visible)
-        {
-            _mopActionReadiness = null;
-            _mopStrokeLogged = false;
-        }
         if (!ready)
         {
             StopMop(interaction);
@@ -809,15 +723,6 @@ internal static class PhysicalToolGestures
             Vector3 localCenter = player.transform.InverseTransformPoint(center);
             bool moving = MopMotion.Sample(localCenter, Vector3.up,
                 0.080f, 0.050f, 0.25f, 0.20f);
-            if (moving && !_mopStrokeLogged)
-            {
-                _mopStrokeLogged = true;
-                Plugin.Logger.LogInfo(
-                    "[MopGesture] head stroke measured; dirt not required; " +
-                    $"travel={MopMotion.LastTravel:F3}m; " +
-                    $"net={MopMotion.LastDisplacement:F3}m; " +
-                    $"duration={MopMotion.LastDuration:F3}s.");
-            }
             Vector3 extents = Vector3.Scale(mesh.extents, head.lossyScale);
             int contactCount = Physics.OverlapBoxNonAlloc(center,
                 extents + new Vector3(0.02f, 0.025f, 0.02f),
@@ -844,7 +749,6 @@ internal static class PhysicalToolGestures
                     {
                         interaction.OnUse(true);
                         _mopUsing = true;
-                        Plugin.Logger.LogInfo("[MopGesture] native cleaning started from head motion on dirt.");
                     }
                     // Native Update scans with a desktop ray before checking
                     // the held action. Run its existing cleaning step now,
@@ -866,16 +770,6 @@ internal static class PhysicalToolGestures
         GlassInteraction interaction = ResolveGlass(player);
         bool visible = sponge != null && sponge.gameObject.activeInHierarchy;
         bool ready = visible && OwnsGlassScan(interaction);
-        if (visible && _spongeActionReadiness != ready)
-        {
-            _spongeActionReadiness = ready;
-            Plugin.Logger.LogInfo($"[SpongeGesture] nativeActionReady={ready}.");
-        }
-        else if (!visible)
-        {
-            _spongeActionReadiness = null;
-            _spongeWipeLogged = false;
-        }
         if (!ready)
         {
             StopSponge(interaction);
@@ -923,15 +817,6 @@ internal static class PhysicalToolGestures
                     GetSurfaceNormal(surfaceCollider, center));
                 moving = SpongeMotion.Sample(localCenter, normal,
                     0.060f, 0.040f, 0.25f, 0.15f);
-                if (moving && !_spongeWipeLogged)
-                {
-                    _spongeWipeLogged = true;
-                    Plugin.Logger.LogInfo(
-                        "[SpongeGesture] surface wipe measured; grime not required; " +
-                        $"travel={SpongeMotion.LastTravel:F3}m; " +
-                        $"net={SpongeMotion.LastDisplacement:F3}m; " +
-                        $"duration={SpongeMotion.LastDuration:F3}s.");
-                }
             }
             else
             {
@@ -946,7 +831,6 @@ internal static class PhysicalToolGestures
                     {
                         interaction.OnUse(true);
                         _spongeUsing = true;
-                        Plugin.Logger.LogInfo("[SpongeGesture] native cleaning started from wipe motion on glass.");
                     }
                     interaction.CheckHoldingInteraction();
                     return;

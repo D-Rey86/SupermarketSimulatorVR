@@ -392,3 +392,34 @@ warnings and errors. Built and installed DLLs match SHA-256
 `419AB12EF9DB35E302BE33B0DE96B2DC6713C8B49E2D7D547E8BD1F27EFE6F8A`.
 The verified checkpoint remains available for immediate rollback if this
 candidate fails.
+
+## Accepted result and release cleanup — September 19
+
+The user confirmed that the bat now contacts outside pedestrians. The final
+headset log independently shows the lazy manager lookup finding one active
+pedestrian, contact shapes being added as pedestrians spawned, and four
+`SSVR Street NPC Bat Contact` collisions. This confirms the missing-manager
+gate caused the first outside-pedestrian failure. The log also shows a
+0.067 m sponge wipe triggering native glass cleaning, 0.122-0.213 m mop
+strokes triggering native dirt cleaning, and normal bat collision against a
+cashier. The user previously confirmed wall/object bat contact, customer
+hits, sponge visibility, mop visibility, and trigger actions. Pedestrians
+remain collision-only; native hits are restricted to customers/shoplifters.
+
+The headset-accepted pre-cleanup managed DLL is preserved at
+`Builds/Checkpoints/GesturesAcceptedPreCleanup-20260919/SupermarketSimulatorVR.dll`
+with SHA-256
+`419AB12EF9DB35E302BE33B0DE96B2DC6713C8B49E2D7D547E8BD1F27EFE6F8A`.
+Release cleanup removes `ToolContactDiagnostics` and its per-frame call, along
+with the gesture motion/contact/readiness logging and fields used only by
+those logs. Contact handling, motion thresholds, native action calls, the
+mop ground ray, and right-trigger paths are unchanged. The managed Release
+build has zero warnings/errors, and decompilation of the built DLL lists
+`PhysicalToolGestures` but no `ToolContactDiagnostics`. All gesture behavior
+is compiled into `SupermarketSimulatorVR.dll`; there are no extra gesture
+assets or scripts to deploy. The existing native OpenXR DLL and loader remain
+separate, unchanged runtime dependencies. The clean DLL was not itself
+headset-tested before merge, so the accepted pre-cleanup DLL remains the
+physical rollback checkpoint.
+Built and installed cleaned managed DLLs match SHA-256
+`5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
