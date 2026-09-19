@@ -4,8 +4,9 @@ Branch: `codex/performance-audit` from `f1250a6`. The initial report was a
 read-only source and history audit. The first CPU-timing candidate was tested
 in the headset; the user reported no visual or control change. A finer timing
 candidate was also tested in the headset without a reported visual or
-control change. The first measured optimization is now installed for A/B
-validation.
+control change. The first measured optimization lowered the overlay work but
+had no noticeable overall performance gain for the user. An equipment-capture
+candidate is now installed for A/B validation.
 
 ## Current diagnostic candidate
 
@@ -51,14 +52,32 @@ validation.
   `Transform.gameObject` lookups and redundant layer assignments. Built and
   deployed managed SHA-256:
   `102B8D8A5EDAB6F67CBF003521D7912E273EDD3609073DA9539DC5931EE74BE4`.
+  Release build: zero warnings and errors. In the headset comparison the user
+  saw no visual or control issue, but no noticeable overall performance gain.
+  Gameplay overlay capture averaged 5.03 ms over 6,436 samples, down from
+  5.79 ms over 5,380 samples in the prior detailed run. Layer application
+  fell from 1.15 to 0.70 ms; total restore from 1.52 to 1.20 ms. The camera
+  render stayed about 2.1 ms. This is a real local gain with variable scene
+  workload, and is retained as a small accepted improvement. Its DLL and log
+  are preserved at
+  `Builds/Checkpoints/PerformanceAuditOverlayLayerAccepted-20260919`.
+- The second optimization candidate reuses per-panel arrays for temporary
+  equipment layer/camera state and caches each `GameObject` during the live
+  hierarchy traversal. It writes a layer only when the current value differs
+  and restores precisely the objects/canvases prepared in the capture. It
+  still fetches the current descendants each time, preserving dynamically
+  created UI. It adds layer/restore timing around that path. Built and
+  deployed managed SHA-256:
+  `4F523B2DD61CA50542BDFE41EE29E5CEF465DBEC4B73A2D29863BE1E9F677C84`.
   Release build: zero warnings and errors. Headset visual and timing A/B is
-  pending; the expected improvement is a hypothesis, not an accepted result.
+  pending; the expected improvement is a hypothesis.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
-- Do not treat the first optimization as accepted until the same headset
-  scenarios show a meaningful timing gain with unchanged visuals and controls.
-  Restore the detailed timing checkpoint immediately if it fails.
+- Keep the overlay checkpoint for rollback. Do not treat the equipment
+  candidate as accepted until the same computer/checkout scenarios show a
+  meaningful timing gain with unchanged visuals and controls. Restore the
+  overlay checkpoint immediately if it fails.
 
 ## Evidence and limits
 
