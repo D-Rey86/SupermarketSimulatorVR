@@ -216,6 +216,22 @@ baseline while the regression is investigated.
   this observation does not explain the single-scale black-screen report.
   Do not present it as the root cause of the earlier failures without a
   targeted comparison of the cached and currently active interactions.
+- The user supplied an fpsVR screenshot from a later SteamVR/OpenXR run. It
+  shows approximately 58 FPS average, 17 ms CPU frame time, and 10 ms GPU
+  frame time. The matching game log confirms SteamVR was the active runtime
+  with 3871×4116 per eye (175%) and 3840×2160 UI capture (200%); the last
+  verified managed DLL was installed. The screenshot and log are
+  saved at `Builds/Checkpoints/PerformanceAuditFpsVrSteamVr-20260919`.
+  This supports CPU work as the current limit in that SteamVR session. At a
+  90 Hz target the frame budget is 11.1 ms, so the GPU time is also close to
+  the target even if CPU time is reduced. fpsVR is a SteamVR utility, so this
+  screenshot should not be treated as a direct measurement of the earlier
+  VirtualDesktopXR runs. The screenshot is one sampled moment, not a p95/p99
+  frame-time distribution or a per-pass GPU capture. Across the matching log's
+  gameplay windows with at least 100 samples, overlay capture averaged
+  4.66 ms of CPU wall time over 2,005 calls and the stereo eye pair averaged
+  2.93 ms over 1,739 calls. These scopes are substantial but do not account
+  for the full CPU frame time shown by fpsVR.
 
 ## Evidence and limits
 

@@ -21,9 +21,10 @@ or regression history behind a system is needed.
   `H:\Games\Steam\steamapps\common\Supermarket Simulator`
 - Plugin deployment directory:
   `H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR`
-- Active system OpenXR runtime:
-  `C:\Program Files\Virtual Desktop Streamer\OpenXR\virtualdesktop-openxr.json`
-- Runtime: VirtualDesktopXR through Virtual Desktop, tested at 90 Hz.
+- Active system OpenXR runtime at the September 19 fpsVR screenshot:
+  `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`
+- Runtime: VirtualDesktopXR through Virtual Desktop and SteamVR/OpenXR have
+  both been used; verify the active runtime before comparing measurements.
 
 The accepted baseline binaries are:
 
