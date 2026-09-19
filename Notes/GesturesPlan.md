@@ -218,3 +218,10 @@ correction. The change is isolated to the mop ground constraint and requires
 headset validation of both visibility and floor contact. The Release build
 completed with zero warnings or errors; built and installed managed DLLs match
 SHA-256 `61E1D6A93E0E71905E6357E1E209CF1324308E5DC629861A762B054EE2CCC373`.
+
+Before the next headset run, the read-only probe was extended to sample
+overlap transitions at 20 Hz and report the nearest world collider within
+one meter. This resolves the one-second bat-swing sampling gap and distinguishes
+a clean window without a physics collider from a tool that stops just short.
+No gesture action was re-enabled. The revised built and installed DLLs match
+SHA-256 `86FEB34F1D6DA651BB2DEDD63C82EE30FFD4D4111DE2317298A7CB5CFDC35C98`.

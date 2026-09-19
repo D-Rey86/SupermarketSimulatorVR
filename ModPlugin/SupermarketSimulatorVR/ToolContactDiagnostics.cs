@@ -11,6 +11,8 @@ internal static class ToolContactDiagnostics
     {
         internal bool? Active;
         internal float NextLogAt;
+        internal float NextSampleAt;
+        internal bool HadWorldOverlap;
     }
 
     private static readonly ToolState Bat = new();
@@ -58,13 +60,14 @@ internal static class ToolContactDiagnostics
         {
             return;
         }
-        if (!changed && Time.unscaledTime < state.NextLogAt)
+        if (!changed && Time.unscaledTime < state.NextSampleAt)
         {
             return;
         }
-        state.NextLogAt = Time.unscaledTime + (name == "Mop" ? 2f : 1f);
+        state.NextSampleAt = Time.unscaledTime + 0.05f;
         if (!active || renderer == null)
         {
+            state.HadWorldOverlap = false;
             Plugin.Logger.LogInfo($"[ToolContactProbe] {name} active={active}; " +
                 $"rendererFound={renderer != null}.");
             return;
@@ -96,6 +99,34 @@ internal static class ToolContactDiagnostics
                 closest = hit;
             }
         }
+        bool hasWorldOverlap = worldOverlaps > 0;
+        bool log = changed || Time.unscaledTime >= state.NextLogAt ||
+            (hasWorldOverlap && !state.HadWorldOverlap);
+        state.HadWorldOverlap = hasWorldOverlap;
+        if (!log)
+        {
+            return;
+        }
+        state.NextLogAt = Time.unscaledTime + (name == "Mop" ? 2f : 1f);
+        Collider nearby = null;
+        float nearbyDistance = float.PositiveInfinity;
+        int nearbyCount = Physics.OverlapSphereNonAlloc(bounds.center, 1f,
+            Hits, ~0, QueryTriggerInteraction.Collide);
+        for (int i = 0; i < nearbyCount; ++i)
+        {
+            Collider hit = Hits[i];
+            if (hit == null || hit.transform.IsChildOf(player.transform))
+            {
+                continue;
+            }
+            float distance = Vector3.Distance(bounds.center,
+                hit.ClosestPoint(bounds.center));
+            if (distance < nearbyDistance)
+            {
+                nearbyDistance = distance;
+                nearby = hit;
+            }
+        }
         Camera camera = Camera.main;
         float cameraDistance = camera == null ? -1f :
             Vector3.Distance(camera.transform.position, bounds.center);
@@ -107,6 +138,9 @@ internal static class ToolContactDiagnostics
             $"closest='{(closest == null ? "none" : closest.name)}'; " +
             $"closestLayer={(closest == null ? -1 : closest.gameObject.layer)}; " +
             $"closestTrigger={(closest != null && closest.isTrigger)}; " +
-            $"closestDistance={(closest == null ? -1f : closestDistance):F3}.");
+            $"closestDistance={(closest == null ? -1f : closestDistance):F3}; " +
+            $"nearby='{(nearby == null ? "none" : nearby.name)}'; " +
+            $"nearbyLayer={(nearby == null ? -1 : nearby.gameObject.layer)}; " +
+            $"nearbyDistance={(nearby == null ? -1f : nearbyDistance):F3}.");
     }
 }
