@@ -111,6 +111,18 @@ baseline while the regression is investigated.
   The computer-exclusivity explanation is a hypothesis pending the user's
   interaction history or a controlled same-build test. Do not change the
   selection rule on this evidence alone.
+- The selection rule dates to an early performance recovery: capturing the
+  computer plus many equipment panels at then-current 20/15 Hz rates had
+  reduced gameplay to about 40 FPS. Current captures run at 6/4 Hz and retain
+  inactive panel allocations, but lifting the rule without a bounded capture
+  strategy could still cause hitches. A later log on the verified detailed-
+  timing build created tablet, scanner, checkout, and scale panels before the
+  computer panel; it was saved at
+  `Builds/Checkpoints/PerformanceAuditComputerOverlapTest-20260919`. This log
+  does not show whether the earlier panels remained selected once the computer
+  became active. The user will compare computer-open and computer-closed
+  equipment visibility in the headset tomorrow. Keep the working detailed-
+  timing DLL installed until then.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
