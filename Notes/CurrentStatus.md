@@ -35,9 +35,9 @@ The accepted baseline binaries are:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
 Performance-audit note (September 19): the installed managed DLL is temporarily
-replaced with the equipment-capture optimization candidate from
+replaced with the first overlay-layer optimization candidate from
 `codex/performance-audit`, SHA-256
-`4F523B2DD61CA50542BDFE41EE29E5CEF465DBEC4B73A2D29863BE1E9F677C84`.
+`102B8D8A5EDAB6F67CBF003521D7912E273EDD3609073DA9539DC5931EE74BE4`.
 The three DLLs and VR config preceding this experiment are preserved under
 `Builds/Checkpoints/PerformanceAuditBaseline-20260919`. The accepted managed
 hash above remains the rollback baseline. The first timing build and its
@@ -46,11 +46,7 @@ headset log are preserved at
 no visual or control change. The finer timing build and log are preserved at
 `Builds/Checkpoints/PerformanceAuditDetailedTiming-20260919`, also tested
 without a visual or control change. The installed optimization candidate still
-needs headset A/B validation; native DLL and loader remain unchanged. The
-prior overlay-layer candidate was headset-tested without visual issues and
-reduced overlay capture from 5.79 to 5.03 ms on average, though the user saw
-no noticeable overall performance gain. It is preserved at
-`Builds/Checkpoints/PerformanceAuditOverlayLayerAccepted-20260919`. See
+needs headset A/B validation; native DLL and loader remain unchanged. See
 `PerformanceAudit.md`.
 
 The physical bat, sponge, and mop behavior was headset-verified on the
