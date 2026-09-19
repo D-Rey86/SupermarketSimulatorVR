@@ -39,7 +39,9 @@ headset-verified detailed-timing checkpoint, SHA-256
 `BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
 backed up at `Builds/Checkpoints/PerformanceAuditStableAfterRegression-20260919`.
 A subsequent desktop-render timing candidate measured the original URP call,
-but the user reported a tablet-screen issue. It was rolled back immediately;
+but the user reported a visible tablet with a black screen. It was rolled back
+immediately; the same computer, checkout, scale, tablet sequence worked on the
+restored build. The exact mechanism is unresolved;
 its DLL and log are preserved at
 `Builds/Checkpoints/PerformanceAuditDesktopRenderTiming-20260919`.
 The overlay optimization

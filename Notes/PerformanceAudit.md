@@ -135,13 +135,17 @@ baseline while the regression is investigated.
   The headset-verified detailed-timing DLL, native/loader DLLs, config, and
   latest log are preserved at
   `Builds/Checkpoints/PerformanceAuditStableAfterRegression-20260919`.
-  The user reported that everything worked except the tablet screen. Its
-  panel was created and no capture exception was logged, so the exact failure
-  point is unknown. The candidate DLL and log are preserved at
+  The user reported that the tablet model appeared but its screen was black;
+  other checked equipment worked. Its panel was created and equipment capture
+  samples continued without a logged exception, so the exact failure point is
+  unknown. The candidate DLL and log are preserved at
   `Builds/Checkpoints/PerformanceAuditDesktopRenderTiming-20260919`. The
   installed DLL and source were immediately restored to the verified detailed-
-  timing baseline (source revert `dda3411`). The user's description of the
-  tablet symptom is pending. Across 25 gameplay reporting windows, sample-
+  timing baseline (source revert `dda3411`). A repeat of the same computer,
+  checkout, scale, then tablet sequence worked on the restored baseline. Its
+  log is at
+  `Builds/Checkpoints/PerformanceAuditTabletRecoverySameSequence-20260919`.
+  Across 25 gameplay reporting windows, sample-
   weighted CPU wall times were 4.84 ms for overlay capture (14,616 samples),
   2.95 ms for the eye pair (14,287 samples), and 1.06 ms for each original URP
   call (29,013 samples). There were approximately two original URP calls per
