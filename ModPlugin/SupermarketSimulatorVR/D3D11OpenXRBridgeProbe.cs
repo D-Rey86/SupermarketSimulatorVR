@@ -184,6 +184,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private int _lastUiPassLoggedSceneHandle = -1;
     private bool _lastGameplayMenuOpen;
     private Canvas[] _overlayCanvases = Array.Empty<Canvas>();
+    private Transform[] _overlayTransforms = Array.Empty<Transform>();
+    private int[] _overlayOriginalLayers = Array.Empty<int>();
     private RenderMode[] _overlayOriginalModes = Array.Empty<RenderMode>();
     private Camera[] _overlayOriginalCameras = Array.Empty<Camera>();
     private float[] _overlayOriginalPlaneDistances = Array.Empty<float>();
@@ -3910,6 +3912,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         uiCamera.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         uiCamera.ResetProjectionMatrix();
 
+        long layerStarted = PerformanceAuditTiming.Start();
+        ApplyVrUiLayer();
+        PerformanceAuditTiming.Record(
+            PerformanceAuditTiming.Phase.OverlayLayerChange, layerStarted);
         try
         {
             foreach (Canvas canvas in _overlayCanvases)
@@ -3965,7 +3971,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 Plugin.Logger.LogInfo(
                     $"[StereoUI] gameplayWorldPanel=success; " +
                     $"overlayCanvases={_overlayCanvases.Length}; " +
-                    "overlayLayersUnchanged=true; " +
+                    $"uiTransforms={_overlayTransforms.Length}; " +
                     $"texture={_gameplayUiTextureWidth}x{_gameplayUiTextureHeight}; " +
                     $"distance={_uiDistanceMeters:F2}m; " +
                     $"panelWidth={panelWidth:F2}m; " +
@@ -3989,6 +3995,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         {
             long restoreStarted = PerformanceAuditTiming.Start();
             RestoreOverlayCanvases();
+            RestoreOverlayLayers();
             long canvasUpdateStarted = PerformanceAuditTiming.Start();
             Canvas.ForceUpdateCanvases();
             PerformanceAuditTiming.Record(
@@ -4276,6 +4283,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             Quaternion.identity,
             false);
         RestoreOverlayCanvases();
+        RestoreOverlayLayers();
         ClearWorldSpaceCanvasPanels();
         _scaleInteraction = null;
         _checkoutInteraction = null;
@@ -4400,6 +4408,30 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
     }
 
+    private void ApplyVrUiLayer()
+    {
+        for (int index = 0; index < _overlayTransforms.Length; ++index)
+        {
+            Transform transform = _overlayTransforms[index];
+            if (transform != null)
+            {
+                transform.gameObject.layer = VrUiLayer;
+            }
+        }
+    }
+
+    private void RestoreOverlayLayers()
+    {
+        for (int index = 0; index < _overlayTransforms.Length; ++index)
+        {
+            Transform transform = _overlayTransforms[index];
+            if (transform != null)
+            {
+                transform.gameObject.layer = _overlayOriginalLayers[index];
+            }
+        }
+    }
+
     private void RestoreOverlayCanvases()
     {
         for (int index = 0; index < _overlayCanvases.Length; ++index)
@@ -4434,8 +4466,11 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _nextOverlayRefreshAt = Time.unscaledTime + 1f;
         _lastComputerDesktopOpen = computerDesktopOpen;
         int previousCanvasCount = _overlayCanvases.Length;
+        int previousTransformCount = _overlayTransforms.Length;
         Canvas[] canvases = FindObjectsOfType<Canvas>();
         var overlays = new List<Canvas>();
+        var transforms = new List<Transform>();
+        var originalLayers = new List<int>();
         var originalModes = new List<RenderMode>();
         var originalCameras = new List<Camera>();
         var originalPlaneDistances = new List<float>();
@@ -4467,19 +4502,29 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 originalModes.Add(canvas.renderMode);
                 originalCameras.Add(canvas.worldCamera);
                 originalPlaneDistances.Add(canvas.planeDistance);
+                Transform[] descendants = canvas.GetComponentsInChildren<Transform>(true);
+                foreach (Transform descendant in descendants)
+                {
+                    transforms.Add(descendant);
+                    originalLayers.Add(descendant.gameObject.layer);
+                }
             }
         }
         _overlayCanvases = overlays.ToArray();
+        _overlayTransforms = transforms.ToArray();
+        _overlayOriginalLayers = originalLayers.ToArray();
         _overlayOriginalModes = originalModes.ToArray();
         _overlayOriginalCameras = originalCameras.ToArray();
         _overlayOriginalPlaneDistances = originalPlaneDistances.ToArray();
         _worldSpaceCanvases = worldSpaceCanvases.ToArray();
-        if (sceneChanged || previousCanvasCount != _overlayCanvases.Length)
+        if (sceneChanged ||
+            previousCanvasCount != _overlayCanvases.Length ||
+            previousTransformCount != _overlayTransforms.Length)
         {
             Plugin.Logger.LogInfo(
                 $"[StereoUI] scene='{scene.name}'; " +
                 $"overlayCanvases={_overlayCanvases.Length}; " +
-                "overlayLayersUnchanged=true; " +
+                $"uiTransforms={_overlayTransforms.Length}; originalLayersPreserved=true; " +
                 "renderPath=inline-stereo-eye-camera; " +
                 "desktopResolutionIndependent=true.");
         }
