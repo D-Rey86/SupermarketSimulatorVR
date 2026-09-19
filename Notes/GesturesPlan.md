@@ -327,3 +327,10 @@ Built and installed DLLs match SHA-256
 the game was closed during installation.
 The user clarified the intended split: employee NPCs need physical bat
 collision, while the native hit response is for customers and shoplifters.
+The mop-visible rollback source at commit `66d067e` was also rebuilt and its
+managed DLL preserved at
+`Builds/Checkpoints/GesturesMopVisible-20260918/SupermarketSimulatorVR.dll`
+with SHA-256
+`239BC6E8DD7679B5323442921EDE1002757B081452DA5C1256ED19C9BE187177`.
+The candidate source was restored afterward; `Builds` and the installed DLL
+again match the candidate hash above.
