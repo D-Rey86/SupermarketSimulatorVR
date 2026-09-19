@@ -60,7 +60,8 @@ baseline while the regression is investigated.
   5.79 ms over 5,380 samples in the prior detailed run. Layer application
   fell from 1.15 to 0.70 ms; total restore from 1.52 to 1.20 ms. The camera
   render stayed about 2.1 ms. This is a measured local gain across differing
-  gameplay samples and is retained as a small verified improvement. Its DLL
+  gameplay samples, but later equipment-screen regressions caused us to retire
+  this candidate. Its DLL
   and log are preserved at
   `Builds/Checkpoints/PerformanceAuditOverlayLayerAccepted-20260919`.
 - The next candidate reused per-panel arrays for temporary equipment layer
@@ -166,6 +167,29 @@ baseline while the regression is investigated.
   gameplay sample, but it failed before recording with system profiling policy
   error `0xc5585011`. A status check confirmed WPR was not recording, no trace
   file was created, and the game and installed verified DLL were unchanged.
+- A read-only comparison of the preserved logs shows two distinct failure
+  patterns. Both checkout/scale-black runs created only the computer capture
+  panel; the matching working run created checkout, scale, tablet, and scanner
+  panels. In the tablet-black desktop-timing run, all seven expected equipment
+  panels, including the tablet, were created and equipment capture samples
+  continued. Panel creation proves the canvas passed selection at least once;
+  the aggregate capture count does not prove the tablet texture held visible
+  pixels. None of these runs logged a capture exception. The current logs lack
+  per-panel selection, activation, and texture-content evidence, so they do
+  not identify a shared root cause. The save contains checkout and scale data,
+  but that does not establish which live interaction component the mod cached.
+  Keep the verified DLL installed; equipment selection needs diagnostic
+  evidence before another optimization is tried.
+- A selection-only diagnostic candidate is now built but not installed. It
+  logs the existing equipment gate flags and canvas counts every two seconds,
+  plus the selected canvas paths and whether computer exclusivity applied.
+  It does not change panel selection, capture, rendering, settings, or input.
+  Its Release build passed with zero warnings and errors; staged DLL SHA-256
+  is `3F6934A894CD55E1385324DD713D56FFA1195B97C3A5C0EB0C6E4F616D457DDC`
+  at `Builds/Checkpoints/PerformanceAuditSelectionDiagnostic-20260919`.
+  This can locate where checkout/scale canvases are excluded if a regression
+  recurs, but it cannot prove whether a captured tablet texture is black.
+  The installed verified DLL remains `BDB1F7DE...719875D`.
 
 ## Evidence and limits
 
@@ -206,7 +230,9 @@ roughly 2,200 overlay transforms in gameplay. When the laser is over a captured
 overlay, `ProcessControllerUiPointer` (2244–2310) temporarily binds the
 canvases to the capture camera and forces two more canvas updates for the
 raycast. This is directly proven, repeated CPU/UI rebuild work at full frame
-frequency. Its time cost has not yet been measured.
+frequency. The detailed headset run measured about 5.79 ms per overlay
+capture, including about 1.15 ms applying layers, 1.52 ms restoring state,
+2.13 ms rendering its camera, and two canvas updates of about 0.45 ms each.
 
 Measure the layer/camera changes, each canvas update, capture camera render,
 and pointer preparation separately. Design a persistent capture/raycast
