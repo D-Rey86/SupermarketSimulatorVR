@@ -39,13 +39,19 @@ Performance-audit note (September 19): the installed managed DLL is the
 last headset-verified detailed-timing DLL, SHA-256
 `BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
 backed up at `Builds/Checkpoints/PerformanceAuditBroadCpuBaseline-20260919`.
-The broader CPU timing candidate (`2A6F799...C0F45`) was headset-tested, but
-the user saw the tablet screen floating above the tablet. Its Unity profiler
+The broader CPU timing candidate (`2A6F799...C0F45`) was headset-tested, and
+the user saw the tablet screen floating above the tablet. On the subsequent
+verified-baseline run, the tablet screen still hovered slightly while all
+other checked behavior worked. The timing candidate is therefore not proven
+to have caused the tablet placement issue. Its Unity profiler
 markers all failed to start with `MissingMethodException`. The candidate DLL
 and real-test log are preserved at
 `Builds/Checkpoints/PerformanceAuditBroadCpuTiming-20260919`; installed DLL
 and source were immediately restored to the verified baseline. The exact
-tablet-placement mechanism is unresolved, so do not retry this candidate.
+tablet-placement mechanism is unresolved. A three-minute external CPU sample
+on the restored build is preserved at
+`Builds/Checkpoints/PerformanceAuditCpuSampling-20260919`; it does not change
+the mod or game binaries.
 An equipment-selection diagnostic candidate (`3F6934A...457DDC`) was tested
 with computer, checkout, scale, tablet, and scanner; the user reported all
 looked right. The diagnostic log is at

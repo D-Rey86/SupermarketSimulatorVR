@@ -255,7 +255,9 @@ baseline while the regression is investigated.
   These scopes overlap and must not be added. Every attempted Unity profiler
   marker failed to start with `MissingMethodException`, so this run gives no
   `PlayerLoop` or overall main-thread breakdown. The user reported the tablet
-  screen floating above its model. The log records tablet/scanner panel
+  screen floating above its model. A subsequent run on the restored verified
+  DLL still showed a slight hover, so the timing candidate is not established
+  as the cause. The log records tablet/scanner panel
   creation and attachment, but it has no panel transform or canvas-bounds
   measurements, so it does not identify the placement cause. This candidate
   failed visual validation and was rolled back immediately. Its real-test log
@@ -271,6 +273,27 @@ baseline while the regression is investigated.
   possible explanation, not a demonstrated cause; neither log records the
   bounds, panel transform, or visible screen location. Do not alter its offset
   or bounds logic without a direct comparison from working and failed runs.
+- An external Visual Studio CPU sampler attached to the normally launched game
+  while the restored `BDB1F7DE...719875D` DLL remained installed. It captured
+  about three minutes of normal store gameplay without changing the mod or
+  launching the game through the profiler. The `.diagsession`, extracted ETL,
+  and contemporaneous BepInEx log are at
+  `Builds/Checkpoints/PerformanceAuditCpuSampling-20260919`. The game process
+  yielded 72,531 sampled CPU hits; its busiest thread had 15,078 hits. Of
+  that thread's samples, 9,999 landed in `UnityPlayer.dll`, 2,947 in
+  `GameAssembly.dll`, and 246 in `Il2CppInterop.Runtime.dll`. These are
+  **active CPU samples**, not frame wall time. The mod's managed code calls
+  Unity engine functions, so `UnityPlayer.dll` cannot be labeled base-game
+  work. The next busiest sampled thread had 10,414 hits, including 4,845 in
+  `UnityPlayer.dll` and 2,035 in `d3d11.dll`; another thread had 7,007 hits,
+  including 6,292 in NVIDIA's user-mode driver. This distribution identifies
+  busy game, render, and driver work on this machine, but its module-level
+  summary cannot attribute the engine work to
+  individual game or mod call paths. This capture ran on the user's current
+  NVIDIA/AMD-equipped PC; conclusions and any eventual fix must remain valid
+  on other CPUs, NVIDIA GPUs, and AMD GPUs. The user reported that the tablet
+  screen still hovered slightly on the restored build; all other checked
+  behavior was fine.
 
 ## Evidence and limits
 
