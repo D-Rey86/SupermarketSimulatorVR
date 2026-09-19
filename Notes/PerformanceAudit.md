@@ -162,6 +162,10 @@ baseline while the regression is investigated.
   GPU-engine counter check during play showed the game process's 3D engine at
   about 73% mean utilization and copy engine at about 0.07%; this short sample
   neither attributes costs to passes nor proves GPU or CPU saturation.
+- Windows Performance Recorder's `GPU` trace was then attempted for a bounded
+  gameplay sample, but it failed before recording with system profiling policy
+  error `0xc5585011`. A status check confirmed WPR was not recording, no trace
+  file was created, and the game and installed verified DLL were unchanged.
 
 ## Evidence and limits
 
