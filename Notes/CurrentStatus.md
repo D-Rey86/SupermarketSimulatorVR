@@ -36,8 +36,16 @@ The accepted baseline binaries are:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
 Performance-audit note (September 19): the installed managed DLL is the
-headset-verified tablet screen-anchor DLL, SHA-256
-`71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`.
+untested root-only overlay-layer candidate, SHA-256
+`259CFA0AD4589AF65D70CF409EFCE416469E70B018AAA8A36A15B0A19AABFD48`.
+It changes only active screen-space overlay canvas roots to the capture layer
+during the gameplay UI pass; child layers remain as the game assigned them.
+The candidate DLL is staged at
+`Builds/Checkpoints/PerformanceAuditRootOnlyOverlayCandidate-20260919`.
+The headset-verified tablet screen-anchor DLL, SHA-256
+`71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`,
+is the immediate rollback at
+`Builds/Checkpoints/PerformanceAuditRootOnlyOverlayBaseline-20260919`.
 The no-overlay-layer candidate (`3692DEE1...AD59C9`) made the main-menu
 white cursor square, pause menu, and pricing screen disappear in the headset.
 Its log and DLL are at

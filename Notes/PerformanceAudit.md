@@ -380,6 +380,26 @@ baseline while the regression is investigated.
   path renders directly into eye cameras and is not equivalent to this
   dedicated layer-5 capture. The candidate's shorter overlay wall times are
   confounded by missing UI and cannot be counted as an acceptable gain.
+- The next candidate uses the failure's identified root-layer requirement.
+  Read-only `level1`/`level3` asset traversal found that `Escape Menu`,
+  `Setting Price Canvas`, `Ingame Canvas`, and other overlay roots start on
+  layer 0; their inspected descendants contain CanvasRenderers and no 3D
+  Renderer components. The mod-created white cursor canvas also starts on
+  layer 0. This supports changing only each active overlay canvas root to
+  layer 5 for capture, then restoring its actual layer. Descendant layers are
+  left alone, and the once-per-second descendant traversal is removed. A
+  dynamically created visual could still differ, so runtime appearance and
+  interaction are unverified. Canvas modes/cameras, UI texture size, pointer,
+  equipment capture, and native code remain unchanged. Release build passed
+  with zero warnings/errors. Installed/staged managed SHA-256:
+  `259CFA0AD4589AF65D70CF409EFCE416469E70B018AAA8A36A15B0A19AABFD48`.
+  The previously headset-verified tablet build and log are backed up at
+  `Builds/Checkpoints/PerformanceAuditRootOnlyOverlayBaseline-20260919`;
+  candidate DLL is at
+  `Builds/Checkpoints/PerformanceAuditRootOnlyOverlayCandidate-20260919`.
+  Headset validation must cover the main-menu white square, pause and pricing
+  screens, HUD/tutorial, controller pointer, and computer/checkout/scale/
+  tablet/scanner before comparing timing or FPS.
 
 ## Evidence and limits
 
@@ -388,7 +408,7 @@ baseline while the regression is investigated.
   `5C7FEEFC...EE05957FA8` and `122E3543...64AEDE84C`. That pre-audit log
   predated the managed cleanup and contained gesture diagnostics, so it was
   not a clean performance sample. The current installed managed DLL is the
-  headset-verified tablet screen-anchor build recorded above.
+  unverified root-only overlay-layer candidate recorded above.
 - The active config and latest log show 175% eye resolution
   (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
   3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.
