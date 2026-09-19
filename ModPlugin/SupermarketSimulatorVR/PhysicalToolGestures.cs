@@ -89,27 +89,35 @@ internal static class PhysicalToolGestures
     private static float _nextBatHitAt;
     private static bool _mopUsing;
     private static bool _spongeUsing;
+    private static bool _processorLogged;
+    private static bool _batReadyLogged;
+    private static bool _mopReadyLogged;
+    private static bool _spongeReadyLogged;
     private static int _lastProcessedFrame = -1;
     private static MopInteraction _mopInteraction;
     private static GlassInteraction _glassInteraction;
 
-    private static MopInteraction ResolveMop(PlayerInstance player)
+    internal static MopInteraction ResolveMop(PlayerInstance player)
     {
         if (player == null)
         {
             return null;
         }
-        if (_mopInteraction != null &&
-            _mopInteraction.PlayerInstance != null &&
-            _mopInteraction.PlayerInstance.Pointer == player.Pointer)
+        Mop localTool = player.transform.Find("Camera Pivot/Mop")?.GetComponent<Mop>();
+        if (localTool == null)
+        {
+            return null;
+        }
+        if (_mopInteraction != null && _mopInteraction.m_Mop != null &&
+            _mopInteraction.m_Mop.Pointer == localTool.Pointer)
         {
             return _mopInteraction;
         }
         foreach (MopInteraction candidate in
             UnityEngine.Object.FindObjectsOfType<MopInteraction>(true))
         {
-            if (candidate.PlayerInstance != null &&
-                candidate.PlayerInstance.Pointer == player.Pointer)
+            if (candidate.m_Mop != null &&
+                candidate.m_Mop.Pointer == localTool.Pointer)
             {
                 _mopInteraction = candidate;
                 return candidate;
@@ -124,46 +132,27 @@ internal static class PhysicalToolGestures
         {
             return null;
         }
-        if (_glassInteraction != null &&
-            _glassInteraction.PlayerInstance != null &&
-            _glassInteraction.PlayerInstance.Pointer == player.Pointer)
+        Sponge localTool = player.transform.Find("Camera Pivot/Sponge")?.GetComponent<Sponge>();
+        if (localTool == null)
+        {
+            return null;
+        }
+        if (_glassInteraction != null && _glassInteraction.sponge != null &&
+            _glassInteraction.sponge.Pointer == localTool.Pointer)
         {
             return _glassInteraction;
         }
         foreach (GlassInteraction candidate in
             UnityEngine.Object.FindObjectsOfType<GlassInteraction>(true))
         {
-            if (candidate.PlayerInstance != null &&
-                candidate.PlayerInstance.Pointer == player.Pointer)
+            if (candidate.sponge != null &&
+                candidate.sponge.Pointer == localTool.Pointer)
             {
                 _glassInteraction = candidate;
                 return candidate;
             }
         }
         return null;
-    }
-
-    internal static bool OwnsToolTrigger(PlayerInstance player)
-    {
-        if (player == null)
-        {
-            return false;
-        }
-        ShoplifterInteraction shoplifter = player.ShoplifterInteraction;
-        if (shoplifter != null && shoplifter.Enable &&
-            shoplifter.BaseballBat != null && shoplifter.BaseballBat.IsEnabled)
-        {
-            return true;
-        }
-        MopInteraction mop = ResolveMop(player);
-        if (mop != null && mop.Enable && mop.m_Mop != null &&
-            mop.m_Mop.IsEnabled)
-        {
-            return true;
-        }
-        GlassInteraction glass = ResolveGlass(player);
-        return glass != null && glass.Enable && glass.sponge != null &&
-            glass.sponge.IsEnabled;
     }
 
     internal static bool OwnsShoplifterScan(ShoplifterInteraction interaction)
@@ -214,6 +203,11 @@ internal static class PhysicalToolGestures
             SpongeDisplayPose.Reset();
             return;
         }
+        if (!_processorLogged)
+        {
+            _processorLogged = true;
+            Plugin.Logger.LogInfo("[ToolGesture] physical tool processing active.");
+        }
 
         try
         {
@@ -243,29 +237,47 @@ internal static class PhysicalToolGestures
     private static void ProcessBat(PlayerInstance player, Transform bat)
     {
         ShoplifterInteraction interaction = player.ShoplifterInteraction;
-        if (bat == null || !bat.gameObject.activeInHierarchy ||
-            !OwnsShoplifterScan(interaction))
+        if (bat == null || !bat.gameObject.activeInHierarchy)
         {
             _batSampled = false;
+            _batReadyLogged = false;
             BatDisplayPose.Reset();
             return;
         }
 
-        MeshFilter filter = bat.GetComponent<MeshFilter>();
+        MeshFilter filter = bat.GetComponentInChildren<MeshFilter>(true);
         if (filter == null || filter.sharedMesh == null)
         {
             _batSampled = false;
+            if (!_batReadyLogged)
+            {
+                _batReadyLogged = true;
+                Plugin.Logger.LogWarning("[BatGesture] visible bat has no child mesh.");
+            }
             BatDisplayPose.Reset();
             return;
         }
         Bounds mesh = filter.sharedMesh.bounds;
-        ConstrainBat(player, bat, mesh);
+        if (!_batReadyLogged)
+        {
+            _batReadyLogged = true;
+            Plugin.Logger.LogInfo($"[BatGesture] mesh='{filter.name}'; " +
+                $"nativeActionReady={OwnsShoplifterScan(interaction)}.");
+        }
+        ConstrainBat(player, bat, filter.transform, mesh);
         float bottom = mesh.min.y;
         float top = mesh.max.y;
-        Vector3 batBase = bat.TransformPoint(new Vector3(0f,
+        Transform meshTransform = filter.transform;
+        Vector3 batBase = meshTransform.TransformPoint(new Vector3(0f,
             Mathf.Lerp(bottom, top, 0.42f), 0f));
-        Vector3 batTip = bat.TransformPoint(new Vector3(0f,
+        Vector3 batTip = meshTransform.TransformPoint(new Vector3(0f,
             Mathf.Lerp(bottom, top, 0.92f), 0f));
+        if (!OwnsShoplifterScan(interaction) ||
+            GameplayVrBinding.IsOpenXrInteractionTriggerPressed)
+        {
+            _batSampled = false;
+            return;
+        }
         if (!_batSampled)
         {
             _previousBatBase = batBase;
@@ -306,7 +318,8 @@ internal static class PhysicalToolGestures
                 }
                 int hitCount = Physics.SphereCastNonAlloc(previous,
                     Mathf.Max(mesh.extents.x, mesh.extents.z) *
-                        Mathf.Max(bat.lossyScale.x, bat.lossyScale.z),
+                    Mathf.Max(meshTransform.lossyScale.x,
+                        meshTransform.lossyScale.z),
                     motion.normalized, SweepHits, motion.magnitude, mask,
                     QueryTriggerInteraction.Collide);
                 for (int hitIndex = 0; hitIndex < hitCount; ++hitIndex)
@@ -328,7 +341,8 @@ internal static class PhysicalToolGestures
             {
                 int contactCount = Physics.OverlapCapsuleNonAlloc(batBase, batTip,
                     Mathf.Max(mesh.extents.x, mesh.extents.z) *
-                        Mathf.Max(bat.lossyScale.x, bat.lossyScale.z),
+                        Mathf.Max(meshTransform.lossyScale.x,
+                            meshTransform.lossyScale.z),
                     ContactHits, mask, QueryTriggerInteraction.Collide);
                 for (int contactIndex = 0; contactIndex < contactCount;
                     ++contactIndex)
@@ -358,24 +372,29 @@ internal static class PhysicalToolGestures
         _previousBatRelativeTip = relativeTip;
     }
 
-    private static void ConstrainBat(PlayerInstance player, Transform bat, Bounds mesh)
+    private static void ConstrainBat(PlayerInstance player, Transform bat,
+        Transform meshTransform, Bounds mesh)
     {
-        BatSamples[0] = new Vector3(0f,
-            Mathf.Lerp(mesh.min.y, mesh.max.y, 0.42f), 0f);
-        BatSamples[1] = new Vector3(0f,
-            Mathf.Lerp(mesh.min.y, mesh.max.y, 0.68f), 0f);
-        BatSamples[2] = new Vector3(0f,
-            Mathf.Lerp(mesh.min.y, mesh.max.y, 0.92f), 0f);
+        BatSamples[0] = bat.InverseTransformPoint(
+            meshTransform.TransformPoint(new Vector3(0f,
+                Mathf.Lerp(mesh.min.y, mesh.max.y, 0.42f), 0f)));
+        BatSamples[1] = bat.InverseTransformPoint(
+            meshTransform.TransformPoint(new Vector3(0f,
+                Mathf.Lerp(mesh.min.y, mesh.max.y, 0.68f), 0f)));
+        BatSamples[2] = bat.InverseTransformPoint(
+            meshTransform.TransformPoint(new Vector3(0f,
+                Mathf.Lerp(mesh.min.y, mesh.max.y, 0.92f), 0f)));
         float radius = Mathf.Max(mesh.extents.x, mesh.extents.z) *
-            Mathf.Max(bat.lossyScale.x, bat.lossyScale.z);
+            Mathf.Max(meshTransform.lossyScale.x,
+                meshTransform.lossyScale.z);
         ConstrainDisplayPose(player, bat, BatDisplayPose, BatSamples, radius);
     }
 
     private static void ConstrainSponge(PlayerInstance player, Transform sponge)
     {
-        if (sponge == null || !sponge.gameObject.activeInHierarchy ||
-            !OwnsGlassScan(ResolveGlass(player)))
+        if (sponge == null || !sponge.gameObject.activeInHierarchy)
         {
+            _spongeReadyLogged = false;
             SpongeDisplayPose.Reset();
             return;
         }
@@ -386,6 +405,12 @@ internal static class PhysicalToolGestures
             return;
         }
         Bounds mesh = filter.sharedMesh.bounds;
+        if (!_spongeReadyLogged)
+        {
+            _spongeReadyLogged = true;
+            Plugin.Logger.LogInfo($"[SpongeGesture] mesh='{filter.name}'; " +
+                $"nativeActionReady={OwnsGlassScan(ResolveGlass(player))}.");
+        }
         SpongeSamples[0] = mesh.center +
             new Vector3(-mesh.extents.x, 0f, -mesh.extents.z);
         SpongeSamples[1] = mesh.center +
@@ -477,7 +502,30 @@ internal static class PhysicalToolGestures
         if (head == null || !head.gameObject.activeInHierarchy ||
             !OwnsMopScan(interaction))
         {
+            if (mop != null && mop.gameObject.activeInHierarchy &&
+                !_mopReadyLogged)
+            {
+                _mopReadyLogged = true;
+                Plugin.Logger.LogWarning($"[MopGesture] headFound={head != null}; " +
+                    "nativeActionReady=false.");
+            }
+            else if (mop == null || !mop.gameObject.activeInHierarchy)
+            {
+                _mopReadyLogged = false;
+            }
             StopMop(interaction);
+            return;
+        }
+        if (!_mopReadyLogged)
+        {
+            _mopReadyLogged = true;
+            Plugin.Logger.LogInfo($"[MopGesture] head='{head.name}'; " +
+                $"nativeActionReady={OwnsMopScan(interaction)}.");
+        }
+        if (GameplayVrBinding.IsOpenXrInteractionTriggerPressed)
+        {
+            _mopUsing = false;
+            MopMotion.Reset();
             return;
         }
         MeshFilter filter = head.GetComponent<MeshFilter>();
@@ -517,6 +565,10 @@ internal static class PhysicalToolGestures
                         _mopUsing = true;
                         Plugin.Logger.LogInfo("[MopGesture] native cleaning started from head motion on dirt.");
                     }
+                    // Native Update scans with a desktop ray before checking
+                    // the held action. Run its existing cleaning step now,
+                    // while the physically contacted dirt is selected.
+                    interaction.CheckHoldingInteraction();
                     return;
                 }
                 StopMop(interaction, false);
@@ -532,7 +584,20 @@ internal static class PhysicalToolGestures
         if (sponge == null || !sponge.gameObject.activeInHierarchy ||
             !OwnsGlassScan(interaction))
         {
+            if (sponge != null && sponge.gameObject.activeInHierarchy &&
+                !_spongeReadyLogged)
+            {
+                _spongeReadyLogged = true;
+                Plugin.Logger.LogWarning(
+                    "[SpongeGesture] visible sponge; nativeActionReady=false.");
+            }
             StopSponge(interaction);
+            return;
+        }
+        if (GameplayVrBinding.IsOpenXrInteractionTriggerPressed)
+        {
+            _spongeUsing = false;
+            SpongeMotion.Reset();
             return;
         }
         MeshFilter filter = sponge.GetComponent<MeshFilter>();
@@ -576,6 +641,7 @@ internal static class PhysicalToolGestures
                         _spongeUsing = true;
                         Plugin.Logger.LogInfo("[SpongeGesture] native cleaning started from wipe motion on glass.");
                     }
+                    interaction.CheckHoldingInteraction();
                     return;
                 }
                 StopSponge(interaction, false);

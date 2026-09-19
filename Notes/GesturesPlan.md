@@ -86,3 +86,37 @@ The native bridge and loader remained unchanged.
   The game was closed during deployment. The native bridge and adjacent loader
   were not changed. The verified managed baseline remains in the checkpoint
   directory above for an immediate rollback if the headset test fails.
+
+## First headset result and correction
+
+The first headset pass found no new bat or sponge collision and no physical
+actions. It also found that the candidate disabled the existing right-trigger
+actions, which the user wants retained. The failed candidate was immediately
+removed from both the game install and `Builds`; both were restored to the
+verified `29EA03672FE312CC6FD9E7E598D6ACBE4E061914B82C4E4E5801773F5C6E5FAC`
+managed DLL. No native binary changed.
+
+The game log confirms all three visible attachments were active during that
+pass and the mop's original floor constraint activated. It contains no new
+gesture contact or action log. Offline inspection of the installed `level3`
+scene then established that the controller-attached bat object is a parent
+with the bat MeshFilter on a child. The failed implementation searched only
+the parent, so bat contact processing always returned early. The repository's
+existing attachment code also records that equipment interaction components
+can lack `m_PlayerInstance` early in their lifecycle. The failed resolver
+required that link, so it could reject the local mop and sponge interactions.
+Finally, the failed build explicitly swallowed right-trigger presses and
+removed the earlier mop trigger handler.
+
+The corrected source now searches the bat child mesh, identifies mop and
+sponge interactions by their local tool objects, keeps the original trigger
+routes, and invokes native cleaning while the physically selected target is
+current. It logs tool readiness on equip without needing dirt or grime. This
+correction is source and asset verified but remains headset unverified until
+the next combined pass.
+
+The corrected managed candidate was installed while the game was closed. Its
+installed and built SHA-256 match:
+`7E6DD4E1FE396DD25340135210FEF1F18C07CA36B9084F9D62DA3CCF6BFFDA92`.
+The native bridge and loader remain unchanged. The earlier verified DLL is
+still preserved in `Builds/Checkpoints/GesturesPreProbe-20260918`.
