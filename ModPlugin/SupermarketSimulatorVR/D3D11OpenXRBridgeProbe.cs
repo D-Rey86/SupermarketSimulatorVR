@@ -1445,6 +1445,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             Quaternion.identity);
 
         ProcessAttachmentCalibration();
+        PhysicalToolGestures.Process(player, bat, mop, sponge);
     }
 
     private void ProcessAttachmentCalibration()

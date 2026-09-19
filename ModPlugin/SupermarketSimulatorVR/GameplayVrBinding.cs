@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using __Project__.Scripts.Interaction;
 using HarmonyLib;
 using Il2CppInterop.Runtime;
 using UnityEngine;
@@ -98,7 +99,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _openXrBoxUseReleaseLogged;
     private static bool _openXrTrashUseReleaseLogged;
     private static bool _openXrTrashBackLogged;
-    private static Dirt _openXrMopTarget;
     private static bool _openXrCrateAimLogged;
     private static bool _openXrWholesaleRightStickPressed;
     private static bool _openXrWholesaleSoloCandidate;
@@ -1556,6 +1556,21 @@ public sealed class GameplayVrBinding : MonoBehaviour
             return;
         }
 
+        // Equipped bat, sponge and mop actions are driven by the physical
+        // tool contact path. The trigger must not also start their desktop
+        // ray-based use action.
+        if (PhysicalToolGestures.OwnsToolTrigger(LocalPlayer))
+        {
+            if (_openXrInteractionPressed && _localInteraction != null)
+            {
+                ReleaseOpenXrInteractionUse();
+            }
+            _openXrInteractionPressed = false;
+            _openXrEquipmentHoldTarget = null;
+            _openXrEquipmentHoldInvoked = false;
+            return;
+        }
+
         if (!available)
         {
             if (_openXrInteractionPressed && _localInteraction != null)
@@ -1650,11 +1665,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 return;
             }
 
-            if (TryInvokeControllerMopUse())
-            {
-                return;
-            }
-
             if (TryInvokeControllerCheckoutScan())
             {
                 return;
@@ -1729,75 +1739,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
                     interactable.InteractionType == InteractionType.ALL;
             default:
                 return false;
-        }
-    }
-
-    private static bool TryInvokeControllerMopUse()
-    {
-        PlayerInstance player =
-            _localInteraction == null ? null : _localInteraction.PlayerInstance;
-        MopInteraction mop = FindObjectOfType<MopInteraction>(true);
-        if (mop == null || player == null || mop.m_PlayerInstance == null ||
-            mop.m_PlayerInstance.Pointer != player.Pointer || !mop.Enable ||
-            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
-        {
-            return false;
-        }
-
-        try
-        {
-            RaycastHit[] hits = Physics.RaycastAll(
-                ray,
-                Mathf.Max(2f, mop.m_MaxRaycastDistance),
-                mop.m_MopInteractionLayer,
-                QueryTriggerInteraction.Collide);
-            Array.Sort(hits, (left, right) =>
-                left.distance.CompareTo(right.distance));
-
-            Dirt dirt = null;
-            RaycastHit targetHit = default;
-            foreach (RaycastHit hit in hits)
-            {
-                if (hit.collider == null)
-                {
-                    continue;
-                }
-
-                dirt = hit.collider.GetComponentInParent<Dirt>();
-                if (dirt != null)
-                {
-                    targetHit = hit;
-                    break;
-                }
-            }
-
-            if (dirt != null)
-            {
-                _openXrMopTarget = dirt;
-                mop.SetCurrentDirt(dirt);
-                mop.m_IsFloorOrDirt = true;
-                mop.OnUse(true);
-                Plugin.Logger.LogInfo(
-                    $"[MopVR] direct controller use target=dirt; " +
-                    $"path='{GetHierarchyPath(dirt.transform)}'; " +
-                    $"distance={targetHit.distance:F2}.");
-            }
-            else
-            {
-                Plugin.Logger.LogInfo(
-                    $"[MopVR] direct controller use target=none; " +
-                    $"hits={hits.Length}; mask={(int)mop.m_MopInteractionLayer}; " +
-                    $"maxDistance={mop.m_MaxRaycastDistance:F2}.");
-            }
-
-            // The mop owns the trigger while equipped, including when the ray
-            // is between dirt patches; do not fall through to generic clicks.
-            return true;
-        }
-        catch (Exception exception)
-        {
-            Plugin.Logger.LogError($"[MopVR] direct controller use failed: {exception}");
-            return true;
         }
     }
 
@@ -2258,19 +2199,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
                     "[TrashVR] dominant-trigger release routed through " +
                     "TrashbagInteraction.OnUse(false).");
             }
-        }
-        MopInteraction mopInteraction =
-            player == null ? null : FindObjectOfType<MopInteraction>(true);
-        if (mopInteraction != null && mopInteraction.Enable &&
-            mopInteraction.m_PlayerInstance != null &&
-            player != null &&
-            mopInteraction.m_PlayerInstance.Pointer == player.Pointer)
-        {
-            if (_openXrMopTarget != null)
-            {
-                _openXrMopTarget = null;
-            }
-            mopInteraction.OnUse(false);
         }
     }
 
@@ -3103,7 +3031,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
         _openXrBoxUseReleaseLogged = false;
         _openXrTrashUseReleaseLogged = false;
         _openXrTrashBackLogged = false;
-        _openXrMopTarget = null;
         _openXrCrateAimLogged = false;
         _openXrWholesaleRightStickPressed = false;
         _openXrWholesaleSoloCandidate = false;
@@ -3412,17 +3339,41 @@ internal static class TrashbagInteractionRayPatch
 [HarmonyPatch(typeof(MopInteraction), "CheckForInteraction")]
 internal static class MopInteractionRayPatch
 {
-    private static void Prefix(
+    private static bool Prefix(
         MopInteraction __instance,
         out GameplayVrBinding.ControllerRayOverride __state)
     {
+        if (PhysicalToolGestures.OwnsMopScan(__instance))
+        {
+            __state = default;
+            return false;
+        }
         GameplayVrBinding.TryBeginMopInteractionRay(__instance, out __state);
+        return true;
     }
 
     private static void Postfix(
         GameplayVrBinding.ControllerRayOverride __state)
     {
         GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(GlassInteraction), "CheckForInteraction")]
+internal static class GlassInteractionGestureScanPatch
+{
+    private static bool Prefix(GlassInteraction __instance)
+    {
+        return !PhysicalToolGestures.OwnsGlassScan(__instance);
+    }
+}
+
+[HarmonyPatch(typeof(ShoplifterInteraction), "CheckForInteraction")]
+internal static class ShoplifterInteractionGestureScanPatch
+{
+    private static bool Prefix(ShoplifterInteraction __instance)
+    {
+        return !PhysicalToolGestures.OwnsShoplifterScan(__instance);
     }
 }
 
