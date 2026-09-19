@@ -63,7 +63,10 @@ The earlier detailed-timing DLL is installed. Its new log records creation of
 checkout, scale, tablet, and scanner panels and tablet/scanner attachments;
 the user confirmed that everything works in the headset. The mechanism behind
 the overlay-build failure remains undiagnosed, so that optimization is retired
-pending further investigation.
+pending further investigation. A separate headset comparison on the working
+build found checkout and scale screens working with the computer interface
+both open and closed; the computer's open state alone does not explain the
+failed runs.
 Native DLL and loader are unchanged. See
 `PerformanceAudit.md`.
 

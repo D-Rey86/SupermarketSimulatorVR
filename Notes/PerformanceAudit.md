@@ -99,18 +99,17 @@ baseline while the regression is investigated.
   the branch aligned with the installed earlier build. The exact mechanism
   behind the difference remains unproven. Do not reintroduce the overlay or
   equipment optimization without explaining this regression first.
-- A source-level selection rule may explain the black screens independently
-  of the performance changes: `UpdateWorldSpaceCanvasPanels` keeps only the
-  computer `Desktop Canvas` whenever it is an in-range candidate. Both failing
-  logs created that computer panel; the recovery log created no computer panel
-  and did create checkout, scale, tablet, and scanner panels. The first overlay
-  comparison log created both computer and checkout/scale panels, so the
-  overlay code does not fail deterministically. Panel creation is logged only
-  once per panel, and the logs do not record whether `OpenPC` stayed true or
-  the computer remained within four meters during the black-screen moments.
-  The computer-exclusivity explanation is a hypothesis pending the user's
-  interaction history or a controlled same-build test. Do not change the
-  selection rule on this evidence alone.
+- `UpdateWorldSpaceCanvasPanels` keeps only the computer `Desktop Canvas`
+  whenever it is an in-range candidate. Both failing logs created a computer
+  panel, but panel creation is logged only once, and those logs do not prove
+  that the computer was still an in-range candidate when other screens were
+  black. The first overlay comparison log created both computer and checkout/
+  scale panels. The user then tested the verified detailed-timing build with
+  the computer interface open and closed: checkout and scale worked in both
+  states. This rules out the computer interface's open/closed state alone as
+  the explanation for the reported regression. It does not prove the
+  in-range exclusivity rule never matters; do not alter it as a fix for this
+  regression without evidence of overlapping candidates.
 - The selection rule dates to an early performance recovery: capturing the
   computer plus many equipment panels at then-current 20/15 Hz rates had
   reduced gameplay to about 40 FPS. Current captures run at 6/4 Hz and retain
@@ -118,11 +117,12 @@ baseline while the regression is investigated.
   strategy could still cause hitches. A later log on the verified detailed-
   timing build created tablet, scanner, checkout, and scale panels before the
   computer panel; it was saved at
-  `Builds/Checkpoints/PerformanceAuditComputerOverlapTest-20260919`. This log
-  does not show whether the earlier panels remained selected once the computer
-  became active. The user will compare computer-open and computer-closed
-  equipment visibility in the headset tomorrow. Keep the working detailed-
-  timing DLL installed until then.
+  `Builds/Checkpoints/PerformanceAuditComputerOverlapTest-20260919`. A later
+  computer-open/closed headset comparison worked in both states; its log is
+  preserved at `Builds/Checkpoints/PerformanceAuditComputerOpenClosed-20260919`
+  and records computer, checkout, and scale panel creation without capture
+  errors. Keep the working detailed-timing DLL installed while investigating
+  the failed-build difference.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
