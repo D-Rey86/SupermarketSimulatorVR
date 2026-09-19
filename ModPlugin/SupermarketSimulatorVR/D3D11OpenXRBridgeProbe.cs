@@ -184,7 +184,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private int _lastUiPassLoggedSceneHandle = -1;
     private bool _lastGameplayMenuOpen;
     private Canvas[] _overlayCanvases = Array.Empty<Canvas>();
-    private Transform[] _overlayTransforms = Array.Empty<Transform>();
+    private GameObject[] _overlayLayerObjects = Array.Empty<GameObject>();
     private int[] _overlayOriginalLayers = Array.Empty<int>();
     private RenderMode[] _overlayOriginalModes = Array.Empty<RenderMode>();
     private Camera[] _overlayOriginalCameras = Array.Empty<Camera>();
@@ -3969,7 +3969,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 Plugin.Logger.LogInfo(
                     $"[StereoUI] gameplayWorldPanel=success; " +
                     $"overlayCanvases={_overlayCanvases.Length}; " +
-                    $"uiTransforms={_overlayTransforms.Length}; " +
+                    $"uiTransforms={_overlayLayerObjects.Length}; " +
                     $"texture={_gameplayUiTextureWidth}x{_gameplayUiTextureHeight}; " +
                     $"distance={_uiDistanceMeters:F2}m; " +
                     $"panelWidth={panelWidth:F2}m; " +
@@ -4408,24 +4408,25 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private void ApplyVrUiLayer()
     {
-        for (int index = 0; index < _overlayTransforms.Length; ++index)
+        for (int index = 0; index < _overlayLayerObjects.Length; ++index)
         {
-            Transform transform = _overlayTransforms[index];
-            if (transform != null)
+            GameObject layerObject = _overlayLayerObjects[index];
+            if (layerObject != null && layerObject.layer != VrUiLayer)
             {
-                transform.gameObject.layer = VrUiLayer;
+                layerObject.layer = VrUiLayer;
             }
         }
     }
 
     private void RestoreOverlayLayers()
     {
-        for (int index = 0; index < _overlayTransforms.Length; ++index)
+        for (int index = 0; index < _overlayLayerObjects.Length; ++index)
         {
-            Transform transform = _overlayTransforms[index];
-            if (transform != null)
+            GameObject layerObject = _overlayLayerObjects[index];
+            if (layerObject != null &&
+                layerObject.layer != _overlayOriginalLayers[index])
             {
-                transform.gameObject.layer = _overlayOriginalLayers[index];
+                layerObject.layer = _overlayOriginalLayers[index];
             }
         }
     }
@@ -4464,10 +4465,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _nextOverlayRefreshAt = Time.unscaledTime + 1f;
         _lastComputerDesktopOpen = computerDesktopOpen;
         int previousCanvasCount = _overlayCanvases.Length;
-        int previousTransformCount = _overlayTransforms.Length;
+        int previousTransformCount = _overlayLayerObjects.Length;
         Canvas[] canvases = FindObjectsOfType<Canvas>();
         var overlays = new List<Canvas>();
-        var transforms = new List<Transform>();
+        var layerObjects = new List<GameObject>();
         var originalLayers = new List<int>();
         var originalModes = new List<RenderMode>();
         var originalCameras = new List<Camera>();
@@ -4503,13 +4504,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 Transform[] descendants = canvas.GetComponentsInChildren<Transform>(true);
                 foreach (Transform descendant in descendants)
                 {
-                    transforms.Add(descendant);
-                    originalLayers.Add(descendant.gameObject.layer);
+                    GameObject layerObject = descendant.gameObject;
+                    layerObjects.Add(layerObject);
+                    originalLayers.Add(layerObject.layer);
                 }
             }
         }
         _overlayCanvases = overlays.ToArray();
-        _overlayTransforms = transforms.ToArray();
+        _overlayLayerObjects = layerObjects.ToArray();
         _overlayOriginalLayers = originalLayers.ToArray();
         _overlayOriginalModes = originalModes.ToArray();
         _overlayOriginalCameras = originalCameras.ToArray();
@@ -4517,12 +4519,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _worldSpaceCanvases = worldSpaceCanvases.ToArray();
         if (sceneChanged ||
             previousCanvasCount != _overlayCanvases.Length ||
-            previousTransformCount != _overlayTransforms.Length)
+            previousTransformCount != _overlayLayerObjects.Length)
         {
             Plugin.Logger.LogInfo(
                 $"[StereoUI] scene='{scene.name}'; " +
                 $"overlayCanvases={_overlayCanvases.Length}; " +
-                $"uiTransforms={_overlayTransforms.Length}; originalLayersPreserved=true; " +
+                $"uiTransforms={_overlayLayerObjects.Length}; originalLayersPreserved=true; " +
                 "renderPath=inline-stereo-eye-camera; " +
                 "desktopResolutionIndependent=true.");
         }

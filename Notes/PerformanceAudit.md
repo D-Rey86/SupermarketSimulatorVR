@@ -3,7 +3,9 @@
 Branch: `codex/performance-audit` from `f1250a6`. The initial report was a
 read-only source and history audit. The first CPU-timing candidate was tested
 in the headset; the user reported no visual or control change. A finer timing
-candidate is now installed for the next test.
+candidate was also tested in the headset without a reported visual or
+control change. The first measured optimization is now installed for A/B
+validation.
 
 ## Current diagnostic candidate
 
@@ -24,26 +26,48 @@ candidate is now installed for the next test.
   GPU/CPU bottleneck or savings from a proposed rewrite. There were no new
   render errors in the log. The first timing DLL and log are preserved at
   `Builds/Checkpoints/PerformanceAuditFirstTiming-20260919`.
-- A second candidate adds subphase timings for overlay refresh/layer changes/
+- A second candidate added subphase timings for overlay refresh/layer changes/
   camera render/restore, pointer prepare/event raycast/restore, equipment
   hierarchy/camera render, the stereo render components, and active tool
   gestures. It changes no rendering or control behavior. Release build:
   zero warnings and errors. Built and deployed SHA-256:
   `BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`.
+  Its tested DLL and log are preserved at
+  `Builds/Checkpoints/PerformanceAuditDetailedTiming-20260919`.
+- Across ten gameplay windows in the second run, overlay capture averaged
+  5.79 ms over 5,380 samples. Applying the UI layer averaged 1.15 ms,
+  restoring original canvases/layers averaged 1.52 ms, and rendering the UI
+  camera averaged 2.13 ms. The two forced canvas updates averaged 0.45 ms
+  each. Pointer work averaged 0.56 ms when valid; event raycasting itself was
+  0.13 ms, with the rest largely in temporary canvas preparation/restoration.
+  The stereo eye pair averaged 3.25 ms of CPU wall time. Equipment captures
+  during computer use reached 9.7–16.9 ms in individual windows, including
+  2.5–4.8 ms of hierarchy traversal/array creation. Tool gesture work was
+  about 0.01 ms in most windows, though the run did not isolate active-tool
+  strokes. These are CPU wall times and do not isolate GPU execution.
+- The first optimization candidate caches `GameObject` references for overlay
+  descendants and checks their layer before writing it. This preserves the
+  capture/raycast route and final layer values while avoiding repeated
+  `Transform.gameObject` lookups and redundant layer assignments. Built and
+  deployed managed SHA-256:
+  `102B8D8A5EDAB6F67CBF003521D7912E273EDD3609073DA9539DC5931EE74BE4`.
+  Release build: zero warnings and errors. Headset visual and timing A/B is
+  pending; the expected improvement is a hypothesis, not an accepted result.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
-- The second candidate's headset profile is pending. Do not treat either
-  instrumented build as an accepted optimization. Compare the subphase timings
-  during ordinary store play, pointing at HUD/menus, computer/checkout use,
-  and active tool use before changing the UI implementation.
+- Do not treat the first optimization as accepted until the same headset
+  scenarios show a meaningful timing gain with unchanged visuals and controls.
+  Restore the detailed timing checkpoint immediately if it fails.
 
 ## Evidence and limits
 
-- The installed managed and native DLL hashes match the accepted values in
-  `CurrentStatus.md`: `5C7FEEFC...EE05957FA8` and
-  `122E3543...64AEDE84C`. The latest BepInEx log predates the managed cleanup
-  and contains gesture diagnostics, so it is not a clean performance sample.
+- At the start of the audit, the installed managed and native DLL hashes
+  matched the accepted values in `CurrentStatus.md`:
+  `5C7FEEFC...EE05957FA8` and `122E3543...64AEDE84C`. That pre-audit log
+  predated the managed cleanup and contained gesture diagnostics, so it was
+  not a clean performance sample. The current installed managed DLL is the
+  optimization candidate recorded above.
 - The active config and latest log show 175% eye resolution
   (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
   3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.
