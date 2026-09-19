@@ -232,6 +232,23 @@ baseline while the regression is investigated.
   4.66 ms of CPU wall time over 2,005 calls and the stereo eye pair averaged
   2.93 ms over 1,739 calls. These scopes are substantial but do not account
   for the full CPU frame time shown by fpsVR.
+- To locate the remaining CPU time, the next candidate adds four aggregated
+  wall-time scopes around the bridge's full active `LateUpdate`, pose/camera
+  setup, equipment-panel update, and post-capture gameplay/input work. It also
+  starts [Unity `ProfilerRecorder`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Unity.Profiling.ProfilerRecorder.html)
+  for broad main-thread, PlayerLoop, script-update, UI, camera, and wait
+  markers where the release player exposes them. These markers can overlap;
+  their values must not be summed as independent frame costs. They are CPU
+  timings, not GPU timings. The candidate makes no rendering, selection,
+  resolution, input, or native-code changes. Release build passed with zero
+  warnings/errors. The verified baseline DLL/config/log and native/loader
+  binaries are backed up at
+  `Builds/Checkpoints/PerformanceAuditBroadCpuBaseline-20260919` (managed hash
+  `BDB1F7DE...719875D`). The staged managed candidate is at
+  `Builds/Checkpoints/PerformanceAuditBroadCpuTiming-20260919`, SHA-256
+  `2A6F7991276FD1A99FDA2B5BE2CA68248D076F78E9080C423F5F5359502C0F45`.
+  Whether each Unity marker is available in this particular player and whether
+  the headset image remains correct are pending runtime checks.
 
 ## Evidence and limits
 
