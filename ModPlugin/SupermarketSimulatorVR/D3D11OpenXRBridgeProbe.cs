@@ -817,6 +817,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     public void Update()
     {
         EnforceFullRateRendering();
+        PerformanceAuditTiming.ReportIfDue();
 
         if (!_started)
         {
@@ -2286,6 +2287,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _controllerPointerData.delta = pointerPosition - previousPosition;
         _controllerPointerData.position = pointerPosition;
         var results = new Il2CppSystem.Collections.Generic.List<RaycastResult>();
+        long pointerStarted = PerformanceAuditTiming.Start();
         bool preparedCapturedOverlay =
             _controllerUiHitEquipmentRoot == null &&
             _gameplayUiPanelObject != null &&
@@ -2305,6 +2307,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 RestoreOverlayCanvases();
                 Canvas.ForceUpdateCanvases();
             }
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.PointerRaycast, pointerStarted);
         }
 
         GameObject hoverTarget = null;
@@ -3773,6 +3777,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _renderingScheduledEyes = true;
         _pipelineEyesReady = false;
         _lastEyeRenderFrame = Time.frameCount;
+        long stereoStarted = PerformanceAuditTiming.Start();
         try
         {
             for (int eye = 0; eye < 2; ++eye)
@@ -3838,6 +3843,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             // Unity continues with its normal desktop-camera render.
             DeactivateWorldSpaceCanvasPanels();
             _renderingScheduledEyes = false;
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.StereoEyePair, stereoStarted);
         }
     }
 
@@ -3857,10 +3864,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             return;
         }
 
+        long overlayStarted = PerformanceAuditTiming.Start();
         RefreshOverlayCanvases();
         if (_overlayCanvases.Length == 0)
         {
             _gameplayUiPanelObject.SetActive(false);
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.OverlayCapture, overlayStarted);
             return;
         }
 
@@ -3887,7 +3897,11 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 canvas.worldCamera = uiCamera;
                 canvas.planeDistance = 1f;
             }
+            long canvasUpdateStarted = PerformanceAuditTiming.Start();
             Canvas.ForceUpdateCanvases();
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.OverlayCanvasUpdate,
+                canvasUpdateStarted);
 
             _suppressPipelineHooks = true;
             try
@@ -3945,7 +3959,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         {
             RestoreOverlayCanvases();
             RestoreOverlayLayers();
+            long canvasUpdateStarted = PerformanceAuditTiming.Start();
             Canvas.ForceUpdateCanvases();
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.OverlayCanvasUpdate,
+                canvasUpdateStarted);
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.OverlayCapture, overlayStarted);
         }
     }
 
@@ -4951,6 +4971,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool computerPanel = canvas.name == "Desktop Canvas";
         panel.NextCaptureAt = Time.unscaledTime +
             1f / (computerPanel ? 6f : 4f);
+        long equipmentStarted = PerformanceAuditTiming.Start();
 
         Transform captureRoot = computerPanel && canvas.transform.parent != null
             ? canvas.transform.parent
@@ -5020,6 +5041,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 }
             }
             Canvas.ForceUpdateCanvases();
+            PerformanceAuditTiming.Record(
+                PerformanceAuditTiming.Phase.EquipmentCapture,
+                equipmentStarted);
         }
     }
 

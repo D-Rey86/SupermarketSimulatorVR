@@ -1,0 +1,182 @@
+# Performance audit — September 19, 2026
+
+Branch: `codex/performance-audit` from `f1250a6`. The initial report was a
+read-only source and history audit. A temporary CPU-timing candidate was later
+built and deployed; it has not yet been tested in the headset.
+
+## Current diagnostic candidate
+
+- Added aggregated ten-second CPU wall timings for overlay capture and canvas
+  updates, pointer raycast preparation, equipment captures, and the stereo eye
+  render pair. The instrumented code leaves the rendered scene, resolutions,
+  AA, input routing, and native binary unchanged. Timings include CPU waits and
+  are not GPU timings. The five phase summaries are logged at most once per
+  ten-second window, avoiding prior per-frame logging regressions.
+- Managed Release build: zero warnings and errors. Built and deployed SHA-256:
+  `EB3138BFF60AE5D9F0FACDFC26841B63FB99000F22F61C156F1DAEC341C04B2D`.
+- The preceding installed managed/native/loader DLLs and VR config are backed
+  up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
+  managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
+- Headset profiling is pending. Do not treat this instrumented build as an
+  accepted optimization. Compare the log phases during ordinary store play,
+  pointing at HUD/menus, computer/checkout use, and active tool use before
+  changing the UI implementation.
+
+## Evidence and limits
+
+- The installed managed and native DLL hashes match the accepted values in
+  `CurrentStatus.md`: `5C7FEEFC...EE05957FA8` and
+  `122E3543...64AEDE84C`. The latest BepInEx log predates the managed cleanup
+  and contains gesture diagnostics, so it is not a clean performance sample.
+- The active config and latest log show 175% eye resolution
+  (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
+  3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.
+  That is real render/copy workload, but changing these settings may change
+  appearance. The fixed `renderScale=0.70` first-frame log string does not
+  itself prove a 0.70 URP render scale: the constant is used only in that log.
+- `DiagnosticFindings.md` documents earlier measured regressions from per-frame
+  scene searches (about 72 to 40, then 30 FPS in prior candidates), and later
+  progressive hitching from panel allocation/churn and verbose logging. Those
+  causes were addressed and physical testing confirmed the first hitch fix.
+  They establish regression-sensitive areas, not the cause of today's rough
+  performance.
+- The current log has startup/status counters but no sustained CPU/GPU frame
+  timings. The reported 240 `targetFrameRate` is a requested desktop setting,
+  not proof that 240 frames render. The first OpenXR display period in that log
+  is startup state and cannot establish sustained headset refresh. The prior
+  89–90 Hz observation in `CurrentStatus.md` was for a different tested session.
+
+## Ranked opportunities that preserve image quality
+
+### 1. Remove repeated overlay hierarchy changes and canvas rebuilds
+
+`D3D11OpenXRBridgeProbe.CaptureGameplayUiToPanel` (lines 3844–3949) runs
+every Main Menu/gameplay frame with an overlay. It applies VR layer 5 across
+every cached descendant, changes root Canvas camera/render mode, calls
+`Canvas.ForceUpdateCanvases`, renders a separate UI camera, restores all of
+those properties, then forces another canvas update. The last log enumerated
+roughly 2,200 overlay transforms in gameplay. When the laser is over a captured
+overlay, `ProcessControllerUiPointer` (2244–2310) temporarily binds the
+canvases to the capture camera and forces two more canvas updates for the
+raycast. This is directly proven, repeated CPU/UI rebuild work at full frame
+frequency. Its time cost has not yet been measured.
+
+Measure the layer/camera changes, each canvas update, capture camera render,
+and pointer preparation separately. Design a persistent capture/raycast
+representation, or maintain separate stable layer/camera state so that the
+same image and pointer coordinates are produced without flipping thousands
+of objects every frame. Preserve the accepted fixed-layout Pause/Settings,
+Main Menu, HUD/tutorial, and pricing paths; past pointer-offset and TAA blur
+regressions make a broad rewrite inappropriate without screenshots and headset
+checks. Dirty-driven capture is promising only for UI proven unchanged; HUD
+and animated widgets still need same-frame updates.
+
+### 2. Reuse pointer raycast storage and avoid redundant pointer setup
+
+`ProcessControllerUiPointer` creates a new IL2CPP `List<RaycastResult>` on
+each valid pointer frame (line 2288). The capture-camera rebinding and canvas
+updates above happen on the same path. Reusing and clearing a persistent list
+is a contained allocation fix; then profile whether the full pointer setup can
+share work with UI capture while preserving current hover/click behavior.
+`LateUpdate` also allocates two-element position and rotation arrays each
+frame (around line 3181). Those are small but needless GC pressure.
+
+### 3. Cache equipment capture hierarchies and limit rebuilds to changes
+
+Active equipment captures run at 6 Hz for the computer and 4 Hz for other
+screens (`UpdateWorldSpaceCanvasPanel`, 4947–5008). Each capture fetches all
+descendant transforms and canvases, creates several arrays, reassigns layers
+and cameras, calls `Canvas.ForceUpdateCanvases` twice, and renders an auxiliary
+camera. The computer source can be a large hierarchy. Cache per-panel
+descendants and original state, invalidating on a verified hierarchy change;
+measure the canvas rebuild and camera render separately. Retain current
+capture resolution and the established 6/4 Hz behavior until visual testing
+proves a different schedule equally responsive. Existing panel textures are
+already retained when inactive; preserve that fix.
+
+### 4. Profile the third (desktop) world render and full-resolution eye copies
+
+`UniversalRenderPipelineStereoPatch.Prefix` calls `RenderScheduledEyes`, which
+manually renders both eye cameras (`D3D11OpenXRBridgeProbe`, 3752–3832), then
+lets the original URP call render the normal desktop camera. This suggests
+three world-camera passes during gameplay, plus UI capture. The native loop
+copies each Unity eye texture to an OpenXR swapchain image (`OpenXRProbe.cpp`,
+2150–2200); at 175% that is two full-resolution GPU copies per submitted
+frame. These are plausible GPU costs, but neither has an isolated timing yet.
+
+First capture per-camera GPU timings and a representative RenderDoc frame.
+If the monitor render is substantial, investigate a display mirror based on a
+completed eye image while verifying monitor/UI usability and Unity game logic.
+If eye copies dominate, investigate direct swapchain rendering only as a
+separate native milestone: texture lifetime, format, brightness, runtime
+compatibility, and frame synchronization make that a high-risk change. Do not
+remove an eye copy or desktop pass on source inspection alone.
+
+### 5. Narrow active-tool physics work after profiling
+
+Bat and sponge contact constraints run while those tools are visible
+(`PhysicalToolGestures`, 269–620). They make multiple `SphereCastNonAlloc` and
+overlap queries and up to three `ComputePenetration` passes using broad `~0`
+masks. The arrays are already reused, and mop/sponge cleaning queries use
+interaction layer masks. Profile bat/sponge-equipped frames against empty
+hands, then cache stable mesh/component lookups and consider narrower collision
+masks only after measuring all accepted contacts: walls, products, employees,
+customers, pedestrians, windows, and dirty spots. An overly narrow mask would
+silently regress physical contact.
+
+### 6. Remove small native per-frame allocations if CPU samples justify it
+
+`OpenXRProbe.cpp` creates `std::vector<XrView>` and projection vectors in the
+frame callback (about 2026–2135), copies a two-view vector, and maintains a
+64-entry pose history with front erasure. Fixed stereo arrays and a ring buffer
+would avoid this work without changing pixels. This is lower priority than
+Unity UI and rendering until CPU samples show it matters.
+
+## Single pass stereo: viable in principle, an architectural project here
+
+Unity's URP supports single pass instanced stereo when rendering is driven by
+an XR display provider: both views render into slices of a texture array, with
+shared scene traversal and compatible shaders. This mod instead creates two
+ordinary Unity cameras/textures, calls `RenderSingleCamera` separately for
+each eye, and hands those textures to its own native OpenXR bridge. Changing a
+stereo setting alone cannot merge those calls. It would require an XR display
+integration or a substantial custom URP stereo path, plus compatible game and
+mod shaders, per-eye TAA/UI handling, instanced product rendering, and native
+submission changes. Pixel shading in both eyes would still occur, so benefit
+is likely larger for CPU/culling/draw overhead than for high-resolution GPU
+pixel cost. Profile those costs first; prototype on a preserved baseline only
+if the render passes are a major measured bottleneck.
+
+References: [Unity stereo rendering](https://docs.unity3d.com/2023.2/Documentation/Manual/SinglePassStereoRendering.html),
+[Unity XR SDK display subsystem](https://docs.unity3d.com/2022.3/Documentation/Manual/xrsdk-display.html), and
+[single pass shader requirements](https://docs.unity3d.com/2022.3/Documentation/Manual/SinglePassInstancing.html).
+
+## Measurement sequence
+
+1. Preserve the current DLL/config/log baseline and record the exact headset
+   runtime, refresh rate, eye/UI scales, AA, brightness, and desktop size.
+2. Capture repeatable 2–3 minute segments in normal store movement, computer
+   use, checkout, and bat/sponge/mop use. Record headset app FPS, reprojection,
+   CPU/GPU frame times (median, p95, p99), Unity GC allocations/collections,
+   and the native `openXRFrames`, `unityStereoRenders`, and
+   `repeatedUnityFrames` deltas. Record values after warm-up.
+3. Add scoped, aggregated diagnostic timing to one candidate at a time for
+   overlay capture/rebuild, pointer raycast, equipment captures, eye renders,
+   desktop render, and native copy/wait. GPU timestamp queries or a RenderDoc
+   capture are needed to distinguish GPU time from CPU submit/wait time. Avoid
+   per-frame log lines; that previously caused hitching.
+4. Change one measured bottleneck at a time on this branch. Compare identical
+   settings and scenarios against the baseline; test a 10–15 minute soak for
+   progressive hitching and culling/lighting flicker. Have the user validate
+   the headset image, UI clarity/alignment, computer/checkout, and physical
+   tool contacts before accepting a candidate.
+
+## Not recommended as a free optimization
+
+- Lowering eye/UI resolution or changing TAA can improve speed but may reduce
+  clarity or alter shimmer. The 175%/200% settings should be an A/B diagnostic,
+  not described as a quality-neutral fix.
+- Reducing UI capture rates or tool collision checks without measuring visible
+  changes can introduce lag or missed contact.
+- Restoring MSAA, replacing billboard foliage, or changing relative
+  `GL.invertCulling` repeats previously documented visual failures.

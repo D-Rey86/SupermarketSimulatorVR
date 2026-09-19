@@ -25,7 +25,7 @@ or regression history behind a system is needed.
   `C:\Program Files\Virtual Desktop Streamer\OpenXR\virtualdesktop-openxr.json`
 - Runtime: VirtualDesktopXR through Virtual Desktop, tested at 90 Hz.
 
-The current deployed binaries are:
+The accepted baseline binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
   `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`
@@ -33,6 +33,14 @@ The current deployed binaries are:
   `122E3543253A001924F6DC89B785A6285D97C7BA978BDF15BDE7C0E64AEDE84C`
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
+
+Performance-audit note (September 19): the installed managed DLL is temporarily
+replaced with a CPU-timing diagnostic build from `codex/performance-audit`, SHA-256
+`EB3138BFF60AE5D9F0FACDFC26841B63FB99000F22F61C156F1DAEC341C04B2D`.
+The three DLLs and VR config preceding this experiment are preserved under
+`Builds/Checkpoints/PerformanceAuditBaseline-20260919`. The accepted managed
+hash above remains the rollback baseline. The timing build has not yet been
+headset-tested; native DLL and loader remain unchanged. See `PerformanceAudit.md`.
 
 The physical bat, sponge, and mop behavior was headset-verified on the
 pre-cleanup managed DLL (`419AB12E...EFE6F8A`). The cleanup removes only the
