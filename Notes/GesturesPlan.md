@@ -301,3 +301,29 @@ diagnostic behavior from commit `d064050`; a clean Release rebuild had zero
 warnings and errors and produced SHA-256
 `9BD9DD78F1D1109ABF5182B203DEA4AE4C50A379B635E655C07BC61B79B747D0`.
 This rollback removes gesture actions until the next candidate is ready.
+
+## Follow-up candidate prepared
+
+The new source keeps native IL2CPP hit buffers, the verified mop floor-ray
+origin, and the baseline right-trigger routes. Sponge contact now resets while
+the local glass interaction is not ready; in the failed run this would skip the
+unequipped floor pose and initialize from the controller-attached pose. Trigger
+contacts on `Cashier`, `CustomerHelper`, and `OnlineOrderCustomer` are admitted
+to the visible collision constraint as well as customer types. The game's
+native `ShoplifterInteraction` fields only accept `Customer` and
+`ShoplifterTutorialCustomer` for an actual hit response, so employee reactions
+remain a separate design question. Mop activation now requires 8 cm of head
+travel and 5 cm of net horizontal displacement over 0.25 s, with a 0.20 s
+hold; the previous values were 2 cm and 1 cm over 0.12 s. Activation logs
+the measured travel, displacement, and duration for further calibration.
+
+The Release build compiles with zero warnings and errors. The source changes
+are grounded in the failed run's pre-equip sponge floor pose, cashier trigger,
+and confirmed low mop threshold. Sponge visibility, NPC collision, mop feel,
+and unrelated trigger behavior remain headset-unverified, so this is a
+candidate rather than a verified build.
+Built and installed DLLs match SHA-256
+`5348A1FAE537B7863D502A2BE669BE48EC499F87CFC38CA9AC672343D6E3D188`;
+the game was closed during installation.
+The user clarified the intended split: employee NPCs need physical bat
+collision, while the native hit response is for customers and shoplifters.
