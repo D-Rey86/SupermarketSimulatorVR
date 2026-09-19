@@ -27,7 +27,7 @@ or regression history behind a system is needed.
 The current deployed binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
-  `12D08513B9D63EB710B3167EBC29E763D5D3329D3D5EDAE36F84980D9872F738`
+  `29EA03672FE312CC6FD9E7E598D6ACBE4E061914B82C4E4E5801773F5C6E5FAC`
 - Native `SupermarketSimulatorVR.OpenXR.dll`:
   `122E3543253A001924F6DC89B785A6285D97C7BA978BDF15BDE7C0E64AEDE84C`
 - Khronos `openxr_loader.dll`:

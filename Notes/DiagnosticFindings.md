@@ -3949,4 +3949,4 @@ the user's request. The original dense foliage and its minor movement remain.
   No new external asset needs to accompany it. The existing native OpenXR bridge
   and Khronos loader remain separate native DLLs by design and were unchanged.
 - Final managed SHA-256:
-  `12D08513B9D63EB710B3167EBC29E763D5D3329D3D5EDAE36F84980D9872F738`.
+  `29EA03672FE312CC6FD9E7E598D6ACBE4E061914B82C4E4E5801773F5C6E5FAC`.
