@@ -195,3 +195,26 @@ game was closed when the measurement DLL was installed; built and installed
 hashes both equal
 `3DBD1D375B33405D44EA9EAA125FE61F323EF8DEFF4662E71D9BBC74D6DFA76E`.
 The original verified DLL is still preserved in the checkpoint directory.
+
+## Clean-surface probe and mop visibility root cause
+
+In the diagnostic headset run, the sponge was held near a clean window for
+several seconds, yet its renderer bounds had zero world-collider overlaps at
+every sample. The bat also had zero world overlaps at one-second samples; a
+brief swing contact could have occurred between samples. These are measurements
+of the visible model, not proof that every nearby object has a collider.
+
+The mop's renderer stayed enabled on the VR tool layer while its world height
+alternated between roughly 0.7 m and 3.1 m. The first ground-constraint log
+named `---GAME---/Store/Store &&/Ceiling/Floor_4x4m (4)` as the hit collider.
+Offline inspection of the installed `level3` asset confirmed that this object
+is under `Ceiling` at Y=3.0 m. The previous ray began two meters above the mop
+head and could hit this ceiling before the walking floor, pushing the entire
+model out of view. This explains the reported intermittent disappearance.
+
+The ground ray now starts at the gameplay eye height, below that ceiling,
+while retaining the same floor mask, raycast, renderer bounds, and upward
+correction. The change is isolated to the mop ground constraint and requires
+headset validation of both visibility and floor contact. The Release build
+completed with zero warnings or errors; built and installed managed DLLs match
+SHA-256 `61E1D6A93E0E71905E6357E1E209CF1324308E5DC629861A762B054EE2CCC373`.
