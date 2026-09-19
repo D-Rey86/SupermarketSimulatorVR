@@ -109,6 +109,7 @@ internal static class PhysicalToolGestures
     private static bool? _mopActionReadiness;
     private static bool? _spongeActionReadiness;
     private static bool _streetNpcProxiesEnabled;
+    private static bool _streetNpcManagerLogged;
     private static float _nextStreetNpcContactRefreshAt;
     private static int _lastProcessedFrame = -1;
     private static MopInteraction _mopInteraction;
@@ -709,14 +710,18 @@ internal static class PhysicalToolGestures
         }
         _streetNpcProxiesEnabled = enabled;
         _nextStreetNpcContactRefreshAt = Time.unscaledTime + 0.5f;
-        if (!NPCTrafficManager.HasInstance)
-        {
-            return;
-        }
+        // Instance performs the scene lookup lazily. HasInstance only checks
+        // its cache, so guarding the lookup can keep this path disabled.
         NPCTrafficManager traffic = NPCTrafficManager.Instance;
         if (traffic == null || traffic.ActiveNPCs == null)
         {
             return;
+        }
+        if (enabled && !_streetNpcManagerLogged)
+        {
+            _streetNpcManagerLogged = true;
+            Plugin.Logger.LogInfo($"[BatGesture] street NPC manager found; " +
+                $"active={traffic.ActiveNPCs.Count}.");
         }
         for (int i = 0; i < traffic.ActiveNPCs.Count; ++i)
         {

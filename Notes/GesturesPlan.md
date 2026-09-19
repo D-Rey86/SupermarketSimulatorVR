@@ -370,3 +370,25 @@ paths need a quick regression check. The game was closed for installation.
 The Release build completed with zero warnings and errors. Built and installed
 managed DLLs match SHA-256
 `03226D5489598074C27FF786FC61B6EE3D235C446BEB61D58B132FD1BD7F44EE`.
+
+The next headset run found no bat collision with outside pedestrians. The
+failed run's log contains no `street NPC contact added` entry and no gesture
+exception, so the candidate never created a proxy. Its log was saved at
+`.localappdata/gesture_tools/failed_street_npc_candidate_20260919.log`, and
+the installed and `Builds` managed DLLs were immediately restored to the
+headset-verified `5348A1FA...` checkpoint while investigating.
+
+Offline inspection confirms an enabled `NPCTrafficManager` component on the
+scene's `Pedestrian Traffic` GameObject, and the game's `SpawnNpc` appends
+its `WaypointNavigator` to `ActiveNPCs`. The `NoktaSingleton<T>` implementation
+checks only its cached instance in `HasInstance`; its `Instance` getter can
+find the scene component lazily. The previous proxy code returned on
+`!NPCTrafficManager.HasInstance` before requesting that getter. This is a
+specific plausible cause of the missing proxies, although the failed log did
+not record the manager state directly. The follow-up requests `Instance`
+directly and logs the active pedestrian count when found; proxy creation
+still logs each new contact. The revised Release build completed with zero
+warnings and errors. Built and installed DLLs match SHA-256
+`419AB12EF9DB35E302BE33B0DE96B2DC6713C8B49E2D7D547E8BD1F27EFE6F8A`.
+The verified checkpoint remains available for immediate rollback if this
+candidate fails.
