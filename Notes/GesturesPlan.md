@@ -120,3 +120,56 @@ installed and built SHA-256 match:
 `7E6DD4E1FE396DD25340135210FEF1F18C07CA36B9084F9D62DA3CCF6BFFDA92`.
 The native bridge and loader remain unchanged. The earlier verified DLL is
 still preserved in `Builds/Checkpoints/GesturesPreProbe-20260918`.
+
+## Second headset result
+
+The second headset pass confirmed that right trigger works again, but bat and
+sponge collision and all three gesture actions still failed. The game was
+closed, and the installed managed DLL and `Builds` copy were restored to the
+verified checkpoint before further investigation. The game log confirms the
+gesture processor ran and found both visible meshes. It reports a working mop
+floor ray correction, no new bat/sponge contact events, and initial
+`nativeActionReady=false` states for mop and sponge. The mop trigger later
+found dirt, so its initial false state was not permanent; the readiness log
+needs to track transitions.
+
+The floor constraint uses the mop head's current renderer bounds and a ray to
+the floor each frame. The failed bat/sponge constraint only swept from a prior
+pose. Unity's `Physics.SphereCast` does not report a collider already
+overlapping the sphere at the sweep's origin. The bat's action also required
+6 mm of movement in one frame; at a 240 Hz game frame target, that implies
+1.44 m/s even though the intended speed threshold was 0.7 m/s. Visual
+constraint could then erase the measured bat motion at contact.
+
+The next source candidate uses primitive contact volumes measured from the
+tool meshes, overlap queries at the current pose, and `ComputePenetration` to
+resolve initial intersection. It retains the prior sweep for approach and
+the trigger baseline. Bat swing speed is measured before visual correction.
+Mop/sponge native interactions are resolved from the local player hierarchy
+first, with logged readiness transitions. This candidate has not been
+deployed or headset tested.
+
+Further review found the gesture window only accumulated movement while the
+head overlapped dirt or grime. A normal stroke can cross a small patch before
+the 0.12-second window activates. Mop motion now accumulates across clean
+floor, and sponge motion accumulates while touching clean glass; native
+cleaning still requires overlap with dirty content. The contact shapes are
+parked far from gameplay and queried at the current tool pose through
+`ComputePenetration`, so they do not become physical gameplay colliders.
+Offline scene inspection also found that each `DustForGlass/Plane` cleanup
+collider is about 0.53 m thick in world space, while its visible mesh is a
+thin plane. The parent showcase has a separate non-trigger MeshCollider, and
+the section's `Variants` has a wall collider. The candidate therefore ignores
+the thick Dust cleanup volume for visible contact and uses the store's solid
+surfaces; Dust is still queried for cleaning. This preserves the distinction
+between touching clean glass and finding grime.
+The candidate records one bat swing, mop head stroke, and sponge surface wipe
+per equip session without requiring an NPC, dirt, or grime. A later test can
+therefore diagnose motion and collision immediately; cleanup progress still
+requires naturally available dirty content.
+
+The new managed candidate was installed while the game was closed. Built and
+installed SHA-256 match:
+`9B2F4ABED7E9A8774F902FB1218169E055465D50C90B831E00DF016FCC9EA156`.
+The native bridge and loader were not changed. The last verified managed DLL
+remains in the checkpoint directory for rollback.
