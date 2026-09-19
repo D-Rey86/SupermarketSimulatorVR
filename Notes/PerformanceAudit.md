@@ -151,6 +151,17 @@ baseline while the regression is investigated.
   call (29,013 samples). There were approximately two original URP calls per
   eye pair; this hook does not identify the individual cameras or measure GPU
   execution. A GPU capture remains necessary before changing rendering.
+- RenderDoc 1.45 was tried without changing the verified DLL. Launching the
+  game directly through `renderdoccmd capture` started Unity but did not start
+  BepInEx, so it could not profile the VR mod. A later `renderdoccmd inject`
+  into a normal Steam-launched, BepInEx-active game left the game responsive,
+  but pressing F12 produced no `.rdc` file in the requested directory or the
+  checked temporary locations. The RenderDoc helper was stopped; the user's
+  game process was left running. Do not repeat this VR RenderDoc route without
+  new evidence that it can capture this setup. A read-only five-sample Windows
+  GPU-engine counter check during play showed the game process's 3D engine at
+  about 73% mean utilization and copy engine at about 0.07%; this short sample
+  neither attributes costs to passes nor proves GPU or CPU saturation.
 
 ## Evidence and limits
 
