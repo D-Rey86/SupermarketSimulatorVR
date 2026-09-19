@@ -88,6 +88,14 @@ capture candidate was rolled back after black checkout and scale screens.
   (`BDB1F7DE...719875D`), whose prior run created checkout and scale panels.
   The installed hash was verified. Its same-save headset retest is pending;
   this is a controlled code-version comparison, not a new optimization.
+- The detailed-timing comparison log at
+  `Builds/Checkpoints/PerformanceAuditDetailedTimingRecovery-20260919` records
+  checkout, scale, tablet, and scanner panel creation plus tablet/scanner
+  controller attachments, unlike both overlay-build regression logs. No
+  capture failure was logged. The user has not yet confirmed headset visuals.
+  The overlay optimization was reverted in source (commit `6be5c79`) to keep
+  the branch aligned with the installed earlier build. The exact mechanism
+  behind the difference remains unproven.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.

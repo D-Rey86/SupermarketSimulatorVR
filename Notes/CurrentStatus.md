@@ -37,9 +37,10 @@ The accepted baseline binaries are:
 Performance-audit note (September 19): the installed managed DLL is temporarily
 the earlier detailed-timing checkpoint, SHA-256
 `BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
-for an equipment-regression comparison. The branch source still contains the
-headset-tested overlay optimization, SHA-256
-`102B8D8A5EDAB6F67CBF003521D7912E273EDD3609073DA9539DC5931EE74BE4`.
+for an equipment-regression comparison. The branch source has been reverted
+to that detailed-timing code path. The overlay optimization DLL, SHA-256
+`102B8D8A5EDAB6F67CBF003521D7912E273EDD3609073DA9539DC5931EE74BE4`,
+is retained as a failed-equipment comparison checkpoint.
 The three DLLs and VR config preceding this experiment are preserved under
 `Builds/Checkpoints/PerformanceAuditBaseline-20260919`. The pre-audit managed
 hash above remains an earlier rollback point. The first timing build and its
@@ -59,6 +60,8 @@ reported that the tablet/scanner and some tools did not appear. That run's
 DLL and log are preserved at
 `Builds/Checkpoints/PerformanceAuditOverlayEquipmentRegression-20260919`.
 The earlier detailed-timing DLL is installed for a controlled headset retest.
+Its new log records creation of checkout, scale, tablet, and scanner panels
+and tablet/scanner attachments; user visual confirmation is pending.
 Native DLL and loader are unchanged. See
 `PerformanceAudit.md`.
 
