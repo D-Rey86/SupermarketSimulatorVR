@@ -1542,9 +1542,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
     }
 
-    internal static bool IsOpenXrInteractionTriggerPressed =>
-        _openXrInteractionPressed;
-
     internal static void SetOpenXrInteractionTrigger(bool pressed, bool available)
     {
         if (TrySetOpenXrTabletAdd(pressed, available))
@@ -1739,9 +1736,9 @@ public sealed class GameplayVrBinding : MonoBehaviour
     {
         PlayerInstance player =
             _localInteraction == null ? null : _localInteraction.PlayerInstance;
-        MopInteraction mop = PhysicalToolGestures.ResolveMop(player);
-        if (mop == null || !mop.Enable || mop.m_Mop == null ||
-            !mop.m_Mop.IsEnabled ||
+        MopInteraction mop = FindObjectOfType<MopInteraction>(true);
+        if (mop == null || player == null || mop.m_PlayerInstance == null ||
+            mop.m_PlayerInstance.Pointer != player.Pointer || !mop.Enable ||
             !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
         {
             return false;
@@ -2262,9 +2259,12 @@ public sealed class GameplayVrBinding : MonoBehaviour
                     "TrashbagInteraction.OnUse(false).");
             }
         }
-        MopInteraction mopInteraction = PhysicalToolGestures.ResolveMop(player);
+        MopInteraction mopInteraction =
+            player == null ? null : FindObjectOfType<MopInteraction>(true);
         if (mopInteraction != null && mopInteraction.Enable &&
-            mopInteraction.m_Mop != null && mopInteraction.m_Mop.IsEnabled)
+            mopInteraction.m_PlayerInstance != null &&
+            player != null &&
+            mopInteraction.m_PlayerInstance.Pointer == player.Pointer)
         {
             if (_openXrMopTarget != null)
             {

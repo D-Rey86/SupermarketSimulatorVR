@@ -173,3 +173,25 @@ installed SHA-256 match:
 `9B2F4ABED7E9A8774F902FB1218169E055465D50C90B831E00DF016FCC9EA156`.
 The native bridge and loader were not changed. The last verified managed DLL
 remains in the checkpoint directory for rollback.
+
+## Third headset result and measurement build
+
+The third headset pass again found no bat or sponge collision and no physical
+tool action. The user also reported intermittent mop visibility. The latest
+log confirms the bat swing and mop head stroke detectors ran, and native
+readiness became true for the three tools. It contains no solid contact,
+sponge wipe, or physical action event. The mop attachment and floor constraint
+were logged, but the log does not show the frame of the reported visibility
+loss, so its cause is still unknown. The game was closed and both installed
+and `Builds` DLLs were immediately restored to the verified checkpoint hash
+`29EA03672FE312CC6FD9E7E598D6ACBE4E061914B82C4E4E5801773F5C6E5FAC`.
+
+The source was then restored to the verified `ea3733e` behavior and given only
+read-only tool measurements. The diagnostic records each rendered tool's bounds,
+active/renderer state, pose, and world collider overlaps. It does not move any
+tool or call an action. It logs on clean surfaces, so its headset pass requires
+no dirt, grime, or NPC. The Release build had zero warnings and errors. The
+game was closed when the measurement DLL was installed; built and installed
+hashes both equal
+`3DBD1D375B33405D44EA9EAA125FE61F323EF8DEFF4662E71D9BBC74D6DFA76E`.
+The original verified DLL is still preserved in the checkpoint directory.
