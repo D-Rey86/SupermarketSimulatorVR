@@ -34,11 +34,11 @@ The accepted baseline binaries are:
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
-Performance-audit note (September 19): the installed managed DLL is temporarily
-the earlier detailed-timing checkpoint, SHA-256
-`BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
-for an equipment-regression comparison. The branch source has been reverted
-to that detailed-timing code path. The overlay optimization DLL, SHA-256
+Performance-audit note (September 19): the installed managed DLL is the
+headset-verified detailed-timing checkpoint, SHA-256
+`BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`.
+The branch source has been reverted to that code path. The overlay optimization
+DLL, SHA-256
 `102B8D8A5EDAB6F67CBF003521D7912E273EDD3609073DA9539DC5931EE74BE4`,
 is retained as a failed-equipment comparison checkpoint.
 The three DLLs and VR config preceding this experiment are preserved under
@@ -59,9 +59,11 @@ and scale remained black on that restored overlay build, and the user also
 reported that the tablet/scanner and some tools did not appear. That run's
 DLL and log are preserved at
 `Builds/Checkpoints/PerformanceAuditOverlayEquipmentRegression-20260919`.
-The earlier detailed-timing DLL is installed for a controlled headset retest.
-Its new log records creation of checkout, scale, tablet, and scanner panels
-and tablet/scanner attachments; user visual confirmation is pending.
+The earlier detailed-timing DLL is installed. Its new log records creation of
+checkout, scale, tablet, and scanner panels and tablet/scanner attachments;
+the user confirmed that everything works in the headset. The mechanism behind
+the overlay-build failure remains undiagnosed, so that optimization is retired
+pending further investigation.
 Native DLL and loader are unchanged. See
 `PerformanceAudit.md`.
 

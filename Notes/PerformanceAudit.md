@@ -7,6 +7,8 @@ candidate was also tested in the headset without a reported visual or
 control change. The first measured optimization lowered overlay work but had
 no noticeable overall performance gain for the user. The subsequent equipment
 capture candidate was rolled back after black checkout and scale screens.
+The earlier detailed-timing build now serves as the headset-verified working
+baseline while the regression is investigated.
 
 ## Measurements and experiments
 
@@ -71,8 +73,7 @@ capture candidate was rolled back after black checkout and scale screens.
   `Builds/Checkpoints/PerformanceAuditEquipmentBlackScreens-20260919`.
   The game was closed and the installed managed DLL was immediately restored
   from the verified overlay checkpoint; its SHA-256 matches `102B8D8A...74BE4`.
-  Source was reverted as well. A baseline retest of checkout and scale is
-  pending. The failed log contains only a computer equipment-panel creation,
+  Source was reverted as well. The failed log contains only a computer equipment-panel creation,
   while the prior verified run created checkout and scale panels. No equipment
   capture exception was logged. The candidate changed code after panel
   selection, so the current evidence does not establish why those panels were
@@ -86,16 +87,30 @@ capture candidate was rolled back after black checkout and scale screens.
   `Builds/Checkpoints/PerformanceAuditOverlayEquipmentRegression-20260919`.
   The game was closed before installing the earlier detailed-timing DLL
   (`BDB1F7DE...719875D`), whose prior run created checkout and scale panels.
-  The installed hash was verified. Its same-save headset retest is pending;
-  this is a controlled code-version comparison, not a new optimization.
+  The installed hash was verified. This is a controlled code-version
+  comparison, not a new optimization.
 - The detailed-timing comparison log at
   `Builds/Checkpoints/PerformanceAuditDetailedTimingRecovery-20260919` records
   checkout, scale, tablet, and scanner panel creation plus tablet/scanner
   controller attachments, unlike both overlay-build regression logs. No
-  capture failure was logged. The user has not yet confirmed headset visuals.
+  capture failure was logged. The user confirmed that everything works in the
+  headset on this earlier build.
   The overlay optimization was reverted in source (commit `6be5c79`) to keep
   the branch aligned with the installed earlier build. The exact mechanism
-  behind the difference remains unproven.
+  behind the difference remains unproven. Do not reintroduce the overlay or
+  equipment optimization without explaining this regression first.
+- A source-level selection rule may explain the black screens independently
+  of the performance changes: `UpdateWorldSpaceCanvasPanels` keeps only the
+  computer `Desktop Canvas` whenever it is an in-range candidate. Both failing
+  logs created that computer panel; the recovery log created no computer panel
+  and did create checkout, scale, tablet, and scanner panels. The first overlay
+  comparison log created both computer and checkout/scale panels, so the
+  overlay code does not fail deterministically. Panel creation is logged only
+  once per panel, and the logs do not record whether `OpenPC` stayed true or
+  the computer remained within four meters during the black-screen moments.
+  The computer-exclusivity explanation is a hypothesis pending the user's
+  interaction history or a controlled same-build test. Do not change the
+  selection rule on this evidence alone.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
@@ -107,7 +122,7 @@ capture candidate was rolled back after black checkout and scale screens.
   `5C7FEEFC...EE05957FA8` and `122E3543...64AEDE84C`. That pre-audit log
   predated the managed cleanup and contained gesture diagnostics, so it was
   not a clean performance sample. The current installed managed DLL is the
-  verified overlay optimization recorded above.
+  verified detailed-timing checkpoint recorded above.
 - The active config and latest log show 175% eye resolution
   (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
   3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.
