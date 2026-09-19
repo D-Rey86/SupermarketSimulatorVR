@@ -274,3 +274,30 @@ and errors. Built and installed managed DLLs match SHA-256
 `260F25E9B9CC5840F2D1A5DE9EF8A638123C0C0834ABCD200FF83D47A00C746D`.
 Visible bat/sponge pose constraints and gesture actions still need headset
 validation; if they introduce a regression, restore the verified checkpoint.
+
+## Native-array headset result and rollback
+
+The candidate with native IL2CPP buffers produced bat collision with walls,
+shelves, and other objects, and native mop cleaning began on dirt. The user
+reported that the mop stroke was too sensitive, the bat did not collide with
+NPCs, and the sponge became invisible. The game log shows the sponge active
+at its native unequipped floor position before controller attachment and
+`nativeActionReady=false`, yet the collision code constrained it immediately.
+The next equipped pose was then swept from that floor position, explaining why
+the sponge could remain away from the hand. Sponge collision must start only
+after the local interaction reports the sponge equipped.
+
+The only captured nearby NPC trigger was `Cashier` on layer 6; the candidate
+ignored it because its trigger allowlist only recognized `Customer` and
+`ShoplifterTutorialCustomer`. Physical NPC collision must include cashier
+and other NPC types separately from the native bat hit target, which accepts
+customer types. The mop motion threshold was 0.020 m travel and 0.010 m net
+over 0.12 s, consistent with the reported over-sensitivity; the run did not
+record enough per-stroke motion to choose a measured replacement threshold.
+
+The failed candidate log was preserved under ignored local diagnostics. The
+source and installed managed DLL were restored to the last mop-visible
+diagnostic behavior from commit `d064050`; a clean Release rebuild had zero
+warnings and errors and produced SHA-256
+`9BD9DD78F1D1109ABF5182B203DEA4AE4C50A379B635E655C07BC61B79B747D0`.
+This rollback removes gesture actions until the next candidate is ready.

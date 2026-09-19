@@ -1542,9 +1542,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
     }
 
-    internal static bool IsOpenXrInteractionTriggerPressed =>
-        _openXrInteractionPressed;
-
     internal static void SetOpenXrInteractionTrigger(bool pressed, bool available)
     {
         if (TrySetOpenXrTabletAdd(pressed, available))

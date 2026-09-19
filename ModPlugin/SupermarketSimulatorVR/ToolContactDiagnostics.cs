@@ -1,5 +1,4 @@
 using System;
-using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace SupermarketSimulatorVR;
@@ -19,7 +18,7 @@ internal static class ToolContactDiagnostics
     private static readonly ToolState Bat = new();
     private static readonly ToolState Mop = new();
     private static readonly ToolState Sponge = new();
-    private static readonly Il2CppReferenceArray<Collider> Hits = new(256);
+    private static readonly Collider[] Hits = new Collider[256];
     private static int _lastFrame = -1;
     private static bool _errorLogged;
 
