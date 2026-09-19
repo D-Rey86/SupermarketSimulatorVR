@@ -339,12 +339,20 @@ baseline while the regression is investigated.
   height and the scanner's 0.5 mm surface separation. Tablet capture and input
   remain unchanged, as do all other equipment paths. If the tablet screen
   child is absent in another game version, it falls back to the old mesh-bounds
-  path. The measured geometry supports the alignment fix; complete UI framing
-  and runtime behavior still need headset validation. Release build passed
+  path. Release build passed
   with zero warnings/errors, and the candidate DLL is staged at
   `Builds/Checkpoints/TabletAlignmentScreenAnchorCandidate-20260919` with
   deployed SHA-256
   `71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`.
+  The user tested this build in the headset and reported the tablet screen
+  fixed, its full UI visible and selectable, and scanner, checkout, and scale
+  all working. All 20 logged tablet poses matched the native screen width and
+  height, with zero lateral/vertical offset, a 0.5 mm plane separation, and
+  parallel planes; no capture error was logged. The short log records tablet
+  and scanner panel creation, while checkout and scale confirmation comes from
+  the user's visual check. This is now the headset-verified tablet baseline.
+  Bounded geometry logging remains in this DLL and can be removed in a later
+  headset-validated build.
   The verified baseline remains at
   `Builds/Checkpoints/TabletAlignmentGeometryBaseline-20260919`.
   Hardware-specific offsets were not used; the explicit game geometry should
@@ -357,7 +365,7 @@ baseline while the regression is investigated.
   `5C7FEEFC...EE05957FA8` and `122E3543...64AEDE84C`. That pre-audit log
   predated the managed cleanup and contained gesture diagnostics, so it was
   not a clean performance sample. The current installed managed DLL is the
-  verified detailed-timing checkpoint recorded above.
+  headset-verified tablet screen-anchor build recorded above.
 - The active config and latest log show 175% eye resolution
   (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
   3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.

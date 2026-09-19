@@ -36,13 +36,18 @@ The accepted baseline binaries are:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
 Performance-audit note (September 19): the installed managed DLL is the
-tablet screen-anchor candidate DLL, SHA-256
+headset-verified tablet screen-anchor DLL, SHA-256
 `71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`.
-Its first headset test is pending. The preceding geometry-only diagnostic
+The user reported that this build fixed the tablet screen in the headset.
+Its 20 logged samples place the panel 0.5 mm off the native screen rectangle,
+with matching width, height, and plane. The run created tablet and scanner
+panels and no capture error. The user confirmed that the full tablet UI and
+controls, scanner, checkout, and scale all worked; the log itself did not
+record checkout/scale panel creation in this short run. The preceding geometry-only diagnostic
 run measured a tablet panel 5.6 mm sideways, normally 6.2 mm off the native
 screen plane, and 11.2 mm wider than the screen. One rotation moved it to
 the opposite side of the plane. Scanner, checkout, and scale appeared normal
-in that run. The candidate anchors the tablet copy to the game's explicit
+in that run. The accepted fix anchors the tablet copy to the game's explicit
 `Tablet Screen` rectangle using the established scanner placement path. It
 does not change the scanner, checkout, scale, capture selection, or input.
 Its bounded geometry logging remains for test verification. The last headset-verified
@@ -58,8 +63,9 @@ to have caused the tablet placement issue. Its Unity profiler
 markers all failed to start with `MissingMethodException`. The candidate DLL
 and real-test log are preserved at
 `Builds/Checkpoints/PerformanceAuditBroadCpuTiming-20260919`; installed DLL
-and source were immediately restored to the verified baseline. The exact
-tablet-placement mechanism is unresolved. A three-minute external CPU sample
+and source were immediately restored to the verified baseline. The later
+geometry diagnostic identified the tablet placement fault in the cached
+mesh-bounds anchor and viewer-facing depth offset. A three-minute external CPU sample
 on the restored build is preserved at
 `Builds/Checkpoints/PerformanceAuditCpuSampling-20260919`; it does not change
 the mod or game binaries.
