@@ -225,3 +225,14 @@ one meter. This resolves the one-second bat-swing sampling gap and distinguishes
 a clean window without a physics collider from a tool that stops just short.
 No gesture action was re-enabled. The revised built and installed DLLs match
 SHA-256 `86FEB34F1D6DA651BB2DEDD63C82EE30FFD4D4111DE2317298A7CB5CFDC35C98`.
+
+The follow-up headset run confirmed the mop remained visible. Its ground ray
+hit `Store &&/Floors/SceneFloorPrefab/Floor_2x2m (4)/Floor_1x1m` with a first
+correction of only 0.0053 m, rather than a ceiling collider. The sponge and bat
+still showed zero world overlaps in their rendered bounds; the one-meter
+nearby query also reported none. Some raw hits were present and filtered as
+player descendants, so the next probe records their actual names, root names,
+and filter result. This will distinguish missing world colliders from an
+incorrect ancestry filter. The read-only revision built with zero warnings and
+errors, and built and installed hashes match
+`1E19481B695084801AA37AFD541765DE86397805B487230540BFFE1B9DC20052`.

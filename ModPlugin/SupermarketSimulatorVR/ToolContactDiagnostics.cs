@@ -112,10 +112,23 @@ internal static class ToolContactDiagnostics
         float nearbyDistance = float.PositiveInfinity;
         int nearbyCount = Physics.OverlapSphereNonAlloc(bounds.center, 1f,
             Hits, ~0, QueryTriggerInteraction.Collide);
+        string rawNearby = "";
         for (int i = 0; i < nearbyCount; ++i)
         {
             Collider hit = Hits[i];
-            if (hit == null || hit.transform.IsChildOf(player.transform))
+            if (hit == null)
+            {
+                continue;
+            }
+            bool isPlayerChild = hit.transform.IsChildOf(player.transform);
+            if (i < 8)
+            {
+                rawNearby += (rawNearby.Length == 0 ? "" : ",") +
+                    hit.name + "@" + hit.gameObject.layer +
+                    (isPlayerChild ? ":player" : ":world") +
+                    ":root=" + hit.transform.root.name;
+            }
+            if (isPlayerChild)
             {
                 continue;
             }
@@ -141,6 +154,7 @@ internal static class ToolContactDiagnostics
             $"closestDistance={(closest == null ? -1f : closestDistance):F3}; " +
             $"nearby='{(nearby == null ? "none" : nearby.name)}'; " +
             $"nearbyLayer={(nearby == null ? -1 : nearby.gameObject.layer)}; " +
-            $"nearbyDistance={(nearby == null ? -1f : nearbyDistance):F3}.");
+            $"nearbyDistance={(nearby == null ? -1f : nearbyDistance):F3}; " +
+            $"nearbyRawHits={nearbyCount}; rawNearby=[{rawNearby}].");
     }
 }
