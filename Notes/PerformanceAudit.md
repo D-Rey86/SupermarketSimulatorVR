@@ -77,6 +77,17 @@ capture candidate was rolled back after black checkout and scale screens.
   capture exception was logged. The candidate changed code after panel
   selection, so the current evidence does not establish why those panels were
   absent. Do not retry this optimization until that discrepancy is diagnosed.
+- A retest on the restored overlay checkpoint reproduced black checkout and
+  scale screens. The user also reported that tablet/scanner and some other
+  tools did not appear. That log again records only a computer capture panel,
+  without checkout or scale panel creation or a capture exception. It does
+  record crate, bat, sponge, and mop attachments, so the tool report needs
+  narrower diagnosis. The overlay DLL and retest log are preserved at
+  `Builds/Checkpoints/PerformanceAuditOverlayEquipmentRegression-20260919`.
+  The game was closed before installing the earlier detailed-timing DLL
+  (`BDB1F7DE...719875D`), whose prior run created checkout and scale panels.
+  The installed hash was verified. Its same-save headset retest is pending;
+  this is a controlled code-version comparison, not a new optimization.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.

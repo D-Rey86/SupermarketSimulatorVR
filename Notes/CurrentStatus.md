@@ -34,9 +34,11 @@ The accepted baseline binaries are:
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
-Performance-audit note (September 19): the installed managed DLL is the
-headset-tested overlay-layer optimization from
-`codex/performance-audit`, SHA-256
+Performance-audit note (September 19): the installed managed DLL is temporarily
+the earlier detailed-timing checkpoint, SHA-256
+`BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
+for an equipment-regression comparison. The branch source still contains the
+headset-tested overlay optimization, SHA-256
 `102B8D8A5EDAB6F67CBF003521D7912E273EDD3609073DA9539DC5931EE74BE4`.
 The three DLLs and VR config preceding this experiment are preserved under
 `Builds/Checkpoints/PerformanceAuditBaseline-20260919`. The pre-audit managed
@@ -51,8 +53,13 @@ without visual or control issues and reduced measured overlay capture from
 gain. An equipment-capture optimization was subsequently tested, but the user
 reported black checkout and scale screens. That build and log are preserved at
 `Builds/Checkpoints/PerformanceAuditEquipmentBlackScreens-20260919`; its
-source and installed DLL were rolled back to the overlay checkpoint. Baseline
-retest of checkout and scale is pending. Native DLL and loader are unchanged. See
+source and installed DLL were rolled back to the overlay checkpoint. Checkout
+and scale remained black on that restored overlay build, and the user also
+reported that the tablet/scanner and some tools did not appear. That run's
+DLL and log are preserved at
+`Builds/Checkpoints/PerformanceAuditOverlayEquipmentRegression-20260919`.
+The earlier detailed-timing DLL is installed for a controlled headset retest.
+Native DLL and loader are unchanged. See
 `PerformanceAudit.md`.
 
 The physical bat, sponge, and mop behavior was headset-verified on the
