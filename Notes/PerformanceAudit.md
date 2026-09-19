@@ -400,6 +400,16 @@ raycast. This is directly proven, repeated CPU/UI rebuild work at full frame
 frequency. The detailed headset run measured about 5.79 ms per overlay
 capture, including about 1.15 ms applying layers, 1.52 ms restoring state,
 2.13 ms rendering its camera, and two canvas updates of about 0.45 ms each.
+The headset-verified tablet-anchor build's short run still measured roughly
+4.6–5.1 ms per overlay capture in its final reporting windows; the tablet fix
+did not target this cost. The earlier cached-object/redundant-write variant
+reduced this scope by about 0.76 ms in different gameplay samples, produced
+no noticeable FPS gain, and later coincided with missing equipment panels.
+Its causal role remains unproven. Do not redeploy that variant as a performance
+fix. A worthwhile larger gain would need to remove substantial capture work,
+likely both layer/canvas state changes and some auxiliary camera cost, while
+preserving image and input behavior. The current measurements give an upper
+bound on this route, not a predicted FPS increase.
 
 Measure the layer/camera changes, each canvas update, capture camera render,
 and pointer preparation separately. Design a persistent capture/raycast
