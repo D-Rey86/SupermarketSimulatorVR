@@ -325,8 +325,30 @@ baseline while the regression is investigated.
   The candidate DLL is staged at
   `Builds/Checkpoints/TabletAlignmentGeometryDiagnostic-20260919` and installed
   with matching hash `9AB1A61230E79A8B5F11E007A17FEA5F9DF5A30808B659FB138668D4E48D1C5D`.
-  Its headset run is pending. Hardware-specific offsets must not be used as a
-  fix; the explicit tablet geometry should work across headset and PC specs.
+  The headset run measured 40 tablet poses: its panel was consistently
+  5.6 mm sideways and 11.2 mm wider than the native screen rectangle, with
+  equal height and parallel planes. It was usually 6.2 mm off the native
+  screen plane; one rotation put it 5.8 mm on the other side because the
+  panel normal flips toward the viewer. The user reported scanner, checkout,
+  and scale normal, while the tablet gap remained. The log is saved beside
+  the diagnostic DLL. This directly identifies incorrect positioning and
+  width from the mesh-bounds anchor, and a depth jump from the existing
+  viewer-facing offset. The targeted candidate uses the same explicit-screen
+  rectangle placement already used for the scanner, finding `Tablet Screen`
+  beneath the tablet canvas. It uses the rectangle's center, axes, width, and
+  height and the scanner's 0.5 mm surface separation. Tablet capture and input
+  remain unchanged, as do all other equipment paths. If the tablet screen
+  child is absent in another game version, it falls back to the old mesh-bounds
+  path. The measured geometry supports the alignment fix; complete UI framing
+  and runtime behavior still need headset validation. Release build passed
+  with zero warnings/errors, and the candidate DLL is staged at
+  `Builds/Checkpoints/TabletAlignmentScreenAnchorCandidate-20260919` with
+  deployed SHA-256
+  `71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`.
+  The verified baseline remains at
+  `Builds/Checkpoints/TabletAlignmentGeometryBaseline-20260919`.
+  Hardware-specific offsets were not used; the explicit game geometry should
+  work across headset and PC specs, including NVIDIA and AMD GPUs.
 
 ## Evidence and limits
 

@@ -36,11 +36,16 @@ The accepted baseline binaries are:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
 Performance-audit note (September 19): the installed managed DLL is the
-tablet-panel geometry diagnostic DLL, SHA-256
-`9AB1A61230E79A8B5F11E007A17FEA5F9DF5A30808B659FB138668D4E48D1C5D`.
-Its first headset test is pending. It logs the existing tablet panel's
-position, size, and plane alignment relative to the game's `Tablet Screen`
-rectangle without moving or resizing anything. The last headset-verified
+tablet screen-anchor candidate DLL, SHA-256
+`71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`.
+Its first headset test is pending. The preceding geometry-only diagnostic
+run measured a tablet panel 5.6 mm sideways, normally 6.2 mm off the native
+screen plane, and 11.2 mm wider than the screen. One rotation moved it to
+the opposite side of the plane. Scanner, checkout, and scale appeared normal
+in that run. The candidate anchors the tablet copy to the game's explicit
+`Tablet Screen` rectangle using the established scanner placement path. It
+does not change the scanner, checkout, scale, capture selection, or input.
+Its bounded geometry logging remains for test verification. The last headset-verified
 detailed-timing DLL, SHA-256
 `BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
 is backed up at `Builds/Checkpoints/TabletAlignmentGeometryBaseline-20260919`
