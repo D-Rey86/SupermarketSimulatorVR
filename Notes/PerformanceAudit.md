@@ -135,9 +135,18 @@ baseline while the regression is investigated.
   The headset-verified detailed-timing DLL, native/loader DLLs, config, and
   latest log are preserved at
   `Builds/Checkpoints/PerformanceAuditStableAfterRegression-20260919`.
-  A headset visual/control check and gameplay log are pending. This timer is
-  CPU wall time, not GPU time; a GPU capture remains necessary before changing
-  desktop or eye rendering.
+  The user reported that everything worked except the tablet screen. Its
+  panel was created and no capture exception was logged, so the exact failure
+  point is unknown. The candidate DLL and log are preserved at
+  `Builds/Checkpoints/PerformanceAuditDesktopRenderTiming-20260919`. The
+  installed DLL and source were immediately restored to the verified detailed-
+  timing baseline (source revert `dda3411`). The user's description of the
+  tablet symptom is pending. Across 25 gameplay reporting windows, sample-
+  weighted CPU wall times were 4.84 ms for overlay capture (14,616 samples),
+  2.95 ms for the eye pair (14,287 samples), and 1.06 ms for each original URP
+  call (29,013 samples). There were approximately two original URP calls per
+  eye pair; this hook does not identify the individual cameras or measure GPU
+  execution. A GPU capture remains necessary before changing rendering.
 
 ## Evidence and limits
 
@@ -146,7 +155,7 @@ baseline while the regression is investigated.
   `5C7FEEFC...EE05957FA8` and `122E3543...64AEDE84C`. That pre-audit log
   predated the managed cleanup and contained gesture diagnostics, so it was
   not a clean performance sample. The current installed managed DLL is the
-  desktop-render timing candidate recorded above.
+  verified detailed-timing checkpoint recorded above.
 - The active config and latest log show 175% eye resolution
   (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
   3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.

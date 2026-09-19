@@ -34,15 +34,15 @@ The accepted baseline binaries are:
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
-Performance-audit note (September 19): the installed managed DLL is a
-timing-only candidate that separately measures Unity's original desktop URP
-render call, SHA-256
-`9ED66705DB3037CE126C1E2C75C85DBB128F58651C4654A34FB85DFD47E32A04`.
-The last headset-verified detailed-timing checkpoint is SHA-256
+Performance-audit note (September 19): the installed managed DLL is the
+headset-verified detailed-timing checkpoint, SHA-256
 `BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
 backed up at `Builds/Checkpoints/PerformanceAuditStableAfterRegression-20260919`.
-The timing candidate changes no rendering or controls and awaits a headset
-run. The overlay optimization
+A subsequent desktop-render timing candidate measured the original URP call,
+but the user reported a tablet-screen issue. It was rolled back immediately;
+its DLL and log are preserved at
+`Builds/Checkpoints/PerformanceAuditDesktopRenderTiming-20260919`.
+The overlay optimization
 DLL, SHA-256
 `102B8D8A5EDAB6F67CBF003521D7912E273EDD3609073DA9539DC5931EE74BE4`,
 is retained as a failed-equipment comparison checkpoint.
