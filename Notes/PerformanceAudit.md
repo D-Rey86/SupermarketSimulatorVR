@@ -357,6 +357,29 @@ baseline while the regression is investigated.
   `Builds/Checkpoints/TabletAlignmentGeometryBaseline-20260919`.
   Hardware-specific offsets were not used; the explicit game geometry should
   work across headset and PC specs, including NVIDIA and AMD GPUs.
+- A no-overlay-layer candidate (`e12e9c4`, managed SHA-256
+  `3692DEE1A10A876DB527BA5E523742C83C4995C6A2E1EAFC37F6A78B51AD59C9`)
+  removed gameplay UI descendant layer changes and their periodic snapshot.
+  The documented screen-space culling exception and the menu-eye path made
+  this plausible, but did not prove equivalence for the gameplay capture
+  camera. The user saw a possible small performance gain, but the main-menu
+  white cursor square, pause menu, and pricing screen disappeared. The game
+  was closed; its log and DLL were saved at
+  `Builds/Checkpoints/PerformanceAuditNoOverlayLayerCandidate-20260919`.
+  The installed managed DLL was immediately restored from
+  `Builds/Checkpoints/PerformanceAuditNoOverlayLayerBaseline-20260919` and
+  rehashed to the verified `71F02CDE...D62D8FB`; source revert is `b1c1828`.
+  The failed log records `SettingPriceCanvas` opening, overlay canvas counts
+  changing, and continuing capture without a capture exception, so the UI
+  activation path ran but its image was absent. Read-only `level1`/`level3`
+  scene inspection found many overlay canvas roots on layer 0, including
+  `Escape Menu` and `Setting Price Canvas`; the mod-created cursor canvas also
+  defaults to layer 0. The capture camera's culling mask contains only layer
+  5. Removing the layer normalization left those roots outside the camera's
+  intended capture set, explaining the visual regression. The older menu-eye
+  path renders directly into eye cameras and is not equivalent to this
+  dedicated layer-5 capture. The candidate's shorter overlay wall times are
+  confounded by missing UI and cannot be counted as an acceptable gain.
 
 ## Evidence and limits
 

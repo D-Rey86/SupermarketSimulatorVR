@@ -38,6 +38,17 @@ The accepted baseline binaries are:
 Performance-audit note (September 19): the installed managed DLL is the
 headset-verified tablet screen-anchor DLL, SHA-256
 `71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`.
+The no-overlay-layer candidate (`3692DEE1...AD59C9`) made the main-menu
+white cursor square, pause menu, and pricing screen disappear in the headset.
+Its log and DLL are at
+`Builds/Checkpoints/PerformanceAuditNoOverlayLayerCandidate-20260919`.
+The verified DLL was restored immediately, and the source was reverted in
+commit `b1c1828`. Read-only `level1`/`level3` asset inspection shows that
+many overlay canvas roots, including `Escape Menu` and `Setting Price Canvas`,
+are on layer 0 while the capture camera renders only layer 5. The cursor
+canvas created by the mod also defaults to layer 0. The removed layer
+normalization was therefore required for these visual paths. Do not retry
+this no-layer route without a separate proven means of isolating every canvas.
 The user reported that this build fixed the tablet screen in the headset.
 Its 20 logged samples place the panel 0.5 mm off the native screen rectangle,
 with matching width, height, and plane. The run created tablet and scanner
