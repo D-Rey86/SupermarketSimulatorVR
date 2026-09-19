@@ -207,6 +207,15 @@ baseline while the regression is investigated.
   The installed DLL and source were then restored to the last verified
   detailed-timing baseline `BDB1F7DE...719875D`. The diagnostic measurements
   are scenario-dependent and do not demonstrate a performance gain.
+- The current save has four checkout records and one scale record. The mod's
+  `RefreshEquipmentInteractions` caches the first `CheckoutInteraction` found
+  with inactive objects included, then uses that single component's `Enable`
+  flag for all checkout canvases. That is a concrete multi-checkout selection
+  risk: a different checkout could be active while the cached one is not.
+  The working diagnostic run does not identify which checkout was cached, and
+  this observation does not explain the single-scale black-screen report.
+  Do not present it as the root cause of the earlier failures without a
+  targeted comparison of the cached and currently active interactions.
 
 ## Evidence and limits
 
