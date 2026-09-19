@@ -3855,3 +3855,98 @@ openxr_loader.dll
 
 Validated rollback checkpoints for each incremental menu setting are retained
 under `Builds/Checkpoints` and intentionally excluded from Git.
+
+## Accepted miscellaneous fixes milestone (2026-09-18)
+
+All changes below were implemented incrementally from preserved checkpoints and
+physically accepted in the headset before this milestone was closed.
+
+### Held stock, crates, racks, and tools
+
+- Held stock boxes now use the authoritative local-player binding instead of
+  waiting for an equipment interaction component to populate its player field.
+  This fixes left-controller attachment on the first day, before a day-cycle
+  lifecycle has run.
+- Crate pickup temporarily presents the dominant-controller ray through the
+  game's native interaction path. Left grip therefore selects the aimed product
+  rather than an unrelated top-shelf product. The existing native stolen-item
+  pickup path was confirmed to work and required no special-case replacement.
+- Storage-rack placement now resolves the rack slot intersected by the
+  controller ray before native placement consumes the cached slot. Closed boxes
+  and open boxes consequently place on the same aimed shelf, and full middle
+  shelves no longer block valid lower targets.
+- The mop uses a baked, controller-local offset applied independently of the
+  visual grip mesh scale. A renderer/ground-layer contact correction prevents
+  the mop head from visibly entering valid floor geometry while retaining the
+  full downward reach. Cleaning is routed through the native held-use lifecycle
+  so dirt requires repeated scrubs instead of one instantaneous call.
+
+### Tablet, scanner, ordering, and wholesale controls
+
+- Tablet input uses dominant trigger for native cart add, nondominant trigger
+  for native cart remove, and X for native purchase. Selection follows the
+  dominant laser.
+- The tablet's native cart UI is captured onto a VR-only panel attached to the
+  moving tablet, so quantities, item names, totals, and order state remain
+  visible in the headset.
+- The scanner's native display is similarly captured onto a device-following
+  panel. This is intentionally a VR copy: the original world-space Canvas is
+  visible to the desktop camera but is not submitted by the manually rendered
+  stereo cameras. The copy is active only while the scanner is present/open.
+- Holding left grip while pressing dominant trigger invokes the scanner's
+  native multiple-item mode for x5 add. Holding left grip with nondominant
+  trigger performs five bounded native removals because the game exposes no
+  equivalent x5 removal API. Both directions were headset-verified.
+- Right-stick click mirrors the game's wholesale-offer action when an offer is
+  pending. Chord ownership still reserves L3+R3 for the VR menu/end-day action.
+
+### Menus, computer, and VR keyboard
+
+- Computer right-stick scrolling was increased to the accepted rate.
+- Main menu, end-of-day, and Settings now include the captured laser reticle.
+  Settings opens directly from Pause in the headset rather than remaining
+  behind it, retains normal scale, and its dropdowns use the working popup-free
+  controller selector.
+- The pause-menu offset was traced to two different layouts: event raycasts used
+  the desktop 2560x1440 CanvasScaler result (1920x1080 reference, scale 1.3333),
+  while each eye re-laid the Canvas into a portrait 3871x4116 target. The final
+  renderer captures Pause at the same fixed 16:9 layout used for raycasting and
+  the white reticle, eliminating the scale-dependent offset without changing
+  native button transforms.
+- A code-generated VR keyboard opens for the computer's native TMP text fields.
+  It is compact, positioned low in view, draggable by the dominant laser, types
+  into the live field immediately, and uses a single stable capture/pointer path
+  to avoid the prior left-eye highlight blink. No keyboard image/font asset is
+  loaded from disk.
+
+### Settings additions
+
+- Smooth Turn Sensitivity is a persisted live slider placed directly below the
+  Smooth/Snap turn selector.
+- Height Adjustment is a persisted live -75 to +75 cm slider placed directly
+  below Dominant Hand. It offsets the tracked eyes and both tracked controllers
+  together; the player's gameplay collider remains unchanged.
+
+### Reverted foliage experiment
+
+Tree leaves and hedges were proven to use `Shader Graphs/Quadmesh-to-Billboards`,
+which reads the camera position and causes a limited apparent shift with head
+movement. Replacing it with fixed URP/Lit geometry removed the movement but also
+removed the shader's billboard expansion and made vegetation very sparse. The
+experiment was immediately reverted to the last verified foliage baseline at
+the user's request. The original dense foliage and its minor movement remain.
+
+### Release cleanup and packaging
+
+- Removed the scene/camera scanner, graphics inventory component, unused native
+  report wrapper, interaction lifecycle diagnostic Harmony patches, disabled
+  computer/dropdown trace path, rack-ray dumps, equipment-mirror experiments,
+  and managed render-timing telemetry.
+- Concise operational startup/state/error logging remains. No development-only
+  diagnostic component or patch is compiled into the managed DLL.
+- The tablet/scanner panels, settings additions, and keyboard are generated in
+  managed code and are therefore contained in `SupermarketSimulatorVR.dll`.
+  No new external asset needs to accompany it. The existing native OpenXR bridge
+  and Khronos loader remain separate native DLLs by design and were unchanged.
+- Final managed SHA-256:
+  `12D08513B9D63EB710B3167EBC29E763D5D3329D3D5EDAE36F84980D9872F738`.

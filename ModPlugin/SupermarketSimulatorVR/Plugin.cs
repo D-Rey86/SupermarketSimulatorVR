@@ -24,15 +24,13 @@ public sealed class Plugin : BasePlugin
         Log.LogInfo($"{PluginName} {PluginVersion} loaded successfully.");
         _harmony = new Harmony(PluginGuid);
         _harmony.PatchAll();
-        AddComponent<GraphicsDeviceProbe>();
         AddComponent<VrSettingsMenu>();
+        AddComponent<VrVirtualKeyboard>();
         AddComponent<D3D11OpenXRBridgeProbe>();
         AddComponent<GameplayVrBinding>();
-        AddComponent<DiagnosticProbe>();
-        Log.LogInfo("[Graphics] Unity graphics device probe attached.");
         Log.LogInfo("[D3D11Bridge] Persistent OpenXR frame host attached.");
         Log.LogInfo("[GameplayVR] Local-player binding and look suppression attached.");
         Log.LogInfo("[VRMenu] Controller-driven VR settings menu attached.");
-        Log.LogInfo("[VRProbe] Diagnostic scene/player/camera probe attached.");
+        Log.LogInfo("[VRKeyboard] Computer text-entry keyboard attached.");
     }
 }
