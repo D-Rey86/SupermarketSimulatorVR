@@ -247,6 +247,7 @@ baseline while the regression is investigated.
   `BDB1F7DE...719875D`). The staged managed candidate is at
   `Builds/Checkpoints/PerformanceAuditBroadCpuTiming-20260919`, SHA-256
   `2A6F7991276FD1A99FDA2B5BE2CA68248D076F78E9080C423F5F5359502C0F45`.
+  The managed candidate is installed; native DLL and loader are unchanged.
   Whether each Unity marker is available in this particular player and whether
   the headset image remains correct are pending runtime checks.
 
