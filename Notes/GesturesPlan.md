@@ -236,3 +236,15 @@ and filter result. This will distinguish missing world colliders from an
 incorrect ancestry filter. The read-only revision built with zero warnings and
 errors, and built and installed hashes match
 `1E19481B695084801AA37AFD541765DE86397805B487230540BFFE1B9DC20052`.
+
+Offline spatial inspection of the installed `level3` asset at the logged tool
+positions found that the nominal nearby wall colliders belong to section
+branches named `--- To be disabled ---`, which can be removed as the store
+opens. At the sponge location, the visible store window/entrance variants have
+mesh renderers, but several of their clean glass surfaces have no collider of
+their own; dirt planes provide separate cleanup colliders when present. The
+runtime query result of zero nearby world colliders is consistent with that
+asset structure. This explains why the mop's broad floor ray was straightforward
+while bat and sponge contact cannot be inferred from their render meshes or
+from cleanup grime alone. The raw-hit probe remains installed to confirm which
+colliders remain active at runtime before modifying contact behavior.
