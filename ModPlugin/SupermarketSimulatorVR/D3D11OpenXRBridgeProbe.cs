@@ -4919,17 +4919,19 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         string canvasPath = GetTransformPath(canvas.transform);
         bool scannerPanel = IsScannerCanvasPath(canvasPath);
         bool tabletPanel = IsTabletCanvasPath(canvasPath);
-        RectTransform scannerScreen = scannerPanel
+        RectTransform physicalScreen = scannerPanel
             ? canvas.transform.Find("Scanner Screen")?.GetComponent<RectTransform>()
-            : null;
+            : tabletPanel
+                ? canvas.transform.Find("Tablet Screen")?.GetComponent<RectTransform>()
+                : null;
         Vector3 worldCenter;
         float worldWidth;
         float worldHeight;
         Vector3 normal;
         Vector3 surfaceUp;
-        if (scannerScreen != null)
+        if (physicalScreen != null)
         {
-            Rect screenRect = scannerScreen.rect;
+            Rect screenRect = physicalScreen.rect;
             if (screenRect.width <= 0f || screenRect.height <= 0f)
             {
                 panel.GameObject.SetActive(false);
@@ -4939,19 +4941,19 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 screenRect.center.x,
                 screenRect.center.y,
                 0f);
-            worldCenter = scannerScreen.TransformPoint(screenCenter);
+            worldCenter = physicalScreen.TransformPoint(screenCenter);
             worldWidth = Vector3.Distance(
-                scannerScreen.TransformPoint(
+                physicalScreen.TransformPoint(
                     screenCenter - Vector3.right * screenRect.width * 0.5f),
-                scannerScreen.TransformPoint(
+                physicalScreen.TransformPoint(
                     screenCenter + Vector3.right * screenRect.width * 0.5f));
             worldHeight = Vector3.Distance(
-                scannerScreen.TransformPoint(
+                physicalScreen.TransformPoint(
                     screenCenter - Vector3.up * screenRect.height * 0.5f),
-                scannerScreen.TransformPoint(
+                physicalScreen.TransformPoint(
                     screenCenter + Vector3.up * screenRect.height * 0.5f));
-            normal = scannerScreen.forward;
-            surfaceUp = scannerScreen.up;
+            normal = physicalScreen.forward;
+            surfaceUp = physicalScreen.up;
         }
         else
         {
@@ -4996,7 +4998,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Quaternion panelRotation = Quaternion.LookRotation(
             -normal,
             surfaceUp);
-        float surfaceOffset = scannerPanel
+        float surfaceOffset = scannerPanel ||
+            (tabletPanel && physicalScreen != null)
             ? 0.0005f
             : 0.006f + Mathf.Clamp(canvas.sortingOrder, 0, 20) * 0.0005f;
         panel.GameObject.transform.SetPositionAndRotation(
