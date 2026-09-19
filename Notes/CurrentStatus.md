@@ -36,8 +36,16 @@ The accepted baseline binaries are:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
 Performance-audit note (September 19): the installed managed DLL is the
-headset-verified tablet screen-anchor DLL, SHA-256
-`71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`.
+untested no-overlay-layer candidate DLL, SHA-256
+`3692DEE1A10A876DB527BA5E523742C83C4995C6A2E1EAFC37F6A78B51AD59C9`.
+It leaves screen-space overlay object layers unchanged during gameplay UI
+capture, based on Unity's documented culling behavior and the mod's working
+menu-eye path. The headset-verified tablet screen-anchor DLL, SHA-256
+`71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`,
+is the immediate rollback at
+`Builds/Checkpoints/PerformanceAuditNoOverlayLayerBaseline-20260919`.
+The candidate is staged at
+`Builds/Checkpoints/PerformanceAuditNoOverlayLayerCandidate-20260919`.
 The user reported that this build fixed the tablet screen in the headset.
 Its 20 logged samples place the panel 0.5 mm off the native screen rectangle,
 with matching width, height, and plane. The run created tablet and scanner

@@ -357,6 +357,25 @@ baseline while the regression is investigated.
   `Builds/Checkpoints/TabletAlignmentGeometryBaseline-20260919`.
   Hardware-specific offsets were not used; the explicit game geometry should
   work across headset and PC specs, including NVIDIA and AMD GPUs.
+- Next candidate for normal gameplay overlay capture removes the repeated
+  descendant layer writes and the once-per-second descendant layer snapshot.
+  [Unity's layer documentation](https://docs.unity3d.com/cn/2021.3/Manual/use-layers.html)
+  says screen-space canvas children render regardless of the camera culling
+  mask, and the mod's existing menu-eye path already uses screen-space camera
+  canvases without changing descendant layers. The measured old path spent
+  roughly 2.4 ms per frame applying/restoring layers. These facts support the
+  candidate; equivalent rendering for every gameplay overlay in this Unity 6
+  game remains an assumption until headset validation. The capture camera,
+  canvas mode/camera changes, resolution, pointer, equipment capture, and
+  native path remain unchanged. Release build passed with zero warnings and
+  errors. Installed/staged managed SHA-256:
+  `3692DEE1A10A876DB527BA5E523742C83C4995C6A2E1EAFC37F6A78B51AD59C9`.
+  The verified screen-anchor DLL and run log are backed up at
+  `Builds/Checkpoints/PerformanceAuditNoOverlayLayerBaseline-20260919`;
+  candidate DLL is at
+  `Builds/Checkpoints/PerformanceAuditNoOverlayLayerCandidate-20260919`.
+  This is an unverified experiment; check HUD/menus, pointer actions, and
+  computer/checkout/scale/tablet/scanner before interpreting timing or FPS.
 
 ## Evidence and limits
 
