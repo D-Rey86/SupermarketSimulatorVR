@@ -5336,29 +5336,26 @@ internal static class UniversalRenderPipelineStereoPatch
 {
     private static void Prefix(
         ScriptableRenderContext renderContext,
-        out long __state)
+        out bool __state)
     {
         D3D11OpenXRBridgeProbe bridge = D3D11OpenXRBridgeProbe.Active;
         if (bridge != null && bridge.SuppressPipelineHooks)
         {
-            __state = 0;
+            __state = false;
             return;
         }
 
+        __state = true;
         bridge?.RenderScheduledEyes(renderContext);
-        __state = PerformanceAuditTiming.Start();
     }
 
-    private static void Postfix(long __state)
+    private static void Postfix(bool __state)
     {
-        if (__state == 0)
+        if (!__state)
         {
             return;
         }
 
-        PerformanceAuditTiming.Record(
-            PerformanceAuditTiming.Phase.DesktopPipelineRender,
-            __state);
         D3D11OpenXRBridgeProbe bridge = D3D11OpenXRBridgeProbe.Active;
         bridge?.CompleteScheduledEyes();
         bridge?.QueueOpenXRFrame();
