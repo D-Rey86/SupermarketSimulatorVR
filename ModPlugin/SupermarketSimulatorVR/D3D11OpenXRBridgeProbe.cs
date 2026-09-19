@@ -3143,7 +3143,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     public void LateUpdate()
     {
-        long bridgeLateUpdateStarted = PerformanceAuditTiming.Start();
         if (_getLatestViews == null || _viewBuffer == IntPtr.Zero)
         {
             return;
@@ -3380,18 +3379,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _suppressPipelineHooks = previousSuppressPipelineHooks;
             }
         }
-        PerformanceAuditTiming.Record(
-            PerformanceAuditTiming.Phase.BridgePoseAndCamera,
-            bridgeLateUpdateStarted);
         UpdateCapturedOverlayCursorBeforeCapture(
             headWorldPosition, headWorldRotation);
         CaptureGameplayUiToPanel();
-        long equipmentPanelStarted = PerformanceAuditTiming.Start();
         UpdateWorldSpaceCanvasPanels(headWorldPosition);
-        PerformanceAuditTiming.Record(
-            PerformanceAuditTiming.Phase.EquipmentPanelUpdate,
-            equipmentPanelStarted);
-        long gameplayInputStarted = PerformanceAuditTiming.Start();
         bool gameplayInputAvailable =
             SceneManager.GetActiveScene().buildIndex == 3 &&
             !IsGameplayMenuOpen() &&
@@ -3606,12 +3597,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 "uiPass=inline-overlay-non-gameplay; " +
                 "eyeScheduling=legacy-menu-sync-plus-urp-gameplay.");
         }
-        PerformanceAuditTiming.Record(
-            PerformanceAuditTiming.Phase.BridgeGameplayInput,
-            gameplayInputStarted);
-        PerformanceAuditTiming.Record(
-            PerformanceAuditTiming.Phase.BridgeLateUpdate,
-            bridgeLateUpdateStarted);
     }
 
     private void UpdateCapturedOverlayCursorBeforeCapture(
@@ -4282,7 +4267,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     public void OnDestroy()
     {
-        PerformanceAuditTiming.DisposeProfilerRecorders();
         if (Active == this)
         {
             Active = null;

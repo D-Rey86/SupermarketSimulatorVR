@@ -36,11 +36,16 @@ The accepted baseline binaries are:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
 Performance-audit note (September 19): the installed managed DLL is the
-broader CPU timing candidate, SHA-256
-`2A6F7991276FD1A99FDA2B5BE2CA68248D076F78E9080C423F5F5359502C0F45`.
-It is not yet headset-verified. The last headset-verified detailed-timing DLL,
+last headset-verified detailed-timing DLL, SHA-256
 `BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
-is backed up at `Builds/Checkpoints/PerformanceAuditBroadCpuBaseline-20260919`.
+backed up at `Builds/Checkpoints/PerformanceAuditBroadCpuBaseline-20260919`.
+The broader CPU timing candidate (`2A6F799...C0F45`) was headset-tested, but
+the user saw the tablet screen floating above the tablet. Its Unity profiler
+markers all failed to start with `MissingMethodException`. The candidate DLL
+and real-test log are preserved at
+`Builds/Checkpoints/PerformanceAuditBroadCpuTiming-20260919`; installed DLL
+and source were immediately restored to the verified baseline. The exact
+tablet-placement mechanism is unresolved, so do not retry this candidate.
 An equipment-selection diagnostic candidate (`3F6934A...457DDC`) was tested
 with computer, checkout, scale, tablet, and scanner; the user reported all
 looked right. The diagnostic log is at

@@ -232,7 +232,7 @@ baseline while the regression is investigated.
   4.66 ms of CPU wall time over 2,005 calls and the stereo eye pair averaged
   2.93 ms over 1,739 calls. These scopes are substantial but do not account
   for the full CPU frame time shown by fpsVR.
-- To locate the remaining CPU time, the next candidate adds four aggregated
+- To locate the remaining CPU time, a candidate added four aggregated
   wall-time scopes around the bridge's full active `LateUpdate`, pose/camera
   setup, equipment-panel update, and post-capture gameplay/input work. It also
   starts [Unity `ProfilerRecorder`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Unity.Profiling.ProfilerRecorder.html)
@@ -247,9 +247,22 @@ baseline while the regression is investigated.
   `BDB1F7DE...719875D`). The staged managed candidate is at
   `Builds/Checkpoints/PerformanceAuditBroadCpuTiming-20260919`, SHA-256
   `2A6F7991276FD1A99FDA2B5BE2CA68248D076F78E9080C423F5F5359502C0F45`.
-  The managed candidate is installed; native DLL and loader are unchanged.
-  Whether each Unity marker is available in this particular player and whether
-  the headset image remains correct are pending runtime checks.
+  The headset run covered 21 full gameplay reporting windows after startup.
+  Sample-weighted CPU wall times were 5.92 ms for the full bridge `LateUpdate`
+  (11,835 frames), including 4.89 ms for overlay capture; the stereo eye pair
+  averaged 3.02 ms (11,559 frames). Pose/camera setup averaged 0.11 ms,
+  equipment-panel update 0.16 ms, and post-capture gameplay/input 0.30 ms.
+  These scopes overlap and must not be added. Every attempted Unity profiler
+  marker failed to start with `MissingMethodException`, so this run gives no
+  `PlayerLoop` or overall main-thread breakdown. The user reported the tablet
+  screen floating above its model. The log records tablet/scanner panel
+  creation and attachment, but it has no panel transform or canvas-bounds
+  measurements, so it does not identify the placement cause. This candidate
+  failed visual validation and was rolled back immediately. Its real-test log
+  is saved beside the DLL. The installed managed DLL again hashes to the
+  headset-verified `BDB1F7DE...719875D`; native DLL and loader are unchanged.
+  The candidate source was reverted to the verified revision. The two
+  accidental earlier launches did not overwrite the saved real-test log.
 
 ## Evidence and limits
 
