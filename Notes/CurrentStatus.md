@@ -35,11 +35,15 @@ The accepted baseline binaries are:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
 Performance-audit note (September 19): the installed managed DLL is the
-equipment-selection diagnostic candidate, SHA-256
-`3F6934A894CD55E1385324DD713D56FFA1195B97C3A5C0EB0C6E4F616D457DDC`.
-It is not yet headset-verified. The last headset-verified detailed-timing DLL,
+headset-verified detailed-timing baseline, SHA-256
 `BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
-is backed up at `Builds/Checkpoints/PerformanceAuditStableAfterRegression-20260919`.
+backed up at `Builds/Checkpoints/PerformanceAuditStableAfterRegression-20260919`.
+An equipment-selection diagnostic candidate (`3F6934A...457DDC`) was tested
+with computer, checkout, scale, tablet, and scanner; the user reported all
+looked right. The diagnostic log is at
+`Builds/Checkpoints/PerformanceAuditSelectionDiagnostic-20260919`. It did not
+reproduce the earlier screen regression. Its DLL and code were rolled back
+after the run; the installed hash was rechecked.
 A subsequent desktop-render timing candidate measured the original URP call,
 but the user reported a visible tablet with a black screen. It was rolled back
 immediately; the same computer, checkout, scale, tablet sequence worked on the

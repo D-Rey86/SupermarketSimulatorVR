@@ -194,7 +194,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private readonly List<Canvas> _worldSpaceCanvasPanelCandidates = new();
     private readonly HashSet<int> _worldSpaceCanvasPanelSeenIds = new();
     private readonly List<int> _worldSpaceCanvasPanelStaleIds = new();
-    private float _nextEquipmentSelectionDiagnosticAt;
     private GameObject _gameplayUiCaptureCameraObject;
     private Camera _gameplayUiCaptureCamera;
     private RenderTexture _gameplayUiTexture;
@@ -4552,51 +4551,17 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool scannerActive =
             tabletActive && _scannerDevice != null &&
             _scannerDevice.m_Scanner != null && _scannerDevice.isOpened;
-        bool logSelection =
-            Time.unscaledTime >= _nextEquipmentSelectionDiagnosticAt;
-        if (logSelection)
-        {
-            _nextEquipmentSelectionDiagnosticAt = Time.unscaledTime + 2f;
-        }
         if (!computerActive && !scaleActive && !checkoutActive &&
             !tabletActive && !scannerActive)
         {
-            if (logSelection)
-            {
-                Plugin.Logger.LogInfo(
-                    $"[EquipmentSelection] computer={computerActive}; " +
-                    $"scale={scaleActive}; checkout={checkoutActive}; " +
-                    $"tablet={tabletActive}; scanner={scannerActive}; " +
-                    $"worldCanvases={_worldSpaceCanvases.Length}; " +
-                    "inRange=0; selected=0; desktopExclusive=false.");
-            }
             DeactivateWorldSpaceCanvasPanels();
             return;
         }
 
         List<Canvas> candidates = _worldSpaceCanvasPanelCandidates;
         candidates.Clear();
-        int activeWorldCanvases = 0;
-        int equipmentCanvases = 0;
-        int gatedCanvases = 0;
         foreach (Canvas canvas in _worldSpaceCanvases)
         {
-            if (logSelection && canvas != null &&
-                canvas.isActiveAndEnabled &&
-                canvas.gameObject.activeInHierarchy)
-            {
-                ++activeWorldCanvases;
-                if (IsEquipmentCanvas(canvas))
-                {
-                    ++equipmentCanvases;
-                    if (ShouldCaptureEquipmentCanvas(
-                        canvas, computerActive, scaleActive, checkoutActive,
-                        tabletActive, scannerActive))
-                    {
-                        ++gatedCanvases;
-                    }
-                }
-            }
             if (canvas == null || !canvas.isActiveAndEnabled ||
                 !canvas.gameObject.activeInHierarchy ||
                 !IsEquipmentCanvas(canvas) ||
@@ -4626,7 +4591,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         seenIds.Clear();
         int desktopIndex = candidates.FindIndex(candidate =>
             candidate != null && candidate.name == "Desktop Canvas");
-        int inRangeCount = candidates.Count;
         if (desktopIndex >= 0)
         {
             Canvas desktop = candidates[desktopIndex];
@@ -4634,25 +4598,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             candidates.Add(desktop);
         }
         int captureCount = Mathf.Min(3, candidates.Count);
-        if (logSelection)
-        {
-            string[] selectedPaths = new string[captureCount];
-            for (int index = 0; index < captureCount; ++index)
-            {
-                selectedPaths[index] =
-                    GetTransformPath(candidates[index].transform);
-            }
-            Plugin.Logger.LogInfo(
-                $"[EquipmentSelection] computer={computerActive}; " +
-                $"scale={scaleActive}; checkout={checkoutActive}; " +
-                $"tablet={tabletActive}; scanner={scannerActive}; " +
-                $"worldCanvases={_worldSpaceCanvases.Length}; " +
-                $"active={activeWorldCanvases}; " +
-                $"equipment={equipmentCanvases}; gated={gatedCanvases}; " +
-                $"inRange={inRangeCount}; selected={captureCount}; " +
-                $"desktopExclusive={desktopIndex >= 0}; " +
-                $"paths='{string.Join(", ", selectedPaths)}'.");
-        }
         for (int index = 0; index < captureCount; ++index)
         {
             Canvas canvas = candidates[index];
