@@ -334,3 +334,39 @@ with SHA-256
 `239BC6E8DD7679B5323442921EDE1002757B081452DA5C1256ED19C9BE187177`.
 The candidate source was restored afterward; `Builds` and the installed DLL
 again match the candidate hash above.
+
+## September 19 headset confirmation and follow-up
+
+The user confirmed the installed bat, sponge, and mop gestures and ordinary
+tool behavior work. They requested a less sensitive sponge wipe because a
+window can start cleaning when they walk up to it, plus visible bat collision
+with outside pedestrians without a hit reaction. This build is the new
+headset-verified baseline. Its installed managed DLL was copied to
+`Builds/Checkpoints/GesturesVerified-20260919/SupermarketSimulatorVR.dll`
+with SHA-256 `5348A1FAE537B7863D502A2BE669BE48EC499F87CFC38CA9AC672343D6E3D188`.
+
+The sponge currently accepts 1.5 cm of surface travel and 0.8 cm net motion
+over 0.12 seconds. The follow-up requires 6 cm travel and 4 cm net motion
+over 0.25 seconds, with a 0.15-second action hold. It logs the accepted
+travel, displacement, and duration. Window contact and right-trigger cleaning
+are unchanged.
+
+The installed `resources.assets` contains 58 `NPC ... Variant`/`_NPC_Base`
+pedestrian prefab GameObjects; each inspected root CapsuleCollider is disabled.
+The outside pedestrian generator uses `WaypointNavigator`/`NPC` prefabs.
+The candidate copies each active pedestrian's disabled capsule into a
+separate trigger child on game layer 19 while the bat is equipped, and
+disables that child when the bat is away. The game's PhysicsManager collision
+matrix has zero collision pairs for layer 19; explicit overlap queries still
+see layer-19 colliders in runtime logs. The bat overlap admits only this named
+trigger for pedestrian contact. Native hits still require `Customer` or
+`ShoplifterTutorialCustomer`; no native hit is issued to street NPCs.
+
+The proxy may still be visible to an unrelated explicit game raycast while
+the bat is equipped. Headset validation should check bat contact on an
+outside pedestrian, no hit reaction, and normal nearby interaction, plus
+sponge cleaning only after an intentional wipe. Existing mop and trigger
+paths need a quick regression check. The game was closed for installation.
+The Release build completed with zero warnings and errors. Built and installed
+managed DLLs match SHA-256
+`03226D5489598074C27FF786FC61B6EE3D235C446BEB61D58B132FD1BD7F44EE`.

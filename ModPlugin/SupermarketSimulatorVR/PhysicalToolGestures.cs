@@ -90,6 +90,7 @@ internal static class PhysicalToolGestures
     private static readonly Il2CppReferenceArray<Collider> ContactHits = new(128);
     private static readonly Vector3[] BatSamples = new Vector3[3];
     private static readonly Vector3[] SpongeSamples = new Vector3[4];
+    private const string StreetNpcBatContactName = "SSVR Street NPC Bat Contact";
     private static CapsuleCollider _batContactShape;
     private static BoxCollider _spongeContactShape;
     private static Vector3 _previousBatBase;
@@ -107,6 +108,8 @@ internal static class PhysicalToolGestures
     private static bool _spongeWipeLogged;
     private static bool? _mopActionReadiness;
     private static bool? _spongeActionReadiness;
+    private static bool _streetNpcProxiesEnabled;
+    private static float _nextStreetNpcContactRefreshAt;
     private static int _lastProcessedFrame = -1;
     private static MopInteraction _mopInteraction;
     private static GlassInteraction _glassInteraction;
@@ -247,6 +250,7 @@ internal static class PhysicalToolGestures
         _lastProcessedFrame = Time.frameCount;
         if (player == null || Time.timeScale <= 0f || VrSettingsMenu.IsOpen)
         {
+            UpdateStreetNpcContacts(false);
             StopCleaning(player);
             _batSampled = false;
             BatDisplayPose.Reset();
@@ -268,6 +272,7 @@ internal static class PhysicalToolGestures
         }
         catch (Exception exception)
         {
+            UpdateStreetNpcContacts(false);
             StopCleaning(player);
             _batSampled = false;
             BatDisplayPose.Reset();
@@ -289,6 +294,7 @@ internal static class PhysicalToolGestures
         ShoplifterInteraction interaction = player.ShoplifterInteraction;
         if (bat == null || !bat.gameObject.activeInHierarchy)
         {
+            UpdateStreetNpcContacts(false);
             _batSampled = false;
             _batReadyLogged = false;
             _batSwingLogged = false;
@@ -299,6 +305,7 @@ internal static class PhysicalToolGestures
         MeshFilter filter = bat.GetComponentInChildren<MeshFilter>(true);
         if (filter == null || filter.sharedMesh == null)
         {
+            UpdateStreetNpcContacts(false);
             _batSampled = false;
             if (!_batReadyLogged)
             {
@@ -309,6 +316,7 @@ internal static class PhysicalToolGestures
             return;
         }
         Bounds mesh = filter.sharedMesh.bounds;
+        UpdateStreetNpcContacts(true);
         Transform meshTransform = filter.transform;
         Vector3 desiredTip = meshTransform.TransformPoint(new Vector3(0f,
             Mathf.Lerp(mesh.min.y, mesh.max.y, 0.92f), 0f));
@@ -650,11 +658,16 @@ internal static class PhysicalToolGestures
             for (int i = 0; i < count; ++i)
             {
                 Collider hit = ContactHits[i];
+                bool streetNpcContact = ReferenceEquals(display, BatDisplayPose) &&
+                    hit != null && hit.name == StreetNpcBatContactName &&
+                    hit.GetComponentInParent<NPC>() != null;
                 if (hit == null || hit == shape ||
                     hit.transform.IsChildOf(player.transform) ||
-                    hit.gameObject.layer == 29 || hit.gameObject.layer == 30 ||
+                    ((hit.gameObject.layer == 29 ||
+                        hit.gameObject.layer == 30) && !streetNpcContact) ||
                     IsCleanupCollider(hit) ||
-                    (hit.isTrigger && !IsToolContactTrigger(hit)))
+                    (hit.isTrigger && !streetNpcContact &&
+                        !IsToolContactTrigger(hit)))
                 {
                     continue;
                 }
@@ -685,6 +698,66 @@ internal static class PhysicalToolGestures
             hit.GetComponentInParent<CustomerHelper>() != null ||
             hit.GetComponentInParent<OnlineOrderCustomer>() != null ||
             (hit.gameObject.layer == 18 && hit.name == "Variants");
+    }
+
+    private static void UpdateStreetNpcContacts(bool enabled)
+    {
+        if (_streetNpcProxiesEnabled == enabled &&
+            Time.unscaledTime < _nextStreetNpcContactRefreshAt)
+        {
+            return;
+        }
+        _streetNpcProxiesEnabled = enabled;
+        _nextStreetNpcContactRefreshAt = Time.unscaledTime + 0.5f;
+        if (!NPCTrafficManager.HasInstance)
+        {
+            return;
+        }
+        NPCTrafficManager traffic = NPCTrafficManager.Instance;
+        if (traffic == null || traffic.ActiveNPCs == null)
+        {
+            return;
+        }
+        for (int i = 0; i < traffic.ActiveNPCs.Count; ++i)
+        {
+            WaypointNavigator navigator = traffic.ActiveNPCs[i];
+            NPC npc = navigator == null ? null : navigator.M_Npc;
+            if (npc == null)
+            {
+                continue;
+            }
+            Transform proxy = npc.transform.Find(StreetNpcBatContactName);
+            if (proxy == null && enabled)
+            {
+                CapsuleCollider original = npc.GetComponent<CapsuleCollider>();
+                if (original == null || original.enabled)
+                {
+                    continue;
+                }
+                GameObject contact = new(StreetNpcBatContactName);
+                // The game's Placing Mode layer has no physics collision pairs,
+                // but explicit overlap queries still see it. This keeps the
+                // contact out of pedestrian movement and native hit masks.
+                contact.layer = 19;
+                proxy = contact.transform;
+                proxy.SetParent(npc.transform, false);
+                CapsuleCollider capsule = contact.AddComponent<CapsuleCollider>();
+                capsule.center = original.center;
+                capsule.radius = original.radius;
+                capsule.height = original.height;
+                capsule.direction = original.direction;
+                capsule.isTrigger = true;
+                Plugin.Logger.LogInfo($"[BatGesture] street NPC contact added to '{npc.name}'.");
+            }
+            if (proxy != null)
+            {
+                CapsuleCollider capsule = proxy.GetComponent<CapsuleCollider>();
+                if (capsule != null)
+                {
+                    capsule.enabled = enabled;
+                }
+            }
+        }
     }
 
     private static bool IsCleanupCollider(Collider hit)
@@ -844,12 +917,15 @@ internal static class PhysicalToolGestures
                 Vector3 normal = player.transform.InverseTransformDirection(
                     GetSurfaceNormal(surfaceCollider, center));
                 moving = SpongeMotion.Sample(localCenter, normal,
-                    0.015f, 0.008f);
+                    0.060f, 0.040f, 0.25f, 0.15f);
                 if (moving && !_spongeWipeLogged)
                 {
                     _spongeWipeLogged = true;
                     Plugin.Logger.LogInfo(
-                        "[SpongeGesture] surface wipe measured; grime not required.");
+                        "[SpongeGesture] surface wipe measured; grime not required; " +
+                        $"travel={SpongeMotion.LastTravel:F3}m; " +
+                        $"net={SpongeMotion.LastDisplacement:F3}m; " +
+                        $"duration={SpongeMotion.LastDuration:F3}s.");
                 }
             }
             else
