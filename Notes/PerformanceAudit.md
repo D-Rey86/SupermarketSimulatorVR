@@ -126,6 +126,18 @@ baseline while the regression is investigated.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
+- To measure the original desktop render after the two eye renders, commit
+  `5b53ae7` adds an aggregated `DesktopPipelineRender` CPU wall timer around
+  the existing `UniversalRenderPipeline.Render` call. It changes no render
+  decisions, scene state, UI, controls, settings, or native code. Release build
+  passed with zero warnings and errors. Installed managed SHA-256:
+  `9ED66705DB3037CE126C1E2C75C85DBB128F58651C4654A34FB85DFD47E32A04`.
+  The headset-verified detailed-timing DLL, native/loader DLLs, config, and
+  latest log are preserved at
+  `Builds/Checkpoints/PerformanceAuditStableAfterRegression-20260919`.
+  A headset visual/control check and gameplay log are pending. This timer is
+  CPU wall time, not GPU time; a GPU capture remains necessary before changing
+  desktop or eye rendering.
 
 ## Evidence and limits
 
@@ -134,7 +146,7 @@ baseline while the regression is investigated.
   `5C7FEEFC...EE05957FA8` and `122E3543...64AEDE84C`. That pre-audit log
   predated the managed cleanup and contained gesture diagnostics, so it was
   not a clean performance sample. The current installed managed DLL is the
-  verified detailed-timing checkpoint recorded above.
+  desktop-render timing candidate recorded above.
 - The active config and latest log show 175% eye resolution
   (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
   3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.
