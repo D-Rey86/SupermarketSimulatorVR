@@ -180,7 +180,7 @@ baseline while the regression is investigated.
   but that does not establish which live interaction component the mod cached.
   Keep the verified DLL installed; equipment selection needs diagnostic
   evidence before another optimization is tried.
-- A selection-only diagnostic candidate is now built but not installed. It
+- A selection-only diagnostic candidate is now installed for headset testing. It
   logs the existing equipment gate flags and canvas counts every two seconds,
   plus the selected canvas paths and whether computer exclusivity applied.
   It does not change panel selection, capture, rendering, settings, or input.
@@ -189,7 +189,9 @@ baseline while the regression is investigated.
   at `Builds/Checkpoints/PerformanceAuditSelectionDiagnostic-20260919`.
   This can locate where checkout/scale canvases are excluded if a regression
   recurs, but it cannot prove whether a captured tablet texture is black.
-  The installed verified DLL remains `BDB1F7DE...719875D`.
+  The previously verified DLL `BDB1F7DE...719875D` remains preserved at
+  `Builds/Checkpoints/PerformanceAuditStableAfterRegression-20260919`.
+  The diagnostic has not yet been headset-verified.
 
 ## Evidence and limits
 
