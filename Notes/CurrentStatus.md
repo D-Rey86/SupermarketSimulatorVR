@@ -1,6 +1,6 @@
 # Supermarket Simulator VR — Current Status
 
-Last updated: September 15, 2026
+Last updated: September 18, 2026
 
 This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
@@ -10,9 +10,10 @@ or regression history behind a system is needed.
 
 - Git repository: `C:\Projects\SupermarketSimulatorVR`
 - Stable baseline branch: `master`
-- Active development branch: `development`
+- Integration branch: `development`
+- Completed feature branch: `codex/misc-fixes`
 - Accepted pre-menu UI milestone: merge commit `8c2f01b`
-- Accepted VR settings-menu milestone: current tested merge on `master`
+- Accepted miscellaneous-fixes milestone: September 18 headset-verified merge
 - No Git remote is configured; all history is local.
 - Steam app: Supermarket Simulator (`2670630`)
 - Installed game directory:
@@ -23,14 +24,18 @@ or regression history behind a system is needed.
   `C:\Program Files\Virtual Desktop Streamer\OpenXR\virtualdesktop-openxr.json`
 - Runtime: VirtualDesktopXR through Virtual Desktop, tested at 90 Hz.
 
-The last headset-verified binaries are:
+The current deployed binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
-  `558BD74E37AE0B34E10B7199192E2EC1C288D1F66C525F87AC3C46AAF43BA245`
+  `12D08513B9D63EB710B3167EBC29E763D5D3329D3D5EDAE36F84980D9872F738`
 - Native `SupermarketSimulatorVR.OpenXR.dll`:
   `122E3543253A001924F6DC89B785A6285D97C7BA978BDF15BDE7C0E64AEDE84C`
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
+
+All managed behavior was headset-verified immediately before the final
+diagnostics-only removal. The clean diagnostics-free Release build was
+hash-checked against the deployed DLL but was not relaunched before the merge.
 
 The previous SteamVR-verified native DLL (`43074E...4674`) and unchanged managed
 DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
@@ -50,7 +55,8 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 - Native OpenXR runtime/HMD/session/D3D11 probing works with SteamVR.
 - The game renders stable, upright stereo views with correct head tracking.
 - Head movement and frame pacing are smooth at the verified baseline.
-- Main menu, pause menu, tutorials, HUD, and gameplay UI render in the headset.
+- Main menu, pause menu, Settings, end-of-day, tutorials, HUD, and gameplay UI
+  render in the headset.
 - Headset eye buffers default to `2212x2352` per eye and can be configured from
   50-200%; Unity and OpenXR use matching dimensions after restart. HUD/Main Menu
   capture defaults to `1920x1080`, has its own 50-200% restart-applied scale,
@@ -71,9 +77,12 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
   checkout displays, and equipment screens.
 - Main menu, pause menu, tutorial dialogs, and in-world screen controls accept
   laser clicks.
-- Pause-menu laser interaction remains on the game's validated screen-overlay
-  raycast path; it is isolated from the fixed-resolution HUD/Main Menu capture
-  surface.
+- Pause-menu rendering now uses the fixed 16:9 capture panel. The visual menu,
+  raycast coordinates, and white reticle share the same layout, eliminating the
+  scale-dependent pointer offset seen with direct portrait eye-texture layout.
+- Main menu, end-of-day, pause, and Settings screens show the laser reticle.
+  Settings opens directly from Pause in the headset at the correct scale, and
+  its dropdowns support controller selection and scrolling.
 - Price tags open the price dialog. Its VR keypad edits and commits prices.
 - Checkout supports product scanning, cash/card handoff, making and removing
   change, cash approval, card-terminal entry, decimal entry, and card approval.
@@ -84,8 +93,11 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 - The computer capture uses `2048x2048`; other captured checkout/scale equipment
   panels use `1024x1024`. Physical testing found both clear and performance
   remained approximately 89-90 Hz.
-- Computer scrolling is gradual. Market, Management, and Pricing filters use a
+- Computer scrolling uses the faster accepted rate. Market, Management, and Pricing filters use a
   popup-free selector that does not leave the computer input locked.
+- Computer text fields open a compact VR keyboard near the bottom of the view.
+  The dominant laser types and drags it, edits appear immediately, and its
+  capture/pointer path is stable in both eyes without highlight blinking.
 
 ### VR settings menu
 
@@ -100,7 +112,9 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
   separation. TAA is applied to the world while UI is composited afterward to
   remain sharp.
 - Controls provides Smooth/Snap turning, 15/30/45/90-degree snap angles,
-  Smooth/Teleport movement, and Left/Right dominant hand.
+  adjustable smooth-turn sensitivity, Smooth/Teleport movement, Left/Right
+  dominant hand, and a live -75 to +75 cm Height Adjustment directly below
+  Dominant Hand.
 - Teleport uses the dominant laser while the left stick is held forward and
   commits on release. Ground layers, slope, and player clearance are validated.
 - Dominant Hand owns the only visible selectable laser, UI/world interaction,
@@ -113,15 +127,32 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 ### Locomotion, items, tools, and equipment
 
 - HMD-relative analog locomotion, sprint, jump, and smooth turning work.
-- Boxes can be picked up, opened/closed, stocked one product at a time, dropped,
-  and picked up again without losing general interaction.
+- Boxes attach to the left controller correctly on the first day as well as
+  after day transitions. They can be picked up, opened/closed, stocked one
+  product at a time, dropped, and picked up again without losing interaction.
 - Stocking targets the shelf slot indicated by the dominant-controller laser.
+- Closed and open boxes target the exact storage-rack slot indicated by the
+  laser instead of falling back to a middle shelf.
+- Crates take the product indicated by the dominant laser with left grip,
+  including dropped/stolen products when the game's native target is valid.
 - Held objects and boxes follow the laser in placement mode.
 - Trash can be collected repeatedly and disposed of; B exits trash-bag mode.
 - Bat, crate, tablet, scanner, sponge, mop, paper bag, and online-ordering paper
   render in VR. Their assigned hand attachments work.
-- Mop cleaning works.
-- Tablet and scanner have baked user-calibrated orientations.
+- The mop has a baked controller offset, reaches the floor, is constrained from
+  visibly penetrating valid ground, and requires repeated scrub strokes rather
+  than cleaning dirt instantly.
+- Tablet and scanner have baked user-calibrated orientations. Their native
+  displays are mirrored onto controller-following VR panels; the mirrors exist
+  only while the corresponding device is active.
+- Tablet controls use dominant trigger to add the aimed item, nondominant
+  trigger to remove it, and X to purchase the order. Its cart display updates
+  with the native cart contents.
+- With the scanner open, holding left grip modifies dominant-trigger add to the
+  game's native x5 action and nondominant-trigger remove to five bounded native
+  removals.
+- Right-stick click opens a pending wholesale offer without interfering with
+  the L3+R3 VR-menu/end-day chord.
 - Holding the dominant trigger for 0.35 seconds while targeting movable equipment
   enters the game's native furniture-placement mode without activating the
   equipment's normal short-click action.
@@ -137,15 +168,15 @@ Names below use the Oculus/Quest-style layout exposed through OpenXR.
 | --- | --- | --- |
 | Left stick | HMD-relative movement | Teleport: hold forward to aim and release; menu: navigate rows |
 | Left-stick click | Sprint while held | With right-stick click: hold 0.70 s for VR menu, short press ends day |
-| X | Drop held object / enter placement mode | None |
+| X | Drop held object / enter placement mode | Tablet: purchase order |
 | Y | Hold Tool Wheel; release to equip | Point at/use a checkout: open or close it |
-| Left grip | Take shelf product into an open box | Placement: rotate counterclockwise; menu: previous category |
+| Left grip | Take shelf product into an open box or aimed product into a crate | Scanner: hold with dominant trigger for native x5 add, or with nondominant trigger for five bounded removals; placement: rotate counterclockwise; menu: previous category |
 | Right stick | Smooth or snap turning | Menu: adjust value; Tool Wheel selection; computer scroll/filter navigation |
-| Right-stick click | No independent action | With left-stick click: hold 0.70 s for VR menu, short press ends day |
+| Right-stick click | Open a waiting wholesale offer | With left-stick click: hold 0.70 s for VR menu, short press ends day |
 | A | Jump | Menu: activate reset; checkout: approve cash or card transaction |
 | B | Toggle pause menu | Back out of active station/computer/trash interaction |
-| Dominant trigger | Aim, click, interact, scan, take/give payment, use tools | Placement: confirm; hold movable equipment to place it |
-| Nondominant trigger | Open or close a held box | With dominant trigger: take back aimed change |
+| Dominant trigger | Aim, click, interact, scan, take/give payment, use tools | Tablet: add aimed item to cart; placement: confirm; hold movable equipment to place it |
+| Nondominant trigger | Open or close a held box | Tablet: remove aimed item from cart; with dominant trigger: take back aimed change |
 | Right grip | Throw held object | Placement: rotate clockwise; menu: next category |
 
 Additional context:
@@ -165,10 +196,15 @@ Additional context:
   runtimes will be selected through the same loader path when active, provided
   they expose the mod's required primary-stereo HMD and D3D11 extension. They
   remain individually untested; SteamVR retains its earlier physical baseline.
-- Bat and mop attachment positions were not reliably preserved by the temporary
-  runtime calibration system. The user chose to defer this because both tools
-  are usable. Do not resume calibration without first tracing the baked/runtime
-  transform ownership and preserving the current verified gameplay baseline.
+- Tree and hedge foliage uses the game's camera-facing billboard shader, so
+  some leaves shift slightly with head movement. Replacing it with fixed URP/Lit
+  geometry removed the motion but made vegetation unacceptably sparse; that
+  experiment was fully reverted. Preserve the original foliage unless a future
+  fix retains the billboard shader's density without camera-relative motion.
+- The scanner display uses a VR-only copy of the native screen because the
+  original world-space Canvas appears on the monitor but is not submitted by
+  the custom stereo eye path. Its small render/capture overhead exists only
+  while the scanner is out and was accepted by the user.
 - Raising the HUD capture from `1920x1080` to `2560x1440` produced no visible
   clarity improvement and was reverted. Future HUD readability work should use
   an explicit VR-menu scale/readability option or investigate an OpenXR
@@ -194,8 +230,8 @@ Additional context:
 - `ModPlugin/SupermarketSimulatorVR/GameplayVrBinding.cs`
   owns gameplay input mapping and narrowly scoped Harmony patches for rays and
   interaction lifecycles.
-- `ModPlugin/SupermarketSimulatorVR/NativeOpenXRProbe.cs`
-  is the managed P/Invoke surface for the native bridge.
+- `ModPlugin/SupermarketSimulatorVR/VrVirtualKeyboard.cs` owns the generated,
+  draggable VR keyboard and native TMP input-field synchronization.
 - `NativeOpenXR/OpenXRProbe.cpp`
   owns OpenXR loader/runtime/session setup, frame submission, swapchains,
   controller actions, and native D3D11 transfer/flip work.
@@ -256,11 +292,15 @@ Copy-Item -LiteralPath 'Builds\openxr_loader.dll' -Destination 'H:\Games\Steam\s
 The native copy command is included for future native changes; do not run it
 for managed-only work.
 
-## Runtime diagnostics
+## Runtime logging
 
 - Primary BepInEx runtime log:
   `H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\LogOutput.log`
-- Look for tagged entries such as `[OpenXR]`, `[Stereo]`, `[ControllerUI]`,
+- The release plugin retains concise startup, state-transition, and error logs.
+  Development-only scene scanners, graphics inventory probes, interaction
+  lifecycle patches, raycast dumps, equipment-display traces, and render-timing
+  telemetry are not compiled into the final managed DLL.
+- Look for operational tags such as `[OpenXR]`, `[Stereo]`, `[ControllerUI]`,
   `[GameplayVR]`, `[CheckoutVR]`, `[PlacementVR]`, and `[FurnitureVR]`.
 - RenderDoc helper scripts live under `Tools/`; captures and generated summaries
   are intentionally ignored by Git.
@@ -273,7 +313,7 @@ for managed-only work.
 Use this when starting a separate Codex chat:
 
 > Continue the Supermarket Simulator VR mod from `Notes/CurrentStatus.md`.
-> Treat the accepted VR settings-menu merge and the verified installed DLL
+> Treat the accepted September 18 miscellaneous-fixes merge and verified DLL
 > hashes as the rollback baseline. Work on `development`, diagnose before
 > changing code,
 > preserve validated rendering and controls, build and deploy only the changed
