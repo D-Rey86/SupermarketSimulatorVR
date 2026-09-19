@@ -28,6 +28,7 @@ internal static class PerformanceAuditTiming
         StereoInstancedRender,
         StereoCameraRender,
         StereoUiComposite,
+        DesktopPipelineRender,
         ToolGestures,
         Count
     }
