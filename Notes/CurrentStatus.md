@@ -1,6 +1,6 @@
 # Supermarket Simulator VR — Current Status
 
-Last updated: September 18, 2026
+Last updated: September 19, 2026
 
 This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
@@ -12,6 +12,7 @@ or regression history behind a system is needed.
 - Stable baseline branch: `master`
 - Integration branch: `development`
 - Completed feature branch: `codex/misc-fixes`
+- Completed physical-tool branch: `codex/gestures` (merged into `development`)
 - Accepted pre-menu UI milestone: merge commit `8c2f01b`
 - Accepted miscellaneous-fixes milestone: September 18 headset-verified merge
 - No Git remote is configured; all history is local.
@@ -27,15 +28,18 @@ or regression history behind a system is needed.
 The current deployed binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
-  `29EA03672FE312CC6FD9E7E598D6ACBE4E061914B82C4E4E5801773F5C6E5FAC`
+  `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`
 - Native `SupermarketSimulatorVR.OpenXR.dll`:
   `122E3543253A001924F6DC89B785A6285D97C7BA978BDF15BDE7C0E64AEDE84C`
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
-All managed behavior was headset-verified immediately before the final
-diagnostics-only removal. The clean diagnostics-free Release build was
-hash-checked against the deployed DLL but was not relaunched before the merge.
+The physical bat, sponge, and mop behavior was headset-verified on the
+pre-cleanup managed DLL (`419AB12E...EFE6F8A`). The cleanup removes only the
+gesture contact probe and measurement logs; its Release build was hash-checked
+against the deployed DLL but was not relaunched in the headset before merge.
+The accepted pre-cleanup DLL is preserved under
+`Builds/Checkpoints/GesturesAcceptedPreCleanup-20260919`.
 
 The previous SteamVR-verified native DLL (`43074E...4674`) and unchanged managed
 DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
@@ -139,9 +143,17 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 - Trash can be collected repeatedly and disposed of; B exits trash-bag mode.
 - Bat, crate, tablet, scanner, sponge, mop, paper bag, and online-ordering paper
   render in VR. Their assigned hand attachments work.
+- The bat's visible striking section contacts walls, objects, indoor NPCs, and
+  outside pedestrians. A physical swing triggers the game's native hit action
+  for customers and shoplifters only; employees and outside pedestrians have
+  visual contact without a hit reaction.
+- The sponge stays visible and contacts clean or dirty windows. Wiping the
+  surface drives native cleaning when grime is present. Its accepted motion
+  threshold is 6 cm travel and 4 cm net displacement over 0.25 seconds.
 - The mop has a baked controller offset, reaches the floor, is constrained from
-  visibly penetrating valid ground, and requires repeated scrub strokes rather
-  than cleaning dirt instantly.
+  visibly penetrating valid ground, and cleans dirty spots after a normal
+  floor stroke (8 cm travel and 5 cm net displacement over 0.25 seconds).
+- The original tool right-trigger actions remain available alongside gestures.
 - Tablet and scanner have baked user-calibrated orientations. Their native
   displays are mirrored onto controller-following VR panels; the mirrors exist
   only while the corresponding device is active.
@@ -230,6 +242,11 @@ Additional context:
 - `ModPlugin/SupermarketSimulatorVR/GameplayVrBinding.cs`
   owns gameplay input mapping and narrowly scoped Harmony patches for rays and
   interaction lifecycles.
+- `ModPlugin/SupermarketSimulatorVR/PhysicalToolGestures.cs` owns bat and sponge
+  visible contact constraints and physical bat, sponge, and mop actions. It is
+  compiled into the managed plugin; no separate gesture asset is installed.
+- `Notes/GesturesPlan.md` records the gesture investigation, rejected
+  candidates, headset results, and accepted thresholds.
 - `ModPlugin/SupermarketSimulatorVR/VrVirtualKeyboard.cs` owns the generated,
   draggable VR keyboard and native TMP input-field synchronization.
 - `NativeOpenXR/OpenXRProbe.cpp`
@@ -313,7 +330,7 @@ for managed-only work.
 Use this when starting a separate Codex chat:
 
 > Continue the Supermarket Simulator VR mod from `Notes/CurrentStatus.md`.
-> Treat the accepted September 18 miscellaneous-fixes merge and verified DLL
+> Treat the accepted September 19 physical-tools merge and verified DLL
 > hashes as the rollback baseline. Work on `development`, diagnose before
 > changing code,
 > preserve validated rendering and controls, build and deploy only the changed

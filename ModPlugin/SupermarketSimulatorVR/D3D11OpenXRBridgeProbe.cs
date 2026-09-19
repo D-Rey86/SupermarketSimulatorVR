@@ -1445,6 +1445,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             Quaternion.identity);
 
         ProcessAttachmentCalibration();
+        PhysicalToolGestures.Process(player, bat, mop, sponge);
     }
 
     private void ProcessAttachmentCalibration()
@@ -1688,9 +1689,24 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
 
         Bounds contactBounds = contactRenderer.bounds;
-        Vector3 rayOrigin = contactBounds.center +
-            Vector3.up * (contactBounds.extents.y + 2f);
-        float rayDistance = contactBounds.size.y + 4f;
+        // GroundLayers also contains the store ceiling (its tiles are named
+        // Floor_4x4m). A ray begun above the mop head can hit that ceiling
+        // first and lift the entire mop roughly three meters. Begin at the
+        // player's eye height, which is above the walking surface and below
+        // the ceiling on the same store level.
+        Camera gameplayCamera = _timingMainCamera != null
+            ? _timingMainCamera
+            : Camera.main;
+        if (gameplayCamera == null)
+        {
+            return;
+        }
+        Vector3 rayOrigin = new Vector3(
+            contactBounds.center.x,
+            gameplayCamera.transform.position.y,
+            contactBounds.center.z);
+        float rayDistance = Mathf.Max(2.5f,
+            gameplayCamera.transform.position.y - player.transform.position.y + 1f);
         if (!Physics.Raycast(
             rayOrigin,
             Vector3.down,

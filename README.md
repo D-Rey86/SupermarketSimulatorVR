@@ -10,3 +10,6 @@ chronological investigation remains in
 
 The planned runtime-neutral OpenXR/VDXR work has its own focused handoff in
 [Notes/VDXRMigrationPlan.md](Notes/VDXRMigrationPlan.md).
+
+The physical bat, sponge, and mop interaction history and accepted behavior
+are recorded in [Notes/GesturesPlan.md](Notes/GesturesPlan.md).
