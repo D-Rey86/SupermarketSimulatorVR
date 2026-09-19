@@ -69,8 +69,13 @@ candidate is now installed for A/B validation.
   created UI. It adds layer/restore timing around that path. Built and
   deployed managed SHA-256:
   `4F523B2DD61CA50542BDFE41EE29E5CEF465DBEC4B73A2D29863BE1E9F677C84`.
-  Release build: zero warnings and errors. Headset visual and timing A/B is
-  pending; the expected improvement is a hypothesis.
+  The user then clarified that they wanted to continue this original sequence
+  after asking about its gameplay scope. The same source tree was rebuilt and
+  reinstalled with hash
+  `DE0A9657AC6D8FC4975E10A86035865741037E7F244F9498E9AEA515D74204B6`.
+  The rebuild had zero warnings and errors and the installed hash matches it.
+  Headset visual and timing A/B is pending; the expected improvement is a
+  hypothesis.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.

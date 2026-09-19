@@ -37,7 +37,7 @@ The accepted baseline binaries are:
 Performance-audit note (September 19): the installed managed DLL is temporarily
 replaced with the equipment-capture optimization candidate from
 `codex/performance-audit`, SHA-256
-`4F523B2DD61CA50542BDFE41EE29E5CEF465DBEC4B73A2D29863BE1E9F677C84`.
+`DE0A9657AC6D8FC4975E10A86035865741037E7F244F9498E9AEA515D74204B6`.
 The three DLLs and VR config preceding this experiment are preserved under
 `Builds/Checkpoints/PerformanceAuditBaseline-20260919`. The accepted managed
 hash above remains the rollback baseline. The first timing build and its
