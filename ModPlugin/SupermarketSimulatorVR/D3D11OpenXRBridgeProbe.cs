@@ -194,6 +194,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private readonly List<Canvas> _worldSpaceCanvasPanelCandidates = new();
     private readonly HashSet<int> _worldSpaceCanvasPanelSeenIds = new();
     private readonly List<int> _worldSpaceCanvasPanelStaleIds = new();
+    private float _nextTabletPanelGeometryAt;
+    private int _tabletPanelGeometrySamples;
     private GameObject _gameplayUiCaptureCameraObject;
     private Camera _gameplayUiCaptureCamera;
     private RenderTexture _gameplayUiTexture;
@@ -4914,7 +4916,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             return;
         }
 
-        bool scannerPanel = IsScannerCanvasPath(GetTransformPath(canvas.transform));
+        string canvasPath = GetTransformPath(canvas.transform);
+        bool scannerPanel = IsScannerCanvasPath(canvasPath);
+        bool tabletPanel = IsTabletCanvasPath(canvasPath);
         RectTransform scannerScreen = scannerPanel
             ? canvas.transform.Find("Scanner Screen")?.GetComponent<RectTransform>()
             : null;
@@ -5001,6 +5005,45 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         panel.GameObject.transform.localScale =
             new Vector3(worldWidth, worldHeight, 1f);
         panel.GameObject.SetActive(true);
+
+        if (tabletPanel && _tabletPanelGeometrySamples < 40 &&
+            Time.unscaledTime >= _nextTabletPanelGeometryAt)
+        {
+            _nextTabletPanelGeometryAt = Time.unscaledTime + 0.5f;
+            ++_tabletPanelGeometrySamples;
+            RectTransform tabletScreen = canvas.transform.Find("Tablet Screen")
+                ?.GetComponent<RectTransform>();
+            if (tabletScreen == null)
+            {
+                Plugin.Logger.LogWarning(
+                    "[TabletPanelGeometry] tabletScreenFound=false.");
+            }
+            else
+            {
+                Rect rect = tabletScreen.rect;
+                Vector3 screenCenter = tabletScreen.TransformPoint(
+                    new Vector3(rect.center.x, rect.center.y, 0f));
+                float screenWidth = Vector3.Distance(
+                    tabletScreen.TransformPoint(new Vector3(rect.xMin, rect.center.y, 0f)),
+                    tabletScreen.TransformPoint(new Vector3(rect.xMax, rect.center.y, 0f)));
+                float screenHeight = Vector3.Distance(
+                    tabletScreen.TransformPoint(new Vector3(rect.center.x, rect.yMin, 0f)),
+                    tabletScreen.TransformPoint(new Vector3(rect.center.x, rect.yMax, 0f)));
+                Vector3 delta = panel.GameObject.transform.position - screenCenter;
+                float planeAlignment = Mathf.Abs(Vector3.Dot(
+                    panel.GameObject.transform.forward, tabletScreen.forward));
+                Plugin.Logger.LogInfo(
+                    $"[TabletPanelGeometry] sample={_tabletPanelGeometrySamples} " +
+                    $"screenLocalDeltaMeters=({Vector3.Dot(delta, tabletScreen.right):F4}," +
+                    $"{Vector3.Dot(delta, tabletScreen.up):F4}," +
+                    $"{Vector3.Dot(delta, tabletScreen.forward):F4}) " +
+                    $"panelMeters=({worldWidth:F4},{worldHeight:F4}) " +
+                    $"screenMeters=({screenWidth:F4},{screenHeight:F4}) " +
+                    $"planeAlignment={planeAlignment:F4} " +
+                    $"cachedLocalCenter={panel.LocalCenter} " +
+                    $"cachedLocalSize=({panel.LocalWidth:F4},{panel.LocalHeight:F4}).");
+            }
+        }
 
         if (Time.unscaledTime < panel.NextCaptureAt)
         {
