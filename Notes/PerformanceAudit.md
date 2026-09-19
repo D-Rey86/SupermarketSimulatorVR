@@ -4,11 +4,11 @@ Branch: `codex/performance-audit` from `f1250a6`. The initial report was a
 read-only source and history audit. The first CPU-timing candidate was tested
 in the headset; the user reported no visual or control change. A finer timing
 candidate was also tested in the headset without a reported visual or
-control change. The first measured optimization lowered the overlay work but
-had no noticeable overall performance gain for the user. An equipment-capture
-candidate is now installed for A/B validation.
+control change. The first measured optimization lowered overlay work but had
+no noticeable overall performance gain for the user. The subsequent equipment
+capture candidate was rolled back after black checkout and scale screens.
 
-## Current diagnostic candidate
+## Measurements and experiments
 
 - The first candidate added aggregated ten-second CPU wall timings for overlay
   capture and canvas updates, pointer raycast preparation, equipment captures,
@@ -57,32 +57,29 @@ candidate is now installed for A/B validation.
   Gameplay overlay capture averaged 5.03 ms over 6,436 samples, down from
   5.79 ms over 5,380 samples in the prior detailed run. Layer application
   fell from 1.15 to 0.70 ms; total restore from 1.52 to 1.20 ms. The camera
-  render stayed about 2.1 ms. This is a real local gain with variable scene
-  workload, and is retained as a small accepted improvement. Its DLL and log
-  are preserved at
+  render stayed about 2.1 ms. This is a measured local gain across differing
+  gameplay samples and is retained as a small verified improvement. Its DLL
+  and log are preserved at
   `Builds/Checkpoints/PerformanceAuditOverlayLayerAccepted-20260919`.
-- The second optimization candidate reuses per-panel arrays for temporary
-  equipment layer/camera state and caches each `GameObject` during the live
-  hierarchy traversal. It writes a layer only when the current value differs
-  and restores precisely the objects/canvases prepared in the capture. It
-  still fetches the current descendants each time, preserving dynamically
-  created UI. It adds layer/restore timing around that path. Built and
-  deployed managed SHA-256:
-  `4F523B2DD61CA50542BDFE41EE29E5CEF465DBEC4B73A2D29863BE1E9F677C84`.
-  The user then clarified that they wanted to continue this original sequence
-  after asking about its gameplay scope. The same source tree was rebuilt and
-  reinstalled with hash
+- The next candidate reused per-panel arrays for temporary equipment layer
+  and camera state and skipped redundant layer writes. It still traversed the
+  live hierarchy on every capture. Rebuilt and installed managed SHA-256:
   `DE0A9657AC6D8FC4975E10A86035865741037E7F244F9498E9AEA515D74204B6`.
-  The rebuild had zero warnings and errors and the installed hash matches it.
-  Headset visual and timing A/B is pending; the expected improvement is a
-  hypothesis.
+  The user reported black checkout and scale screens; they did not check the
+  tablet or scanner, and the computer worked. The failed DLL and log are
+  preserved at
+  `Builds/Checkpoints/PerformanceAuditEquipmentBlackScreens-20260919`.
+  The game was closed and the installed managed DLL was immediately restored
+  from the verified overlay checkpoint; its SHA-256 matches `102B8D8A...74BE4`.
+  Source was reverted as well. A baseline retest of checkout and scale is
+  pending. The failed log contains only a computer equipment-panel creation,
+  while the prior verified run created checkout and scale panels. No equipment
+  capture exception was logged. The candidate changed code after panel
+  selection, so the current evidence does not establish why those panels were
+  absent. Do not retry this optimization until that discrepancy is diagnosed.
 - The preceding installed managed/native/loader DLLs and VR config are backed
   up at `Builds/Checkpoints/PerformanceAuditBaseline-20260919`; the accepted
   managed rollback hash is `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
-- Keep the overlay checkpoint for rollback. Do not treat the equipment
-  candidate as accepted until the same computer/checkout scenarios show a
-  meaningful timing gain with unchanged visuals and controls. Restore the
-  overlay checkpoint immediately if it fails.
 
 ## Evidence and limits
 
@@ -91,7 +88,7 @@ candidate is now installed for A/B validation.
   `5C7FEEFC...EE05957FA8` and `122E3543...64AEDE84C`. That pre-audit log
   predated the managed cleanup and contained gesture diagnostics, so it was
   not a clean performance sample. The current installed managed DLL is the
-  optimization candidate recorded above.
+  verified overlay optimization recorded above.
 - The active config and latest log show 175% eye resolution
   (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
   3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.

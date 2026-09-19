@@ -34,23 +34,25 @@ The accepted baseline binaries are:
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
-Performance-audit note (September 19): the installed managed DLL is temporarily
-replaced with the equipment-capture optimization candidate from
+Performance-audit note (September 19): the installed managed DLL is the
+headset-tested overlay-layer optimization from
 `codex/performance-audit`, SHA-256
-`DE0A9657AC6D8FC4975E10A86035865741037E7F244F9498E9AEA515D74204B6`.
+`102B8D8A5EDAB6F67CBF003521D7912E273EDD3609073DA9539DC5931EE74BE4`.
 The three DLLs and VR config preceding this experiment are preserved under
-`Builds/Checkpoints/PerformanceAuditBaseline-20260919`. The accepted managed
-hash above remains the rollback baseline. The first timing build and its
+`Builds/Checkpoints/PerformanceAuditBaseline-20260919`. The pre-audit managed
+hash above remains an earlier rollback point. The first timing build and its
 headset log are preserved at
 `Builds/Checkpoints/PerformanceAuditFirstTiming-20260919`; the user reported
 no visual or control change. The finer timing build and log are preserved at
 `Builds/Checkpoints/PerformanceAuditDetailedTiming-20260919`, also tested
-without a visual or control change. The installed optimization candidate still
-needs headset A/B validation; native DLL and loader remain unchanged. The
-prior overlay-layer candidate was headset-tested without visual issues and
-reduced overlay capture from 5.79 to 5.03 ms on average, though the user saw
-no noticeable overall performance gain. It is preserved at
-`Builds/Checkpoints/PerformanceAuditOverlayLayerAccepted-20260919`. See
+without a visual or control change. The overlay optimization was headset-tested
+without visual or control issues and reduced measured overlay capture from
+5.79 to 5.03 ms on average; the user saw no noticeable overall performance
+gain. An equipment-capture optimization was subsequently tested, but the user
+reported black checkout and scale screens. That build and log are preserved at
+`Builds/Checkpoints/PerformanceAuditEquipmentBlackScreens-20260919`; its
+source and installed DLL were rolled back to the overlay checkpoint. Baseline
+retest of checkout and scale is pending. Native DLL and loader are unchanged. See
 `PerformanceAudit.md`.
 
 The physical bat, sponge, and mop behavior was headset-verified on the

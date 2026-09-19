@@ -45,10 +45,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         internal Vector3 LocalCenter;
         internal float LocalWidth;
         internal float LocalHeight;
-        internal GameObject[] CaptureLayerObjects = Array.Empty<GameObject>();
-        internal int[] CaptureOriginalLayers = Array.Empty<int>();
-        internal Camera[] CaptureOriginalCameras = Array.Empty<Camera>();
-        internal float[] CaptureOriginalPlaneDistances = Array.Empty<float>();
     }
 
     private const string NativeLibraryName = "SupermarketSimulatorVR.OpenXR.dll";
@@ -5022,52 +5018,27 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             ? canvas.transform.parent
             : canvas.transform;
         Transform[] descendants = captureRoot.GetComponentsInChildren<Transform>(true);
+        int[] originalLayers = new int[descendants.Length];
         Canvas[] captureCanvases = captureRoot.GetComponentsInChildren<Canvas>(true);
-        if (panel.CaptureLayerObjects.Length < descendants.Length)
-        {
-            panel.CaptureLayerObjects = new GameObject[descendants.Length];
-            panel.CaptureOriginalLayers = new int[descendants.Length];
-        }
-        if (panel.CaptureOriginalCameras.Length < captureCanvases.Length)
-        {
-            panel.CaptureOriginalCameras = new Camera[captureCanvases.Length];
-            panel.CaptureOriginalPlaneDistances = new float[captureCanvases.Length];
-        }
-        GameObject[] layerObjects = panel.CaptureLayerObjects;
-        int[] originalLayers = panel.CaptureOriginalLayers;
-        Camera[] originalCameras = panel.CaptureOriginalCameras;
-        float[] originalPlaneDistances = panel.CaptureOriginalPlaneDistances;
+        Camera[] originalCameras = new Camera[captureCanvases.Length];
+        float[] originalPlaneDistances = new float[captureCanvases.Length];
         PerformanceAuditTiming.Record(
             PerformanceAuditTiming.Phase.EquipmentHierarchy,
             hierarchyStarted);
         Camera captureCamera = _gameplayUiCaptureCamera;
         RenderTexture previousActiveTexture = RenderTexture.active;
         bool previousSuppressPipelineHooks = _suppressPipelineHooks;
-        int preparedLayerCount = 0;
-        int preparedCanvasCount = 0;
         try
         {
-            long layerStarted = PerformanceAuditTiming.Start();
             for (int index = 0; index < descendants.Length; ++index)
             {
-                GameObject layerObject = descendants[index].gameObject;
-                layerObjects[index] = layerObject;
-                int originalLayer = layerObject.layer;
-                originalLayers[index] = originalLayer;
-                preparedLayerCount = index + 1;
-                if (originalLayer != VrUiLayer)
-                {
-                    layerObject.layer = VrUiLayer;
-                }
+                originalLayers[index] = descendants[index].gameObject.layer;
+                descendants[index].gameObject.layer = VrUiLayer;
             }
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.EquipmentLayerChange,
-                layerStarted);
             for (int index = 0; index < captureCanvases.Length; ++index)
             {
                 originalCameras[index] = captureCanvases[index].worldCamera;
                 originalPlaneDistances[index] = captureCanvases[index].planeDistance;
-                preparedCanvasCount = index + 1;
                 captureCanvases[index].worldCamera = captureCamera;
             }
             captureCamera.enabled = false;
@@ -5099,11 +5070,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
         finally
         {
-            long restoreStarted = PerformanceAuditTiming.Start();
             _suppressPipelineHooks = previousSuppressPipelineHooks;
             captureCamera.targetTexture = null;
             RenderTexture.active = previousActiveTexture;
-            for (int index = 0; index < preparedCanvasCount; ++index)
+            for (int index = 0; index < captureCanvases.Length; ++index)
             {
                 if (captureCanvases[index] != null)
                 {
@@ -5111,19 +5081,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     captureCanvases[index].planeDistance = originalPlaneDistances[index];
                 }
             }
-            for (int index = 0; index < preparedLayerCount; ++index)
+            for (int index = 0; index < descendants.Length; ++index)
             {
-                GameObject layerObject = layerObjects[index];
-                if (layerObject != null &&
-                    layerObject.layer != originalLayers[index])
+                if (descendants[index] != null)
                 {
-                    layerObject.layer = originalLayers[index];
+                    descendants[index].gameObject.layer = originalLayers[index];
                 }
             }
             Canvas.ForceUpdateCanvases();
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.EquipmentRestore,
-                restoreStarted);
             PerformanceAuditTiming.Record(
                 PerformanceAuditTiming.Phase.EquipmentCapture,
                 equipmentStarted);
