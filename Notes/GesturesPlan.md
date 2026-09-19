@@ -248,3 +248,29 @@ asset structure. This explains why the mop's broad floor ray was straightforward
 while bat and sponge contact cannot be inferred from their render meshes or
 from cleanup grime alone. The raw-hit probe remains installed to confirm which
 colliders remain active at runtime before modifying contact behavior.
+
+## Corrected diagnosis after raw-hit run
+
+The raw-hit run disproved the earlier interpretation of zero world colliders:
+the physics methods returned positive hit counts, but every element read from
+the managed `Collider[]` remained null. Decompilation of the installed
+`UnityEngine.PhysicsModule` and `Il2CppInterop.Runtime` references showed why:
+`OverlapBoxNonAlloc`, `OverlapSphereNonAlloc`, and the other NonAlloc overloads
+take `Il2CppReferenceArray<Collider>` (or `Il2CppStructArray<RaycastHit>` for
+sweeps). Implicit conversion from a managed array creates a separate native
+array and copies its initial contents into it; it does not copy query results
+back. The failed gesture code made this same mistake in every contact query.
+The absence of contacts in those headset logs therefore says nothing reliable
+about the active window or wall colliders. The asset observations about some
+window meshes lacking their own collider remain true, but are not established
+as the cause of this failure. The previous paragraph's runtime conclusion is
+superseded by this diagnosis.
+
+The gesture candidate was restored with native IL2CPP arrays for both collider
+and sweep results. The read-only probe uses the same corrected array type. The
+verified right-trigger routes remain in place, and the now validated mop
+ceiling fix remains in place. The Release build completed with zero warnings
+and errors. Built and installed managed DLLs match SHA-256
+`260F25E9B9CC5840F2D1A5DE9EF8A638123C0C0834ABCD200FF83D47A00C746D`.
+Visible bat/sponge pose constraints and gesture actions still need headset
+validation; if they introduce a regression, restore the verified checkpoint.
