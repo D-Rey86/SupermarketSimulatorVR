@@ -167,6 +167,14 @@ baseline while the regression is investigated.
   gameplay sample, but it failed before recording with system profiling policy
   error `0xc5585011`. A status check confirmed WPR was not recording, no trace
   file was created, and the game and installed verified DLL were unchanged.
+- The active VirtualDesktopXR runtime has its own GPU timestamp path: its
+  [OpenXR frame implementation](https://github.com/mbucchia/VirtualDesktop-OpenXR/blob/main/virtualdesktop-openxr/frame.cpp)
+  measures application GPU work across `xrBeginFrame`/`xrEndFrame` and sends
+  `AppGpuTime` to Virtual Desktop. This is a potential headset-overlay source
+  for total app GPU time at the current resolution without modifying this mod.
+  It does not identify Unity eye, desktop, UI, or copy pass costs separately.
+  We have not yet confirmed which statistics the user's Virtual Desktop overlay
+  exposes or collected a sustained in-game GPU-time sample.
 - A read-only comparison of the preserved logs shows two distinct failure
   patterns. Both checkout/scale-black runs created only the computer capture
   panel; the matching working run created checkout, scale, tablet, and scanner
