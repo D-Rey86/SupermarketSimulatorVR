@@ -146,7 +146,9 @@ public sealed class VrSettingsMenu : MonoBehaviour
     private ConfigEntry<int> _stereoSeparationConfig;
     private ConfigEntry<string> _antiAliasingConfig;
     private ConfigEntry<string> _turningConfig;
+    private ConfigEntry<int> _smoothTurnSpeedConfig;
     private ConfigEntry<int> _snapAngleConfig;
+    private ConfigEntry<int> _heightOffsetConfig;
     private ConfigEntry<string> _movementConfig;
     private ConfigEntry<string> _dominantHandConfig;
     private MenuOption _currentResolutionOption;
@@ -162,7 +164,9 @@ public sealed class VrSettingsMenu : MonoBehaviour
     private MenuOption _uiVerticalPositionOption;
     private MenuOption _uiDistanceOption;
     private MenuOption _turningOption;
+    private MenuOption _smoothTurnSpeedOption;
     private MenuOption _snapAngleOption;
+    private MenuOption _heightOffsetOption;
     private MenuOption _movementOption;
     private MenuOption _dominantHandOption;
     private MenuOption _pictureResetOption;
@@ -214,7 +218,9 @@ public sealed class VrSettingsMenu : MonoBehaviour
     internal static int ConfiguredBrightnessPercent { get; private set; } = 100;
     internal static int ConfiguredStereoSeparationPercent { get; private set; } = 100;
     internal static VrTurnMode ConfiguredTurnMode { get; private set; } = VrTurnMode.Smooth;
+    internal static int ConfiguredSmoothTurnDegreesPerSecond { get; private set; } = 90;
     internal static int ConfiguredSnapAngleDegrees { get; private set; } = 45;
+    internal static int ConfiguredHeightOffsetCentimeters { get; private set; }
     internal static VrMovementMode ConfiguredMovementMode { get; private set; } =
         VrMovementMode.Smooth;
     internal static VrDominantHand ConfiguredDominantHand { get; private set; } =
@@ -328,6 +334,15 @@ public sealed class VrSettingsMenu : MonoBehaviour
             "Smooth",
             "Right-stick turning mode. Applied live.");
         ConfiguredTurnMode = ParseTurnMode(_turningConfig.Value);
+        _smoothTurnSpeedConfig = Plugin.Configuration.Bind(
+            "Controls",
+            "SmoothTurnDegreesPerSecond",
+            90,
+            new ConfigDescription(
+                "Maximum smooth-turn speed. Applied live.",
+                new AcceptableValueRange<int>(30, 240)));
+        ConfiguredSmoothTurnDegreesPerSecond = Mathf.Clamp(
+            _smoothTurnSpeedConfig.Value, 30, 240);
         _snapAngleConfig = Plugin.Configuration.Bind(
             "Controls",
             "SnapAngleDegrees",
@@ -336,6 +351,15 @@ public sealed class VrSettingsMenu : MonoBehaviour
                 "Angle applied by each snap-turn stick deflection. Applied live.",
                 new AcceptableValueList<int>(SnapAngles)));
         ConfiguredSnapAngleDegrees = NormalizeSnapAngle(_snapAngleConfig.Value);
+        _heightOffsetConfig = Plugin.Configuration.Bind(
+            "Controls",
+            "HeightOffsetCentimeters",
+            0,
+            new ConfigDescription(
+                "Vertical offset applied to the VR viewpoint and tracked hands. Applied live.",
+                new AcceptableValueRange<int>(-75, 75)));
+        ConfiguredHeightOffsetCentimeters = Mathf.Clamp(
+            _heightOffsetConfig.Value, -75, 75);
         _movementConfig = Plugin.Configuration.Bind(
             "Controls",
             "Movement",
@@ -431,6 +455,15 @@ public sealed class VrSettingsMenu : MonoBehaviour
         MenuCategory controls = AddCategory("CONTROLS");
         _turningOption = Choice("Turning", (int)ConfiguredTurnMode, "Smooth", "Snap");
         controls.Options.Add(_turningOption);
+        _smoothTurnSpeedOption = Slider(
+            "Turn Sensitivity",
+            ConfiguredSmoothTurnDegreesPerSecond,
+            30f,
+            240f,
+            10f,
+            "°/s");
+        _smoothTurnSpeedOption.DefaultValue = 90f;
+        controls.Options.Add(_smoothTurnSpeedOption);
         _snapAngleOption = Choice(
             "Snap Angle",
             SnapAngleIndex(ConfiguredSnapAngleDegrees),
@@ -451,6 +484,15 @@ public sealed class VrSettingsMenu : MonoBehaviour
             "Left",
             "Right");
         controls.Options.Add(_dominantHandOption);
+        _heightOffsetOption = Slider(
+            "Height Adjustment",
+            ConfiguredHeightOffsetCentimeters,
+            -75f,
+            75f,
+            5f,
+            " cm");
+        _heightOffsetOption.DefaultValue = 0f;
+        controls.Options.Add(_heightOffsetOption);
         _controlsResetOption = Action("Reset Control Settings");
         controls.Options.Add(_controlsResetOption);
 
@@ -1006,6 +1048,14 @@ public sealed class VrSettingsMenu : MonoBehaviour
             {
                 SetConfiguredUiDistance(option.Value);
             }
+            else if (option == _smoothTurnSpeedOption)
+            {
+                SetConfiguredSmoothTurnSpeed(Mathf.RoundToInt(option.Value));
+            }
+            else if (option == _heightOffsetOption)
+            {
+                SetConfiguredHeightOffset(Mathf.RoundToInt(option.Value));
+            }
         }
         else if (option.Kind == OptionKind.Choice || option.Kind == OptionKind.Presets)
         {
@@ -1082,7 +1132,9 @@ public sealed class VrSettingsMenu : MonoBehaviour
     private void ResetControlSettings()
     {
         SetConfiguredTurning(VrTurnMode.Smooth);
+        SetConfiguredSmoothTurnSpeed(90);
         SetConfiguredSnapAngle(45);
+        SetConfiguredHeightOffset(0);
         SetConfiguredMovement(VrMovementMode.Smooth);
         SetConfiguredDominantHand(VrDominantHand.Right);
         Plugin.Logger.LogInfo("[VRMenu] Control settings reset to defaults.");
@@ -1527,6 +1579,20 @@ public sealed class VrSettingsMenu : MonoBehaviour
         Plugin.Logger.LogInfo($"[VRTurning] mode={persisted}; apply=live.");
     }
 
+    private void SetConfiguredSmoothTurnSpeed(int degreesPerSecond)
+    {
+        degreesPerSecond = Mathf.Clamp(degreesPerSecond, 30, 240);
+        ConfiguredSmoothTurnDegreesPerSecond = degreesPerSecond;
+        _smoothTurnSpeedOption.Value = degreesPerSecond;
+        if (_smoothTurnSpeedConfig.Value != degreesPerSecond)
+        {
+            _smoothTurnSpeedConfig.Value = degreesPerSecond;
+            Plugin.Configuration.Save();
+        }
+        Plugin.Logger.LogInfo(
+            $"[VRSmoothTurn] speed={degreesPerSecond} degrees/second; apply=live.");
+    }
+
     private void SetConfiguredSnapAngle(int angleDegrees)
     {
         angleDegrees = NormalizeSnapAngle(angleDegrees);
@@ -1539,6 +1605,27 @@ public sealed class VrSettingsMenu : MonoBehaviour
         }
         Plugin.Logger.LogInfo(
             $"[VRSnapAngle] angle={angleDegrees} degrees; apply=live.");
+    }
+
+    private void SetConfiguredHeightOffset(int centimeters)
+    {
+        centimeters = Mathf.Clamp(centimeters, -75, 75);
+        ConfiguredHeightOffsetCentimeters = centimeters;
+        _heightOffsetOption.Value = centimeters;
+        if (_heightOffsetConfig.Value != centimeters)
+        {
+            _heightOffsetConfig.Value = centimeters;
+            Plugin.Configuration.Save();
+        }
+        bool appliedLive = D3D11OpenXRBridgeProbe.Active != null &&
+            D3D11OpenXRBridgeProbe.Active.TryApplyHeightOffset(centimeters);
+        if (!appliedLive)
+        {
+            _heightOffsetOption.Suffix = " cm   • RESTART REQUIRED";
+        }
+        Plugin.Logger.LogInfo(
+            $"[VRHeight] offset={centimeters}cm; " +
+            $"apply={(appliedLive ? "live" : "next-launch")}.");
     }
 
     private void SetConfiguredMovement(VrMovementMode mode)

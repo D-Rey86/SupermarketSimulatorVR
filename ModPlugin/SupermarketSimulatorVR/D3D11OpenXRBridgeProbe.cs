@@ -20,17 +20,6 @@ namespace SupermarketSimulatorVR;
 /// </summary>
 public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 {
-    private sealed class WorldSpaceCanvasMirror
-    {
-        internal CanvasRenderer Source;
-        internal GameObject GameObject;
-        internal MeshFilter MeshFilter;
-        internal MeshRenderer MeshRenderer;
-        internal Material Material;
-        internal int SourceMaterialId;
-        internal int SourceTextureId;
-    }
-
     private sealed class HeldToolAttachment
     {
         internal Transform Target;
@@ -41,6 +30,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         internal Vector3 OriginalLocalPosition;
         internal Quaternion OriginalLocalRotation;
         internal Vector3 OriginalLocalScale;
+        internal Renderer MopGroundContactRenderer;
         internal bool Attached;
     }
 
@@ -129,13 +119,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private delegate IntPtr GetRenderEventFuncDelegate();
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int GetFrameTimingStatsDelegate(
-        out ulong openXRFrames,
-        out ulong unityRenders,
-        out ulong repeatedUnityFrames,
-        out long predictedDisplayPeriodNs);
-
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void StopFrameLoopDelegate();
 
     private readonly RenderTexture[] _cameraRenderTextures = new RenderTexture[2];
@@ -151,6 +134,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private readonly bool[] _rotationHoldLatched = new bool[2];
     private readonly bool[] _rotationMode = new bool[2];
     private readonly float[] _nextRotationLogAt = new float[2];
+    private bool _mopGroundConstraintLogged;
     private int _lastCalibrationProcessFrame = -1;
     private readonly LineRenderer[] _controllerAimLines = new LineRenderer[2];
     private readonly Material[] _controllerMaterials = new Material[2];
@@ -165,7 +149,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private bool _teleportAimActive;
     private bool _teleportTargetValid;
     private Vector3 _teleportRootDestination;
-    private string _lastTeleportDiagnostic;
 
     private IntPtr _library;
     private IntPtr _viewBuffer;
@@ -176,21 +159,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private NotifyUnityStereoFrameDelegate _notifyUnityFrame;
     private SetBrightnessScaleDelegate _setBrightnessScale;
     private SetStereoSeparationScaleDelegate _setStereoSeparationScale;
-    private GetFrameTimingStatsDelegate _getTimingStats;
     private StopFrameLoopDelegate _stop;
     private IntPtr _renderEventFunc;
     private float _nextStatusPoll;
-    private float _timingLogAt;
     private float _startAt;
     private bool _started;
     private bool _trackingOriginCaptured;
     private bool _firstStereoRenderLogged;
-    private bool _frameTimingLogged;
-    private long _eyeTimingWindowStartedAt;
-    private long _leftEyeRenderTicks;
-    private long _rightEyeRenderTicks;
-    private long _pipelineRenderTicks;
-    private int _eyeTimingSamples;
     private ulong _scheduledViewSequence;
     private Camera _timingMainCamera;
     private int _scheduledSceneHandle = -1;
@@ -206,8 +181,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private int _overlaySceneHandle = -1;
     private float _nextOverlayRefreshAt;
     private bool _lastComputerDesktopOpen;
-    private readonly HashSet<int> _loggedAuxiliaryCanvasIds = new();
-    private bool _worldSpaceMirrorDiagnosticsLogged;
     private int _lastUiPassLoggedSceneHandle = -1;
     private bool _lastGameplayMenuOpen;
     private Canvas[] _overlayCanvases = Array.Empty<Canvas>();
@@ -217,13 +190,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private Camera[] _overlayOriginalCameras = Array.Empty<Camera>();
     private float[] _overlayOriginalPlaneDistances = Array.Empty<float>();
     private Canvas[] _worldSpaceCanvases = Array.Empty<Canvas>();
-    private readonly Dictionary<int, WorldSpaceCanvasMirror> _worldSpaceCanvasMirrors = new();
     private readonly Dictionary<int, WorldSpaceCanvasPanel> _worldSpaceCanvasPanels = new();
     private readonly List<Canvas> _worldSpaceCanvasPanelCandidates = new();
     private readonly HashSet<int> _worldSpaceCanvasPanelSeenIds = new();
     private readonly List<int> _worldSpaceCanvasPanelStaleIds = new();
-    private float _nextEquipmentDisplayDiagnosticAt;
-    private string _lastEquipmentDisplayDiagnosticState;
     private GameObject _gameplayUiCaptureCameraObject;
     private Camera _gameplayUiCaptureCamera;
     private RenderTexture _gameplayUiTexture;
@@ -234,9 +204,11 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private GameObject _controllerUiOverlayCursorObject;
     private RectTransform _controllerUiOverlayCursorRect;
     private Vector2 _controllerUiNormalizedPosition;
-    private bool _pricingOverlayCursorActive;
+    private bool _capturedOverlayCursorActive;
     private SettingPriceCanvas _settingPriceCanvas;
     private float _nextSettingPriceCanvasResolveAt;
+    private DailyStatisticsScreen _dailyStatisticsScreen;
+    private float _nextDailyStatisticsScreenResolveAt;
     private bool _gameplayUiCaptureFailureLogged;
     private ulong _lastViewSequence;
     private ulong _lastControllerSequence;
@@ -258,15 +230,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private TMP_Dropdown _controllerUiNativeDropdown;
     private Color _controllerUiNativeDropdownCaptionColor = Color.white;
     private int _controllerUiDropdownCleanupFrames;
-    private float _controllerUiPostDropdownDiagnosticUntil;
     private bool _controllerUiFirstHoverLogged;
     private bool _controllerUiFirstClickLogged;
     private bool _controllerUiFirstRaycastLogged;
     private float _nextControllerUiScrollAt;
     private bool _controllerUiScrollLogged;
     private bool _controllerUiDropdownLogged;
-    private float _nextComputerUiDiagnosticAt;
     private bool _controllerUiFaulted;
+    private bool _virtualKeyboardFailureLogged;
     private bool _controllerUiSuppressedByToolWheel;
     private bool _controllerUiHitValid;
     private Transform _controllerUiHitEquipmentRoot;
@@ -303,6 +274,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private int _msaaSamples = 1;
     private int _worldScalePercent = 100;
     private float _trackingSpaceScale = 1f;
+    private int _heightOffsetCentimeters;
     private int _brightnessPercent = 100;
     private int _stereoSeparationPercent = 100;
     private int _lastResolvedFrame = -1;
@@ -400,6 +372,15 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             $"[VRWorldScale] active={scalePercent}%; " +
             $"trackingSpaceScale={_trackingSpaceScale:F4}; " +
             "headContinuity=preserved.");
+        return true;
+    }
+
+    internal bool TryApplyHeightOffset(int centimeters)
+    {
+        _heightOffsetCentimeters = Mathf.Clamp(centimeters, -75, 75);
+        Plugin.Logger.LogInfo(
+            $"[VRHeight] activeOffset={_heightOffsetCentimeters}cm; " +
+            "scope=eyes-and-tracked-controllers; collider=unchanged.");
         return true;
     }
 
@@ -530,6 +511,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _activeAntiAliasing = VrSettingsMenu.ConfiguredAntiAliasing;
         _worldScalePercent = VrSettingsMenu.ConfiguredWorldScalePercent;
         _trackingSpaceScale = 100f / _worldScalePercent;
+        _heightOffsetCentimeters =
+            VrSettingsMenu.ConfiguredHeightOffsetCentimeters;
         _brightnessPercent = VrSettingsMenu.ConfiguredBrightnessPercent;
         _stereoSeparationPercent = VrSettingsMenu.ConfiguredStereoSeparationPercent;
         _msaaSamples = _activeAntiAliasing switch
@@ -538,7 +521,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             VrSettingsMenu.VrAntiAliasingMode.Msaa4x => 4,
             _ => 1
         };
-        _eyeTimingWindowStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         _startAt = Time.unscaledTime + StartupDelaySeconds;
         _postTaaUiCommandBuffer = new CommandBuffer
         {
@@ -684,8 +666,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 throw new InvalidOperationException(
                     "Native OpenXR render-thread frame callback is unavailable.");
             }
-            _getTimingStats = Marshal.GetDelegateForFunctionPointer<GetFrameTimingStatsDelegate>(
-                NativeLibrary.GetExport(_library, "SSVR_GetFrameTimingStats"));
             _stop = Marshal.GetDelegateForFunctionPointer<StopFrameLoopDelegate>(
                 NativeLibrary.GetExport(_library, "SSVR_StopD3D11FrameLoop"));
             _viewBuffer = Marshal.AllocHGlobal(sizeof(float) * StereoViewFloatCount);
@@ -705,7 +685,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 $"[VRAA] mode={_activeAntiAliasing}; msaaSamples={_msaaSamples}; " +
                 $"resolveTarget={(_msaaSamples > 1 ? "single-sample-intermediate" : "direct")}.");
             _nextStatusPoll = Time.unscaledTime + StatusPollIntervalSeconds;
-            _timingLogAt = Time.unscaledTime + 10f;
         }
         catch (Exception exception)
         {
@@ -884,27 +863,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             Marshal.FreeHGlobal(buffer);
         }
 
-        if (!_frameTimingLogged &&
-            _getTimingStats != null &&
-            Time.unscaledTime >= _timingLogAt &&
-            _getTimingStats(
-                out ulong openXRFrames,
-                out ulong unityRenders,
-                out ulong repeatedUnityFrames,
-                out long predictedDisplayPeriodNs) != 0)
-        {
-            _frameTimingLogged = true;
-            double refreshHz = predictedDisplayPeriodNs > 0
-                ? 1_000_000_000.0 / predictedDisplayPeriodNs
-                : 0.0;
-            double repeatedPercent = openXRFrames > 0
-                ? repeatedUnityFrames * 100.0 / openXRFrames
-                : 0.0;
-            Plugin.Logger.LogInfo(
-                $"[FrameTiming] runtimeHz={refreshHz:F2}; openXRFrames={openXRFrames}; " +
-                $"unityStereoRenders={unityRenders}; repeatedUnityFrames={repeatedUnityFrames}; " +
-                $"repeatedPercent={repeatedPercent:F1}.");
-        }
     }
 
     private void EnforceFullRateRendering()
@@ -1380,11 +1338,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Transform rightGrip = _controllerGripObjects[1] == null
             ? null
             : _controllerGripObjects[1].transform;
-        PlayerInstance player = _mopInteraction != null
-            ? _mopInteraction.m_PlayerInstance
-            : _trashbagInteraction == null
-                ? null
-                : _trashbagInteraction.m_PlayerInstance;
+        // Attachment ownership must follow the authoritative local-player
+        // binding. Equipment interaction components can exist before their
+        // m_PlayerInstance fields are initialized on the first day, which
+        // previously left the held-object carrier at its desktop pose until a
+        // later day/equipment lifecycle populated one of those fields.
+        PlayerInstance player = GameplayVrBinding.LocalPlayer;
         if (player == null)
         {
             RestoreHeldToolAttachments();
@@ -1585,14 +1544,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     if (positionMode)
                     {
                         state.UserPosition += positionDelta;
-                        // Keep a safety bound now that calibration is processed once per
-                        // frame, while allowing enough travel to position long tools such
-                        // Keep a very generous safety bound while allowing long tools
-                        // such as the mop to be positioned well below the controller.
+                        // Runtime calibration uses real controller-local meters.
+                        // Five meters per axis is a generous safety bound for long
+                        // tools while preventing an accidental unbounded offset.
                         state.UserPosition = new Vector3(
-                            Mathf.Clamp(state.UserPosition.x, -20f, 20f),
-                            Mathf.Clamp(state.UserPosition.y, -20f, 20f),
-                            Mathf.Clamp(state.UserPosition.z, -20f, 20f));
+                            Mathf.Clamp(state.UserPosition.x, -5f, 5f),
+                            Mathf.Clamp(state.UserPosition.y, -5f, 5f),
+                            Mathf.Clamp(state.UserPosition.z, -5f, 5f));
                     }
                     else
                     {
@@ -1647,10 +1605,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 Target = target,
                 Hand = grip == _controllerGripObjects[0]?.transform ? 0 : 1,
                 UserRotation = GetBakedToolRotation(target),
+                UserPosition = GetBakedToolPosition(target),
                 OriginalParent = target.parent,
                 OriginalLocalPosition = target.localPosition,
                 OriginalLocalRotation = target.localRotation,
-                OriginalLocalScale = target.localScale
+                OriginalLocalScale = target.localScale,
+                MopGroundContactRenderer = ResolveMopGroundContactRenderer(target)
             };
             _heldToolAttachments.Add(state);
         }
@@ -1668,8 +1628,99 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         // in world space gives the same controller attachment without breaking
         // those assumptions.
         target.SetPositionAndRotation(
-            grip.TransformPoint(localPosition + state.UserPosition),
+            // Preserve the validated baked offsets in the scaled visual-grip
+            // coordinate system. Apply only the temporary calibration delta as
+            // unscaled controller-local meters; TransformPoint previously
+            // shrank it by the visible grip mesh scale.
+            grip.TransformPoint(localPosition) +
+                grip.rotation * state.UserPosition,
             grip.rotation * localRotation * state.UserRotation);
+
+        ApplyMopGroundConstraint(target, state.MopGroundContactRenderer);
+    }
+
+    private static Renderer ResolveMopGroundContactRenderer(Transform target)
+    {
+        string targetPath = GetTransformPath(target);
+        if (targetPath.IndexOf("/Mop/", StringComparison.OrdinalIgnoreCase) < 0)
+        {
+            return null;
+        }
+
+        Renderer contactRenderer = null;
+        float nearestSquaredDistance = float.PositiveInfinity;
+        foreach (Renderer renderer in target.GetComponentsInChildren<Renderer>(true))
+        {
+            if (renderer == null)
+            {
+                continue;
+            }
+
+            float squaredDistance =
+                (renderer.bounds.center - target.position).sqrMagnitude;
+            if (squaredDistance < nearestSquaredDistance)
+            {
+                contactRenderer = renderer;
+                nearestSquaredDistance = squaredDistance;
+            }
+        }
+        return contactRenderer;
+    }
+
+    private void ApplyMopGroundConstraint(
+        Transform target,
+        Renderer contactRenderer)
+    {
+        if (target == null || contactRenderer == null ||
+            !contactRenderer.enabled ||
+            !contactRenderer.gameObject.activeInHierarchy)
+        {
+            return;
+        }
+
+        PlayerInstance player = GameplayVrBinding.LocalPlayer;
+        FirstPersonController controller = player == null
+            ? null
+            : player.FirstPersonController;
+        if (controller == null)
+        {
+            return;
+        }
+
+        Bounds contactBounds = contactRenderer.bounds;
+        Vector3 rayOrigin = contactBounds.center +
+            Vector3.up * (contactBounds.extents.y + 2f);
+        float rayDistance = contactBounds.size.y + 4f;
+        if (!Physics.Raycast(
+            rayOrigin,
+            Vector3.down,
+            out RaycastHit hit,
+            rayDistance,
+            (int)controller.GroundLayers,
+            QueryTriggerInteraction.Ignore))
+        {
+            return;
+        }
+
+        const float contactClearanceMeters = 0.005f;
+        float correction =
+            hit.point.y + contactClearanceMeters - contactBounds.min.y;
+        if (correction <= 0f)
+        {
+            return;
+        }
+
+        target.position += Vector3.up * correction;
+        if (!_mopGroundConstraintLogged)
+        {
+            _mopGroundConstraintLogged = true;
+            Plugin.Logger.LogInfo(
+                $"[MopGroundConstraint] active=true; " +
+                $"contactRenderer='{GetTransformPath(contactRenderer.transform)}'; " +
+                $"groundCollider='{GetTransformPath(hit.collider.transform)}'; " +
+                $"firstCorrectionMeters={correction:F4}; " +
+                $"clearanceMeters={contactClearanceMeters:F3}.");
+        }
     }
 
     private static Quaternion GetBakedToolRotation(Transform target)
@@ -1688,6 +1739,16 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             return Quaternion.Euler(31.93f, 315.61f, 209.20f);
         }
         return Quaternion.identity;
+    }
+
+    private static Vector3 GetBakedToolPosition(Transform target)
+    {
+        string path = GetTransformPath(target);
+        if (path.IndexOf("/Mop/", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return new Vector3(-0.02f, -1.07f, 0.63f);
+        }
+        return Vector3.zero;
     }
 
     private void RestoreHeldToolAttachment(HeldToolAttachment state)
@@ -1991,7 +2052,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         // The captured-canvas cursor is necessarily one render behind a moving
         // controller/headset. Keep it disabled and use the world-space reticle
         // located at the actual laser-plane intersection for every UI surface.
-        bool showOverlayCursor = showHit && _pricingOverlayCursorActive &&
+        bool showOverlayCursor = showHit && _capturedOverlayCursorActive &&
             _controllerUiOverlayCursorObject != null;
         if (_controllerUiOverlayCursorObject != null)
         {
@@ -2256,8 +2317,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _controllerPointerData.pointerCurrentRaycast = currentRaycast;
         }
 
-        LogComputerUiDiagnostics(results, pointerPosition, hoverTarget);
-
         if (_controllerHoverTarget != hoverTarget)
         {
             SetControllerUiHover(hoverTarget);
@@ -2297,14 +2356,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 TryInvokeComputerDropdownControl(pointerPosition) ||
                 TryBeginComputerDropdownNavigation(_controllerPressTarget) ||
                 TryInvokeNativePricingControl(_controllerHoverTarget);
-            if (Time.unscaledTime < _controllerUiPostDropdownDiagnosticUntil)
-            {
-                Plugin.Logger.LogInfo(
-                    $"[ControllerUI][PostDropdown] press hover=" +
-                    $"'{GetTransformPath(_controllerHoverTarget == null ? null : _controllerHoverTarget.transform)}'; " +
-                    $"handler='{GetTransformPath(_controllerPressTarget == null ? null : _controllerPressTarget.transform)}'; " +
-                    $"direct={_controllerUiDirectPress}.");
-            }
             if (_controllerUiDirectPress)
             {
                 _controllerPressTarget = null;
@@ -2379,86 +2430,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             }
             _controllerPressTarget = null;
             _controllerUiDirectPress = false;
-            if (Time.unscaledTime < _controllerUiPostDropdownDiagnosticUntil)
-            {
-                Plugin.Logger.LogInfo(
-                    "[ControllerUI][PostDropdown] trigger release completed.");
-            }
-        }
-    }
-
-    private void LogComputerUiDiagnostics(
-        Il2CppSystem.Collections.Generic.List<RaycastResult> results,
-        Vector2 pointerPosition,
-        GameObject hoverTarget)
-    {
-        // Full dropdown/raycast enumeration is intentionally disabled in normal
-        // builds now that the popup-free computer selectors are working.
-        const bool diagnosticsEnabled = false;
-        if (!diagnosticsEnabled || !IsComputerDesktopOpen() ||
-            Time.unscaledTime < _nextComputerUiDiagnosticAt)
-        {
-            return;
-        }
-        _nextComputerUiDiagnosticAt = Time.unscaledTime + 0.5f;
-
-        try
-        {
-            int resultCount = results == null ? 0 : results.Count;
-            int loggedCount = Mathf.Min(resultCount, 8);
-            var hitDescriptions = new List<string>();
-            for (int index = 0; index < loggedCount; ++index)
-            {
-                RaycastResult result = results[index];
-                GameObject target = result == null ? null : result.gameObject;
-                if (target == null)
-                {
-                    hitDescriptions.Add($"{index}:<null>");
-                    continue;
-                }
-
-                GameObject clickHandler =
-                    ExecuteEvents.GetEventHandler<IPointerClickHandler>(target);
-                GameObject downHandler =
-                    ExecuteEvents.GetEventHandler<IPointerDownHandler>(target);
-                hitDescriptions.Add(
-                    $"{index}:'{GetTransformPath(target.transform)}'" +
-                    $"/click='{(clickHandler == null ? "<none>" : GetTransformPath(clickHandler.transform))}'" +
-                    $"/down='{(downHandler == null ? "<none>" : GetTransformPath(downHandler.transform))}'" +
-                    $"/allowed={IsAllowedControllerUiRaycastTarget(target)}" +
-                    $"/depth={result.depth}/order={result.sortingOrder}");
-            }
-
-            TMP_Dropdown[] dropdowns = FindObjectsOfType<TMP_Dropdown>(true);
-            var dropdownDescriptions = new List<string>();
-            foreach (TMP_Dropdown dropdown in dropdowns)
-            {
-                if (dropdown == null ||
-                    (!dropdown.gameObject.activeInHierarchy && !dropdown.IsExpanded))
-                {
-                    continue;
-                }
-                dropdownDescriptions.Add(
-                    $"'{GetTransformPath(dropdown.transform)}'" +
-                    $"/expanded={dropdown.IsExpanded}" +
-                    $"/interactable={dropdown.interactable}" +
-                    $"/value={dropdown.value}" +
-                    $"/templateActive={(dropdown.template != null && dropdown.template.gameObject.activeInHierarchy)}");
-            }
-
-            Plugin.Logger.LogInfo(
-                $"[ControllerUI][ComputerDiag] pointer={pointerPosition}; " +
-                $"equipmentRoot='{GetTransformPath(_controllerUiHitEquipmentRoot)}'; " +
-                $"hover='{GetTransformPath(hoverTarget == null ? null : hoverTarget.transform)}'; " +
-                $"press='{GetTransformPath(_controllerPressTarget == null ? null : _controllerPressTarget.transform)}'; " +
-                $"trigger={DominantTrigger:F2}; " +
-                $"results={resultCount}; hits=[{string.Join(" | ", hitDescriptions)}]; " +
-                $"dropdowns=[{string.Join(" | ", dropdownDescriptions)}].");
-        }
-        catch (Exception exception)
-        {
-            Plugin.Logger.LogWarning(
-                $"[ControllerUI][ComputerDiag] trace failed: {exception.Message}");
         }
     }
 
@@ -2538,7 +2509,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private bool TryInvokeComputerDropdownControl(Vector2 pointerPosition)
     {
-        if (!IsComputerDesktopOpen())
+        if (!IsComputerDesktopOpen() && !IsSettingsMenuOpen())
         {
             return false;
         }
@@ -2570,8 +2541,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             dropdown.Hide();
             Canvas.ForceUpdateCanvases();
             _controllerUiDropdownCleanupFrames = 4;
-            _controllerUiPostDropdownDiagnosticUntil =
-                Time.unscaledTime + 15f;
             Plugin.Logger.LogInfo(
                 $"[ControllerUI][DropdownNative] confirmed " +
                 $"'{GetTransformPath(dropdown.transform)}'; " +
@@ -2583,7 +2552,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private bool TryBeginComputerDropdownNavigation(GameObject pressTarget)
     {
-        if (!IsComputerDesktopOpen() || pressTarget == null ||
+        if ((!IsComputerDesktopOpen() && !IsSettingsMenuOpen()) ||
+            pressTarget == null ||
             _controllerUiNativeDropdown != null)
         {
             return false;
@@ -2608,7 +2578,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             path.IndexOf(
                 "/Computer &&/Screen/Pricing App/",
                 StringComparison.OrdinalIgnoreCase) >= 0;
-        if (!supportedComputerApp)
+        bool settingsDropdown = IsDropdownUnderActiveSettingsMenu(dropdown);
+        if (!supportedComputerApp && !settingsDropdown)
         {
             return false;
         }
@@ -2653,176 +2624,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         dropdown.captionText.color = Color.black;
     }
 
-    // Retained temporarily as diagnostic evidence for the generated TMP list;
-    // it is deliberately not used for controller interaction.
-    private bool TryInvokeComputerDropdownControlLegacy(Vector2 pointerPosition)
-    {
-        if (!IsComputerDesktopOpen())
-        {
-            return false;
-        }
-
-        TMP_Dropdown expandedDropdown = null;
-        TMP_Dropdown[] dropdowns = FindObjectsOfType<TMP_Dropdown>(true);
-        foreach (TMP_Dropdown dropdown in dropdowns)
-        {
-            if (dropdown != null && dropdown.IsExpanded)
-            {
-                expandedDropdown = dropdown;
-                break;
-            }
-        }
-        if (expandedDropdown == null)
-        {
-            return false;
-        }
-
-        // The computer is a captured texture on a world panel. Map generated
-        // dropdown rows into that panel's normalized plane instead of asking
-        // the restored source canvas/event camera for screen coordinates.
-        WorldSpaceCanvasPanel equipmentPanel = _controllerUiHitEquipmentPanel;
-        if (equipmentPanel?.GameObject == null)
-        {
-            return true;
-        }
-        Transform panelTransform = equipmentPanel.GameObject.transform;
-        Vector2 panelPointer = _controllerUiNormalizedPosition;
-        string dropdownPath = GetTransformPath(expandedDropdown.transform);
-        Toggle selectedToggle = null;
-        float selectedArea = float.MaxValue;
-        Toggle nearestToggle = null;
-        Vector2 nearestCenter = default;
-        float nearestDistanceSquared = float.MaxValue;
-        int activeToggleCount = 0;
-        Canvas.ForceUpdateCanvases();
-        Toggle[] toggles = FindObjectsOfType<Toggle>(true);
-        foreach (Toggle toggle in toggles)
-        {
-            if (toggle == null || !toggle.isActiveAndEnabled ||
-                !toggle.gameObject.activeInHierarchy)
-            {
-                continue;
-            }
-
-            string path = GetTransformPath(toggle.transform);
-            if (!path.StartsWith(
-                    dropdownPath + "/Dropdown List/",
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-            ++activeToggleCount;
-
-            // IL2CPP exposes toggle.transform through a base Transform wrapper;
-            // a managed `as RectTransform` cast returns null even though these
-            // generated option objects do have RectTransforms.
-            RectTransform rect = toggle.GetComponent<RectTransform>();
-            if (rect == null)
-            {
-                continue;
-            }
-            var worldCorners = new Vector3[4];
-            rect.GetWorldCorners(worldCorners);
-            Vector2 minimum = new(float.MaxValue, float.MaxValue);
-            Vector2 maximum = new(float.MinValue, float.MinValue);
-            for (int cornerIndex = 0; cornerIndex < worldCorners.Length;
-                 ++cornerIndex)
-            {
-                Vector3 localCorner = panelTransform.InverseTransformPoint(
-                    worldCorners[cornerIndex]);
-                Vector2 normalizedCorner = new(
-                    localCorner.x + 0.5f,
-                    localCorner.y + 0.5f);
-                minimum = Vector2.Min(minimum, normalizedCorner);
-                maximum = Vector2.Max(maximum, normalizedCorner);
-            }
-            Vector2 panelCenter = (minimum + maximum) * 0.5f;
-            float distanceSquared = (panelCenter - panelPointer).sqrMagnitude;
-            if (distanceSquared < nearestDistanceSquared)
-            {
-                nearestDistanceSquared = distanceSquared;
-                nearestToggle = toggle;
-                nearestCenter = panelCenter;
-            }
-
-            if (panelPointer.x < minimum.x || panelPointer.x > maximum.x ||
-                panelPointer.y < minimum.y || panelPointer.y > maximum.y)
-            {
-                continue;
-            }
-
-            float area = Mathf.Abs(
-                (maximum.x - minimum.x) * (maximum.y - minimum.y));
-            if (area < selectedArea)
-            {
-                selectedArea = area;
-                selectedToggle = toggle;
-            }
-        }
-
-        // The game's generated TMP option list is visible in the computer's
-        // render texture but its option rectangles never contain either valid
-        // pointer coordinate and never enter EventSystem.RaycastAll. Its live
-        // option centers are still ordered and spatially distinct, so use the
-        // closest generated row as the deterministic fallback.
-        if (selectedToggle == null)
-        {
-            selectedToggle = nearestToggle;
-        }
-
-        if (selectedToggle != null)
-        {
-            string optionName = selectedToggle.gameObject.name;
-            int optionIndex = -1;
-            int itemPrefix = optionName.IndexOf(
-                "Item ", StringComparison.OrdinalIgnoreCase);
-            int itemSuffix = itemPrefix < 0
-                ? -1
-                : optionName.IndexOf(':', itemPrefix + 5);
-            if (itemPrefix >= 0 && itemSuffix > itemPrefix + 5)
-            {
-                if (!int.TryParse(
-                    optionName.Substring(
-                        itemPrefix + 5,
-                        itemSuffix - itemPrefix - 5),
-                    out optionIndex))
-                {
-                    optionIndex = -1;
-                }
-            }
-            if (optionIndex < 0 || optionIndex >= expandedDropdown.options.Count)
-            {
-                Plugin.Logger.LogWarning(
-                    $"[ControllerUI][DropdownDirect] invalid option index for " +
-                    $"'{optionName}'; leaving dropdown open.");
-                return true;
-            }
-
-            // Write the real dropdown value rather than toggling the generated
-            // row object. The value setter invokes the game's filter callback;
-            // Hide then owns generated-list/blocker cleanup exactly once.
-            expandedDropdown.value = optionIndex;
-            expandedDropdown.RefreshShownValue();
-            expandedDropdown.Hide();
-            Plugin.Logger.LogInfo(
-                $"[ControllerUI][DropdownDirect] selected=" +
-                $"'{GetTransformPath(selectedToggle.transform)}'; " +
-                $"optionIndex={optionIndex}; panelPointer={panelPointer}; " +
-                $"nearestCenter={nearestCenter}; " +
-                $"nearestDistance={Mathf.Sqrt(nearestDistanceSquared):F4}; " +
-                $"activeToggles={activeToggleCount}.");
-            Canvas.ForceUpdateCanvases();
-        }
-        else
-        {
-            Plugin.Logger.LogInfo(
-                $"[ControllerUI][DropdownDirect] no option rect contained " +
-                $"panelPointer={panelPointer}; " +
-                $"activeToggles={activeToggleCount}; leaving dropdown open.");
-        }
-        return true;
-    }
-
     private bool IsAllowedControllerUiRaycastTarget(GameObject target)
     {
         if (target == null || _controllerUiHitEquipmentRoot == null ||
@@ -2852,7 +2653,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private bool ProcessComputerDropdownNavigation()
     {
-        if (!IsComputerDesktopOpen())
+        if (!IsComputerDesktopOpen() && !IsSettingsMenuOpen())
         {
             _controllerUiDropdownStickReleased = true;
             return false;
@@ -2902,6 +2703,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     {
         float vertical = _controllerValues[ControllerHandStride + 17];
         const float deadzone = 0.25f;
+        const float computerScrollSpeedMultiplier = 3f;
         if (!IsComputerDesktopOpen() || Mathf.Abs(vertical) <= deadzone ||
             _controllerPointerData == null || _controllerHoverTarget == null)
         {
@@ -2924,14 +2726,16 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             const float normalizedUnitsPerSecond = 0.35f;
             scrollRect.verticalNormalizedPosition = Mathf.Clamp01(
                 scrollRect.verticalNormalizedPosition +
-                vertical * normalizedUnitsPerSecond * Time.unscaledDeltaTime);
+                vertical * normalizedUnitsPerSecond *
+                computerScrollSpeedMultiplier * Time.unscaledDeltaTime);
             scrollRect.StopMovement();
             _nextControllerUiScrollAt = 0f;
         }
         else
         {
             // Some computer apps expose a custom scroll handler instead of a
-            // ScrollRect. Keep that fallback deliberately small and slow.
+            // ScrollRect. Apply the same computer-only speed multiplier while
+            // preserving the handler's existing repeat cadence.
             if (_nextControllerUiScrollAt > 0f &&
                 Time.unscaledTime < _nextControllerUiScrollAt)
             {
@@ -2940,7 +2744,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _nextControllerUiScrollAt = Time.unscaledTime + 0.12f;
             _controllerPointerData.scrollDelta = new Vector2(
                 0f,
-                Mathf.Sign(vertical) * Mathf.Lerp(0.05f, 0.15f, normalized));
+                Mathf.Sign(vertical) * Mathf.Lerp(0.05f, 0.15f, normalized) *
+                computerScrollSpeedMultiplier);
             ExecuteEvents.Execute(
                 scrollTarget,
                 _controllerPointerData,
@@ -3181,7 +2986,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 return false;
             }
             _teleportAimActive = true;
-            _lastTeleportDiagnostic = null;
             Plugin.Logger.LogInfo(
                 "[TeleportVR] aiming=started; activation=left-stick-forward; " +
                 "commit=release; source=dominant-controller-ray.");
@@ -3218,18 +3022,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             }
         }
 
-        string colliderDescription = hasSurface
-            ? $"{GetTransformPath(hit.collider.transform)}/layer={hit.collider.gameObject.layer}"
-            : "<none>";
-        string diagnostic = $"{rejection}|{colliderDescription}";
-        if (!string.Equals(_lastTeleportDiagnostic, diagnostic, StringComparison.Ordinal))
-        {
-            _lastTeleportDiagnostic = diagnostic;
-            Plugin.Logger.LogInfo(
-                $"[TeleportVR] target={(_teleportTargetValid ? "valid" : "invalid")}; " +
-                $"reason={rejection}; collider='{colliderDescription}'.");
-        }
-
         UpdateControllerUiPointerVisual(false);
         ClearControllerUiPointer(true);
         if (leftStick.y > releaseThreshold)
@@ -3257,7 +3049,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _teleportAimActive = false;
         _teleportTargetValid = false;
         _teleportRootDestination = default;
-        _lastTeleportDiagnostic = null;
         if (_teleportMarkerObject != null)
         {
             _teleportMarkerObject.SetActive(false);
@@ -3409,6 +3200,11 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             mainCamera,
             out Vector3 viewBasePosition,
             out Quaternion viewBaseRotation);
+        if (gameplayViewBaseAvailable)
+        {
+            viewBasePosition += Vector3.up *
+                (_heightOffsetCentimeters / 100f);
+        }
         Quaternion levelViewBaseRotation = GetLevelRotation(viewBaseRotation);
         UpdateControllerVisuals(
             inverseOriginRotation,
@@ -3551,7 +3347,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _suppressPipelineHooks = previousSuppressPipelineHooks;
             }
         }
-        UpdatePricingOverlayCursorBeforeCapture(
+        UpdateCapturedOverlayCursorBeforeCapture(
             headWorldPosition, headWorldRotation);
         CaptureGameplayUiToPanel();
         UpdateWorldSpaceCanvasPanels(headWorldPosition);
@@ -3576,6 +3372,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             !GameplayVrBinding.IsOpenXrToolWheelActive;
         bool calibrationActive = _rotationMode[0] || _rotationMode[1];
         bool gameplayControlsAvailable = locomotionAvailable && !calibrationActive;
+        GameplayVrBinding.SetOpenXrWholesaleButton(
+            _controllerValues[ControllerHandStride + 24] > 0.5f,
+            _controllerValues[24] > 0.5f,
+            gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrSprint(
             _controllerValues[24] > 0.5f && !_rotationMode[0],
             gameplayControlsAvailable);
@@ -3619,6 +3419,53 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             headWorldRotation,
             gameplayControlsAvailable && !_rotationMode[0] && smoothMovement);
         bool computerDesktopOpen = IsComputerDesktopOpen();
+        bool virtualKeyboardOwnsPointer = false;
+        Vector3 virtualKeyboardHitPosition = default;
+        Vector3 virtualKeyboardHitNormal = default;
+        float virtualKeyboardHitDistance = 0f;
+        try
+        {
+            if (VrVirtualKeyboard.Active != null)
+            {
+                // Highlight changes refresh the keyboard's capture texture by
+                // rendering an auxiliary camera. Keep that nested camera render
+                // from entering the stereo pipeline hook, just as the VR menu
+                // and equipment capture paths already do. Without this guard,
+                // the left eye can be rendered while the keyboard texture is
+                // still being updated.
+                bool previousSuppressPipelineHooks = _suppressPipelineHooks;
+                _suppressPipelineHooks = true;
+                try
+                {
+                    virtualKeyboardOwnsPointer =
+                        VrVirtualKeyboard.Active.ProcessInput(
+                            computerDesktopOpen && !menuInput.MenuOpen,
+                            new Ray(
+                                _dominantAimWorldPosition,
+                                _dominantAimWorldRotation * Vector3.forward),
+                            _dominantAimWorldValid,
+                            DominantTrigger,
+                            headWorldPosition,
+                            headWorldRotation,
+                            out virtualKeyboardHitPosition,
+                            out virtualKeyboardHitNormal,
+                            out virtualKeyboardHitDistance);
+                }
+                finally
+                {
+                    _suppressPipelineHooks = previousSuppressPipelineHooks;
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_virtualKeyboardFailureLogged)
+            {
+                _virtualKeyboardFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[VRKeyboard] input disabled after failure: {exception}");
+            }
+        }
         GameplayVrBinding.SetOpenXrTurn(
             _rotationMode[1] || computerDesktopOpen
                 ? Vector2.zero
@@ -3631,10 +3478,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             !teleportInputOwned &&
             !GameplayVrBinding.IsOpenXrRotateModeActive,
             VrSettingsMenu.ConfiguredTurnMode,
-            VrSettingsMenu.ConfiguredSnapAngleDegrees);
+            VrSettingsMenu.ConfiguredSnapAngleDegrees,
+            VrSettingsMenu.ConfiguredSmoothTurnDegreesPerSecond);
         GameplayVrBinding.SetOpenXrInteractionTrigger(
             DominantTrigger > 0.5f &&
-                !takeBackMoney,
+                !takeBackMoney &&
+                !virtualKeyboardOwnsPointer,
             gameplayControlsAvailable && !teleportInputOwned);
         bool toolWheelActive = GameplayVrBinding.IsOpenXrToolWheelActive;
         if (toolWheelActive)
@@ -3654,6 +3503,31 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         else if (menuInput.MenuOpen || teleportInputOwned)
         {
             UpdateControllerUiPointerVisual(false);
+            ClearControllerUiPointer(true);
+        }
+        else if (virtualKeyboardOwnsPointer)
+        {
+            _controllerUiHitValid = false;
+            if (_controllerUiOverlayCursorObject != null)
+            {
+                _controllerUiOverlayCursorObject.SetActive(false);
+            }
+            if (_controllerUiReticleObject != null)
+            {
+                _controllerUiReticleObject.SetActive(false);
+            }
+            if (_controllerUiReticleOutlineObject != null)
+            {
+                _controllerUiReticleOutlineObject.SetActive(false);
+            }
+            LineRenderer keyboardAimLine = DominantAimLine;
+            if (keyboardAimLine != null)
+            {
+                keyboardAimLine.SetPosition(
+                    1,
+                    Vector3.forward * Mathf.Max(
+                        0.02f, virtualKeyboardHitDistance - 0.006f));
+            }
             ClearControllerUiPointer(true);
         }
         else if (!_controllerUiFaulted)
@@ -3693,18 +3567,28 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
     }
 
-    private void UpdatePricingOverlayCursorBeforeCapture(
+    private void UpdateCapturedOverlayCursorBeforeCapture(
         Vector3 headPosition,
         Quaternion headRotation)
     {
         SettingPriceCanvas priceCanvas = GetSettingPriceCanvas();
+        Scene scene = SceneManager.GetActiveScene();
+        bool mainMenu = scene.buildIndex == 1;
+        bool endOfDay = scene.buildIndex == 3 &&
+            IsDailyStatisticsScreenOpen();
+        bool settingsMenu = scene.buildIndex == 3 && IsSettingsMenuOpen();
+        bool pauseMenu = scene.buildIndex == 3 && IsGameplayMenuOpen();
+        bool capturedScreenNeedsCursor = mainMenu || endOfDay || settingsMenu || pauseMenu ||
+            (priceCanvas != null && priceCanvas.Show);
         Vector2 pointerPosition = default;
-        bool shouldShow = priceCanvas != null && priceCanvas.Show &&
+        bool shouldShow = capturedScreenNeedsCursor &&
+            _gameplayUiPanelObject != null &&
+            _gameplayUiPanelObject.activeSelf &&
             TryGetControllerUiScreenPosition(
                 headPosition, headRotation, out pointerPosition);
-        if (shouldShow != _pricingOverlayCursorActive)
+        if (shouldShow != _capturedOverlayCursorActive)
         {
-            _pricingOverlayCursorActive = shouldShow;
+            _capturedOverlayCursorActive = shouldShow;
             _nextOverlayRefreshAt = 0f;
         }
         if (_controllerUiOverlayCursorObject == null)
@@ -3877,7 +3761,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         {
             for (int eye = 0; eye < 2; ++eye)
             {
-                long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                 int postTaaUiRendererCount = DisablePostTaaUiRenderers();
                 try
                 {
@@ -3917,16 +3800,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     // Unity's normal monitor and auxiliary camera renders expect
                     // standard winding. Restore that known state deterministically.
                     GL.invertCulling = false;
-                    long renderTicks =
-                        System.Diagnostics.Stopwatch.GetTimestamp() - startedAt;
-                    if (eye == 0)
-                    {
-                        _leftEyeRenderTicks += renderTicks;
-                    }
-                    else
-                    {
-                        _rightEyeRenderTicks += renderTicks;
-                    }
                 }
 
             }
@@ -3943,6 +3816,11 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
         finally
         {
+            // Equipment canvases already render natively on the monitor. Their
+            // textured panels exist only to bridge those canvases into the two
+            // manually rendered OpenXR eye cameras, so hide them again before
+            // Unity continues with its normal desktop-camera render.
+            DeactivateWorldSpaceCanvasPanels();
             _renderingScheduledEyes = false;
         }
     }
@@ -3951,8 +3829,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     {
         Scene scene = SceneManager.GetActiveScene();
         bool isMainMenu = scene.buildIndex == 1;
-        bool isNormalGameplay = scene.buildIndex == 3 && !IsGameplayMenuOpen();
-        if ((!isMainMenu && !isNormalGameplay) ||
+        bool isGameplay = scene.buildIndex == 3;
+        if ((!isMainMenu && !isGameplay) ||
             _gameplayUiCaptureCamera == null ||
             _gameplayUiPanelObject == null)
         {
@@ -4126,7 +4004,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 int postTaaUiRendererCount = menuUiPrepared
                     ? 0
                     : DisablePostTaaUiRenderers();
-                long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                 try
                 {
                     GL.invertCulling = true;
@@ -4157,16 +4034,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                         Canvas.ForceUpdateCanvases();
                     }
 
-                    long renderTicks =
-                        System.Diagnostics.Stopwatch.GetTimestamp() - startedAt;
-                    if (eye == 0)
-                    {
-                        _leftEyeRenderTicks += renderTicks;
-                    }
-                    else
-                    {
-                        _rightEyeRenderTicks += renderTicks;
-                    }
                 }
             }
 
@@ -4189,7 +4056,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private bool PrepareMenuUiForEye(int eye)
     {
         Scene scene = SceneManager.GetActiveScene();
-        if (scene.buildIndex == 1 &&
+        if ((scene.buildIndex == 1 || scene.buildIndex == 3) &&
             _gameplayUiPanelObject != null &&
             _gameplayUiPanelObject.activeSelf)
         {
@@ -4270,7 +4137,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
     }
 
-    internal void CompleteScheduledEyes(long pipelineStartedAt)
+    internal void CompleteScheduledEyes()
     {
         if (!_pipelineEyesReady)
         {
@@ -4305,14 +4172,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 return;
             }
         }
-        _pipelineRenderTicks +=
-            System.Diagnostics.Stopwatch.GetTimestamp() - pipelineStartedAt;
-        _eyeTimingSamples++;
         _notifyUnityFrame?.Invoke(_scheduledViewSequence);
-        if (_timingMainCamera != null)
-        {
-            LogEyeRenderTimingIfReady(_timingMainCamera);
-        }
     }
 
     internal void QueueOpenXRFrame()
@@ -4329,41 +4189,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _lastQueuedOpenXRFrame = Time.frameCount;
             GL.IssuePluginEvent(_renderEventFunc, 1);
         }
-    }
-
-    private void LogEyeRenderTimingIfReady(Camera mainCamera)
-    {
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        double windowSeconds =
-            (double)(now - _eyeTimingWindowStartedAt) /
-            System.Diagnostics.Stopwatch.Frequency;
-        if (windowSeconds < 5.0 || _eyeTimingSamples == 0)
-        {
-            return;
-        }
-
-        double ticksToMilliseconds =
-            1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        double averageLeftMs =
-            _leftEyeRenderTicks * ticksToMilliseconds / _eyeTimingSamples;
-        double averageRightMs =
-            _rightEyeRenderTicks * ticksToMilliseconds / _eyeTimingSamples;
-        double averagePipelineMs =
-            _pipelineRenderTicks * ticksToMilliseconds / _eyeTimingSamples;
-        double stereoRenderHz = _eyeTimingSamples / windowSeconds;
-        Plugin.Logger.LogInfo(
-            $"[EyeRenderTiming] stereoHz={stereoRenderHz:F2}; " +
-            $"leftMs={averageLeftMs:F2}; rightMs={averageRightMs:F2}; " +
-            $"pairMs={averageLeftMs + averageRightMs:F2}; " +
-            $"pipelineMs={averagePipelineMs:F2}; " +
-            $"scene='{SceneManager.GetActiveScene().name}'; " +
-            $"mainCameraEnabled={mainCamera.enabled}; focused={Application.isFocused}.");
-
-        _eyeTimingWindowStartedAt = now;
-        _leftEyeRenderTicks = 0;
-        _rightEyeRenderTicks = 0;
-        _pipelineRenderTicks = 0;
-        _eyeTimingSamples = 0;
     }
 
     public void OnDestroy()
@@ -4384,7 +4209,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         RestoreOverlayCanvases();
         RestoreOverlayLayers();
         ClearWorldSpaceCanvasPanels();
-        ClearWorldSpaceCanvasMirrors();
         _scaleInteraction = null;
         _checkoutInteraction = null;
         _onlineOrderInteraction = null;
@@ -4426,7 +4250,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _notifyUnityFrame = null;
         _setBrightnessScale = null;
         _setStereoSeparationScale = null;
-        _getTimingStats = null;
         _stop = null;
         _renderEventFunc = IntPtr.Zero;
 
@@ -4460,6 +4283,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
         _settingPriceCanvas = null;
         _nextSettingPriceCanvasResolveAt = 0f;
+        _dailyStatisticsScreen = null;
+        _nextDailyStatisticsScreenResolveAt = 0f;
         if (_gameplayUiPanelMaterial != null)
         {
             Destroy(_gameplayUiPanelMaterial);
@@ -4564,11 +4389,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _overlaySceneHandle = scene.handle;
         _nextOverlayRefreshAt = Time.unscaledTime + 1f;
         _lastComputerDesktopOpen = computerDesktopOpen;
-        if (sceneChanged)
-        {
-            _loggedAuxiliaryCanvasIds.Clear();
-            _worldSpaceMirrorDiagnosticsLogged = false;
-        }
         int previousCanvasCount = _overlayCanvases.Length;
         int previousTransformCount = _overlayTransforms.Length;
         Canvas[] canvases = FindObjectsOfType<Canvas>();
@@ -4581,22 +4401,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         var worldSpaceCanvases = new List<Canvas>();
         foreach (Canvas canvas in canvases)
         {
-            if (canvas != null &&
-                canvas.isRootCanvas &&
-                canvas.isActiveAndEnabled &&
-                canvas.gameObject.activeInHierarchy &&
-                canvas.renderMode != RenderMode.ScreenSpaceOverlay &&
-                _loggedAuxiliaryCanvasIds.Add(canvas.GetInstanceID()))
-            {
-                Camera assignedCamera = canvas.worldCamera;
-                Plugin.Logger.LogInfo(
-                    $"[StereoUI][AuxCanvas] path='{GetTransformPath(canvas.transform)}'; " +
-                    $"mode={canvas.renderMode}; layer={canvas.gameObject.layer}; " +
-                    $"worldCamera='{(assignedCamera != null ? assignedCamera.name : "<none>")}'; " +
-                    $"sortingOrder={canvas.sortingOrder}; " +
-                    $"targetDisplay={canvas.targetDisplay}.");
-            }
-
             bool isComputerDesktop =
                 canvas != null &&
                 canvas.name == "Desktop Canvas" &&
@@ -4667,13 +4471,19 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool checkoutActive =
             _checkoutInteraction != null && _checkoutInteraction.enabled &&
             _checkoutInteraction.Enable;
-        if (!computerActive && !scaleActive && !checkoutActive)
+        bool tabletActive =
+            _tabletDevice != null && _tabletDevice.m_IsOpen &&
+            _tabletDevice.m_Tablet != null;
+        bool scannerActive =
+            tabletActive && _scannerDevice != null &&
+            _scannerDevice.m_Scanner != null && _scannerDevice.isOpened;
+        if (!computerActive && !scaleActive && !checkoutActive &&
+            !tabletActive && !scannerActive)
         {
             DeactivateWorldSpaceCanvasPanels();
             return;
         }
 
-        ClearWorldSpaceCanvasMirrors();
         List<Canvas> candidates = _worldSpaceCanvasPanelCandidates;
         candidates.Clear();
         foreach (Canvas canvas in _worldSpaceCanvases)
@@ -4682,7 +4492,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 !canvas.gameObject.activeInHierarchy ||
                 !IsEquipmentCanvas(canvas) ||
                 !ShouldCaptureEquipmentCanvas(
-                    canvas, computerActive, scaleActive, checkoutActive))
+                    canvas, computerActive, scaleActive, checkoutActive,
+                    tabletActive, scannerActive))
             {
                 continue;
             }
@@ -4863,11 +4674,33 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
     }
 
+    private bool IsDailyStatisticsScreenOpen()
+    {
+        try
+        {
+            if (_dailyStatisticsScreen == null ||
+                Time.unscaledTime >= _nextDailyStatisticsScreenResolveAt)
+            {
+                _nextDailyStatisticsScreenResolveAt = Time.unscaledTime + 1f;
+                _dailyStatisticsScreen =
+                    FindObjectOfType<DailyStatisticsScreen>(true);
+            }
+            return _dailyStatisticsScreen != null &&
+                _dailyStatisticsScreen.EnableStatisticsScreen;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static bool ShouldCaptureEquipmentCanvas(
         Canvas canvas,
         bool computerActive,
         bool scaleActive,
-        bool checkoutActive)
+        bool checkoutActive,
+        bool tabletActive,
+        bool scannerActive)
     {
         if (canvas.name == "Desktop Canvas")
         {
@@ -4875,6 +4708,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
 
         string path = GetTransformPath(canvas.transform);
+        if (IsTabletCanvasPath(path))
+        {
+            return tabletActive;
+        }
+        if (IsScannerCanvasPath(path))
+        {
+            return scannerActive;
+        }
         if (path.IndexOf("Scale Manager", StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return scaleActive;
@@ -4897,6 +4738,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             return true;
         }
         string path = GetTransformPath(canvas.transform);
+        if (IsTabletCanvasPath(path) || IsScannerCanvasPath(path))
+        {
+            return true;
+        }
         if (path.IndexOf("/Computer &&/Screen/", StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return false;
@@ -4905,6 +4750,20 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                path.IndexOf("Cash Register", StringComparison.OrdinalIgnoreCase) >= 0 ||
                path.IndexOf("Payment Screen", StringComparison.OrdinalIgnoreCase) >= 0 ||
                path.IndexOf("POS Terminal", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private static bool IsTabletCanvasPath(string path)
+    {
+        return path.IndexOf(
+            "/ToolCamera/Tablet/Canvas",
+            StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private static bool IsScannerCanvasPath(string path)
+    {
+        return path.IndexOf(
+            "/ToolCamera/Scanner/Canvas",
+            StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     private WorldSpaceCanvasPanel CreateWorldSpaceCanvasPanel(Canvas canvas)
@@ -4980,44 +4839,88 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             panel.GameObject.SetActive(false);
             return;
         }
-        if (!panel.HasLocalBounds)
+
+        bool scannerPanel = IsScannerCanvasPath(GetTransformPath(canvas.transform));
+        RectTransform scannerScreen = scannerPanel
+            ? canvas.transform.Find("Scanner Screen")?.GetComponent<RectTransform>()
+            : null;
+        Vector3 worldCenter;
+        float worldWidth;
+        float worldHeight;
+        Vector3 normal;
+        Vector3 surfaceUp;
+        if (scannerScreen != null)
         {
-            if (!TryGetCanvasLocalBounds(
-                    canvas, out panel.LocalCenter, out panel.LocalWidth,
-                    out panel.LocalHeight))
+            Rect screenRect = scannerScreen.rect;
+            if (screenRect.width <= 0f || screenRect.height <= 0f)
             {
                 panel.GameObject.SetActive(false);
                 return;
             }
-            panel.HasLocalBounds = true;
+            Vector3 screenCenter = new(
+                screenRect.center.x,
+                screenRect.center.y,
+                0f);
+            worldCenter = scannerScreen.TransformPoint(screenCenter);
+            worldWidth = Vector3.Distance(
+                scannerScreen.TransformPoint(
+                    screenCenter - Vector3.right * screenRect.width * 0.5f),
+                scannerScreen.TransformPoint(
+                    screenCenter + Vector3.right * screenRect.width * 0.5f));
+            worldHeight = Vector3.Distance(
+                scannerScreen.TransformPoint(
+                    screenCenter - Vector3.up * screenRect.height * 0.5f),
+                scannerScreen.TransformPoint(
+                    screenCenter + Vector3.up * screenRect.height * 0.5f));
+            normal = scannerScreen.forward;
+            surfaceUp = scannerScreen.up;
         }
-        Vector3 localCenter = panel.LocalCenter;
-        float localWidth = panel.LocalWidth;
-        float localHeight = panel.LocalHeight;
-
-        Vector3 worldCenter = canvas.transform.TransformPoint(localCenter);
-        float worldWidth = Vector3.Distance(
-            canvas.transform.TransformPoint(localCenter - Vector3.right * localWidth * 0.5f),
-            canvas.transform.TransformPoint(localCenter + Vector3.right * localWidth * 0.5f));
-        float worldHeight = Vector3.Distance(
-            canvas.transform.TransformPoint(localCenter - Vector3.up * localHeight * 0.5f),
-            canvas.transform.TransformPoint(localCenter + Vector3.up * localHeight * 0.5f));
+        else
+        {
+            if (!panel.HasLocalBounds)
+            {
+                if (!TryGetCanvasLocalBounds(
+                        canvas, out panel.LocalCenter, out panel.LocalWidth,
+                        out panel.LocalHeight))
+                {
+                    panel.GameObject.SetActive(false);
+                    return;
+                }
+                panel.HasLocalBounds = true;
+            }
+            Vector3 localCenter = panel.LocalCenter;
+            float localWidth = panel.LocalWidth;
+            float localHeight = panel.LocalHeight;
+            worldCenter = canvas.transform.TransformPoint(localCenter);
+            worldWidth = Vector3.Distance(
+                canvas.transform.TransformPoint(
+                    localCenter - Vector3.right * localWidth * 0.5f),
+                canvas.transform.TransformPoint(
+                    localCenter + Vector3.right * localWidth * 0.5f));
+            worldHeight = Vector3.Distance(
+                canvas.transform.TransformPoint(
+                    localCenter - Vector3.up * localHeight * 0.5f),
+                canvas.transform.TransformPoint(
+                    localCenter + Vector3.up * localHeight * 0.5f));
+            normal = canvas.transform.forward;
+            surfaceUp = canvas.transform.up;
+        }
         if (worldWidth <= 0.01f || worldHeight <= 0.01f)
         {
             panel.GameObject.SetActive(false);
             return;
         }
 
-        Vector3 normal = canvas.transform.forward;
         if (Vector3.Dot(headWorldPosition - worldCenter, normal) < 0f)
         {
             normal = -normal;
         }
         Quaternion panelRotation = Quaternion.LookRotation(
             -normal,
-            canvas.transform.up);
-        float surfaceOffset = 0.006f +
-            Mathf.Clamp(canvas.sortingOrder, 0, 20) * 0.0005f;
+            surfaceUp);
+        float surfaceOffset = scannerPanel
+            ? 0.0005f
+            : 0.006f + Mathf.Clamp(canvas.sortingOrder, 0, 20) * 0.0005f;
         panel.GameObject.transform.SetPositionAndRotation(
             worldCenter + normal * surfaceOffset,
             panelRotation);
@@ -5195,431 +5098,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
     }
 
-    private void UpdateWorldSpaceCanvasMirrors()
-    {
-        if (SceneManager.GetActiveScene().buildIndex != 3)
-        {
-            ClearWorldSpaceCanvasMirrors();
-            return;
-        }
-
-        Canvas.ForceUpdateCanvases();
-        var seenIds = new HashSet<int>();
-        foreach (Canvas canvas in _worldSpaceCanvases)
-        {
-            if (canvas == null ||
-                !canvas.isActiveAndEnabled ||
-                !canvas.gameObject.activeInHierarchy)
-            {
-                continue;
-            }
-
-            string canvasPath = GetTransformPath(canvas.transform);
-            bool diagnosticEquipmentCanvas =
-                canvasPath.IndexOf("Scale", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                canvasPath.IndexOf("Cash Register", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                canvasPath.IndexOf("Payment Screen", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                canvasPath.IndexOf("POS Terminal", StringComparison.OrdinalIgnoreCase) >= 0;
-
-            CanvasRenderer[] renderers =
-                canvas.GetComponentsInChildren<CanvasRenderer>(false);
-            foreach (CanvasRenderer source in renderers)
-            {
-                if (source == null)
-                {
-                    continue;
-                }
-
-                int sourceId = source.GetInstanceID();
-                seenIds.Add(sourceId);
-                if (!_worldSpaceCanvasMirrors.TryGetValue(
-                        sourceId,
-                        out WorldSpaceCanvasMirror mirror))
-                {
-                    var mirrorObject = new GameObject(
-                        $"SSVR World UI {source.gameObject.name}");
-                    mirrorObject.layer = VrUiPanelLayer;
-                    mirrorObject.transform.SetParent(source.transform, false);
-                    mirrorObject.transform.localPosition = Vector3.zero;
-                    mirrorObject.transform.localRotation = Quaternion.identity;
-                    mirrorObject.transform.localScale = Vector3.one;
-                    MeshFilter meshFilter = mirrorObject.AddComponent<MeshFilter>();
-                    MeshRenderer meshRenderer =
-                        mirrorObject.AddComponent<MeshRenderer>();
-                    meshRenderer.shadowCastingMode = ShadowCastingMode.Off;
-                    meshRenderer.receiveShadows = false;
-                    meshRenderer.lightProbeUsage = LightProbeUsage.Off;
-                    meshRenderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
-                    mirror = new WorldSpaceCanvasMirror
-                    {
-                        Source = source,
-                        GameObject = mirrorObject,
-                        MeshFilter = meshFilter,
-                        MeshRenderer = meshRenderer
-                    };
-                    _worldSpaceCanvasMirrors.Add(sourceId, mirror);
-                }
-
-                Mesh sourceMesh = source.GetMesh();
-                Material sourceMaterial = source.materialCount > 0
-                    ? source.GetMaterial(0)
-                    : source.GetMaterial();
-                Graphic graphic = source.GetComponent<Graphic>();
-                Texture sourceTexture = graphic != null
-                    ? graphic.mainTexture
-                    : null;
-                bool visible =
-                    sourceMesh != null &&
-                    sourceMaterial != null &&
-                    source.gameObject.activeInHierarchy &&
-                    source.GetInheritedAlpha() > 0.001f;
-
-                mirror.MeshFilter.sharedMesh = sourceMesh;
-                mirror.MeshRenderer.enabled = visible;
-                mirror.GameObject.transform.position =
-                    source.transform.position - source.transform.forward * 0.003f;
-                mirror.MeshRenderer.sortingLayerID = canvas.sortingLayerID;
-                mirror.MeshRenderer.sortingOrder =
-                    canvas.sortingOrder + source.absoluteDepth;
-                if (!visible)
-                {
-                    continue;
-                }
-
-                int materialId = sourceMaterial.GetInstanceID();
-                int textureId = sourceTexture != null
-                    ? sourceTexture.GetInstanceID()
-                    : 0;
-                if (mirror.Material == null ||
-                    mirror.SourceMaterialId != materialId ||
-                    mirror.SourceTextureId != textureId)
-                {
-                    if (mirror.Material != null)
-                    {
-                        Destroy(mirror.Material);
-                    }
-                    Shader mirrorShader = diagnosticEquipmentCanvas
-                        ? Shader.Find("Universal Render Pipeline/Unlit")
-                        : Shader.Find("Sprites/Default");
-                    if (mirrorShader == null)
-                    {
-                        mirrorShader = sourceMaterial.shader;
-                    }
-                    mirror.Material = new Material(mirrorShader)
-                    {
-                        name = $"SSVR World UI Material {source.gameObject.name}"
-                    };
-                    mirror.Material.mainTexture = diagnosticEquipmentCanvas
-                        ? null
-                        : sourceTexture;
-                    if (diagnosticEquipmentCanvas &&
-                        mirror.Material.HasProperty("_BaseColor"))
-                    {
-                        mirror.Material.SetColor("_BaseColor", new Color(1f, 0f, 1f, 1f));
-                    }
-                    if (mirror.Material.HasProperty("_Color"))
-                    {
-                        mirror.Material.SetColor(
-                            "_Color",
-                            diagnosticEquipmentCanvas
-                                ? new Color(1f, 0f, 1f, 1f)
-                                : Color.white);
-                    }
-                    if (mirror.Material.HasProperty("_RendererColor"))
-                    {
-                        mirror.Material.SetColor("_RendererColor", Color.white);
-                    }
-                    if (mirror.Material.HasProperty("_Cull"))
-                    {
-                        mirror.Material.SetInt("_Cull", 0);
-                    }
-                    if (mirror.Material.HasProperty("_ZWrite"))
-                    {
-                        mirror.Material.SetInt("_ZWrite", 0);
-                    }
-                    if (mirror.Material.HasProperty("_ZTest"))
-                    {
-                        mirror.Material.SetInt("_ZTest", (int)CompareFunction.Always);
-                    }
-                    if (mirror.Material.HasProperty("_StencilComp"))
-                    {
-                        mirror.Material.SetInt("_StencilComp", (int)CompareFunction.Always);
-                    }
-                    if (mirror.Material.HasProperty("_Stencil"))
-                    {
-                        mirror.Material.SetInt("_Stencil", 0);
-                    }
-                    if (mirror.Material.HasProperty("_StencilOp"))
-                    {
-                        mirror.Material.SetInt("_StencilOp", (int)StencilOp.Keep);
-                    }
-                    if (mirror.Material.HasProperty("_StencilReadMask"))
-                    {
-                        mirror.Material.SetInt("_StencilReadMask", 255);
-                    }
-                    if (mirror.Material.HasProperty("_StencilWriteMask"))
-                    {
-                        mirror.Material.SetInt("_StencilWriteMask", 255);
-                    }
-                    if (mirror.Material.HasProperty("_ColorMask"))
-                    {
-                        mirror.Material.SetInt("_ColorMask", 15);
-                    }
-                    if (mirror.Material.HasProperty("_UseUIAlphaClip"))
-                    {
-                        mirror.Material.SetInt("_UseUIAlphaClip", 0);
-                    }
-                    if (mirror.Material.HasProperty("_ClipRect"))
-                    {
-                        mirror.Material.SetVector(
-                            "_ClipRect",
-                            new Vector4(-32767f, -32767f, 32767f, 32767f));
-                    }
-                    mirror.Material.DisableKeyword("UNITY_UI_CLIP_RECT");
-                    mirror.Material.DisableKeyword("UNITY_UI_ALPHACLIP");
-                    mirror.Material.renderQueue = 5000;
-                    mirror.SourceMaterialId = materialId;
-                    mirror.SourceTextureId = textureId;
-                    mirror.MeshRenderer.sharedMaterial = mirror.Material;
-                }
-            }
-
-        }
-
-        var staleIds = new List<int>();
-        foreach (KeyValuePair<int, WorldSpaceCanvasMirror> pair in
-                 _worldSpaceCanvasMirrors)
-        {
-            if (!seenIds.Contains(pair.Key) || pair.Value.Source == null)
-            {
-                staleIds.Add(pair.Key);
-            }
-        }
-        foreach (int staleId in staleIds)
-        {
-            DestroyWorldSpaceCanvasMirror(_worldSpaceCanvasMirrors[staleId]);
-            _worldSpaceCanvasMirrors.Remove(staleId);
-        }
-
-        if (!_worldSpaceMirrorDiagnosticsLogged &&
-            _worldSpaceCanvases.Length > 0)
-        {
-            _worldSpaceMirrorDiagnosticsLogged = true;
-            foreach (Canvas canvas in _worldSpaceCanvases)
-            {
-                if (canvas == null)
-                {
-                    continue;
-                }
-
-                CanvasRenderer[] canvasRenderers =
-                    canvas.GetComponentsInChildren<CanvasRenderer>(false);
-                int meshCount = 0;
-                int materialCount = 0;
-                int vertexCount = 0;
-                Bounds firstMirrorBounds = default;
-                bool hasMirrorBounds = false;
-                foreach (CanvasRenderer canvasRenderer in canvasRenderers)
-                {
-                    if (canvasRenderer == null)
-                    {
-                        continue;
-                    }
-                    Mesh mesh = canvasRenderer.GetMesh();
-                    if (mesh != null && mesh.vertexCount > 0)
-                    {
-                        ++meshCount;
-                        vertexCount += mesh.vertexCount;
-                    }
-                    if (canvasRenderer.materialCount > 0 &&
-                        canvasRenderer.GetMaterial(0) != null)
-                    {
-                        ++materialCount;
-                    }
-                    if (_worldSpaceCanvasMirrors.TryGetValue(
-                            canvasRenderer.GetInstanceID(),
-                            out WorldSpaceCanvasMirror diagnosticMirror) &&
-                        diagnosticMirror.MeshRenderer != null &&
-                        diagnosticMirror.MeshRenderer.enabled &&
-                        !hasMirrorBounds)
-                    {
-                        firstMirrorBounds = diagnosticMirror.MeshRenderer.bounds;
-                        hasMirrorBounds = true;
-                    }
-                }
-
-                RectTransform rectTransform = canvas.transform as RectTransform;
-                string rectDescription = rectTransform != null
-                    ? $"{rectTransform.rect.width:F2}x{rectTransform.rect.height:F2}"
-                    : "<none>";
-                string boundsDescription = hasMirrorBounds
-                    ? $"center={firstMirrorBounds.center}; size={firstMirrorBounds.size}"
-                    : "<none>";
-                Plugin.Logger.LogInfo(
-                    $"[StereoUI][MirrorProbe] path='{GetTransformPath(canvas.transform)}'; " +
-                    $"renderers={canvasRenderers.Length}; meshes={meshCount}; " +
-                    $"vertices={vertexCount}; materials={materialCount}; " +
-                    $"rect={rectDescription}; position={canvas.transform.position}; " +
-                    $"lossyScale={canvas.transform.lossyScale}; " +
-                    $"firstMirrorBounds={boundsDescription}.");
-            }
-        }
-    }
-
-    private void ClearWorldSpaceCanvasMirrors()
-    {
-        foreach (WorldSpaceCanvasMirror mirror in _worldSpaceCanvasMirrors.Values)
-        {
-            DestroyWorldSpaceCanvasMirror(mirror);
-        }
-        _worldSpaceCanvasMirrors.Clear();
-    }
-
-    private void LogEquipmentDisplayTransitionState(Vector3 headWorldPosition)
-    {
-        if (SceneManager.GetActiveScene().buildIndex != 3 ||
-            Time.unscaledTime < _nextEquipmentDisplayDiagnosticAt)
-        {
-            return;
-        }
-        _nextEquipmentDisplayDiagnosticAt = Time.unscaledTime + 0.20f;
-
-        Canvas nearestCanvas = null;
-        string nearestPath = null;
-        float nearestDistance = float.MaxValue;
-        foreach (Canvas canvas in Resources.FindObjectsOfTypeAll<Canvas>())
-        {
-            if (canvas == null)
-            {
-                continue;
-            }
-            string path = GetTransformPath(canvas.transform);
-            bool equipment =
-                path.IndexOf("Scale", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                path.IndexOf("Cash Register", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                path.IndexOf("Payment Screen", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                path.IndexOf("POS Terminal", StringComparison.OrdinalIgnoreCase) >= 0;
-            if (!equipment)
-            {
-                continue;
-            }
-            float distance = Vector3.Distance(headWorldPosition, canvas.transform.position);
-            if (distance < nearestDistance)
-            {
-                nearestCanvas = canvas;
-                nearestPath = path;
-                nearestDistance = distance;
-            }
-        }
-        if (nearestCanvas == null || nearestDistance > 8f)
-        {
-            return;
-        }
-
-        int rendererCount = 0;
-        int meshCount = 0;
-        int culledCount = 0;
-        int transparentCount = 0;
-        int enabledMirrorCount = 0;
-        string firstMaterial = "<none>";
-        string firstTexture = "<none>";
-        int sourceGuiZTest = -1;
-        int mirrorGuiZTest = -1;
-        foreach (CanvasRenderer renderer in
-                 nearestCanvas.GetComponentsInChildren<CanvasRenderer>(true))
-        {
-            if (renderer == null)
-            {
-                continue;
-            }
-            ++rendererCount;
-            if (renderer.GetMesh() != null)
-            {
-                ++meshCount;
-            }
-            if (renderer.cull)
-            {
-                ++culledCount;
-            }
-            if (renderer.GetInheritedAlpha() <= 0.001f)
-            {
-                ++transparentCount;
-            }
-            Material sourceMaterial = renderer.materialCount > 0
-                ? renderer.GetMaterial(0)
-                : renderer.GetMaterial();
-            if (firstMaterial == "<none>" && sourceMaterial != null)
-            {
-                firstMaterial = sourceMaterial.shader != null
-                    ? sourceMaterial.shader.name
-                    : sourceMaterial.name;
-                Texture texture = renderer.GetComponent<Graphic>()?.mainTexture;
-                firstTexture = texture != null ? texture.name : "<none>";
-                if (sourceMaterial.HasProperty("unity_GUIZTestMode"))
-                {
-                    sourceGuiZTest = sourceMaterial.GetInt("unity_GUIZTestMode");
-                }
-            }
-            if (_worldSpaceCanvasMirrors.TryGetValue(
-                    renderer.GetInstanceID(), out WorldSpaceCanvasMirror mirror) &&
-                mirror.MeshRenderer != null && mirror.MeshRenderer.enabled)
-            {
-                ++enabledMirrorCount;
-                if (mirrorGuiZTest < 0 && mirror.Material != null &&
-                    mirror.Material.HasProperty("unity_GUIZTestMode"))
-                {
-                    mirrorGuiZTest = mirror.Material.GetInt("unity_GUIZTestMode");
-                }
-            }
-        }
-
-        GenericLODGroup nearestLod = null;
-        float nearestLodDistance = float.MaxValue;
-        foreach (GenericLODGroup lod in FindObjectsOfType<GenericLODGroup>())
-        {
-            if (lod == null)
-            {
-                continue;
-            }
-            float distance = Vector3.Distance(nearestCanvas.transform.position, lod.transform.position);
-            if (distance < nearestLodDistance)
-            {
-                nearestLod = lod;
-                nearestLodDistance = distance;
-            }
-        }
-        string lodState = nearestLod != null && nearestLodDistance < 5f
-            ? $"path='{GetTransformPath(nearestLod.transform)}',distance={nearestLod.CurrentDistance},instances={nearestLod.InstanceCount},radius={nearestLod.Radius:F2}"
-            : "<none>";
-        int distanceDecimeters = Mathf.RoundToInt(nearestDistance * 10f);
-        string state =
-            $"path='{nearestPath}'; headDistance={nearestDistance:F2}; distanceDm={distanceDecimeters}; " +
-            $"canvasEnabled={nearestCanvas.enabled}; activeSelf={nearestCanvas.gameObject.activeSelf}; " +
-            $"activeHierarchy={nearestCanvas.gameObject.activeInHierarchy}; renderers={rendererCount}; " +
-            $"meshes={meshCount}; culled={culledCount}; transparent={transparentCount}; " +
-            $"mirrorsEnabled={enabledMirrorCount}; sourceShader='{firstMaterial}'; texture='{firstTexture}'; " +
-            $"sourceGuiZTest={sourceGuiZTest}; mirrorGuiZTest={mirrorGuiZTest}; " +
-            $"eyeNear={_sourceCameras[0].nearClipPlane:F3}; lod={lodState}";
-        if (!string.Equals(state, _lastEquipmentDisplayDiagnosticState, StringComparison.Ordinal))
-        {
-            _lastEquipmentDisplayDiagnosticState = state;
-            Plugin.Logger.LogInfo($"[StereoUI][EquipmentTransition] {state}");
-        }
-    }
-
-    private static void DestroyWorldSpaceCanvasMirror(
-        WorldSpaceCanvasMirror mirror)
-    {
-        if (mirror.Material != null)
-        {
-            Destroy(mirror.Material);
-        }
-        if (mirror.GameObject != null)
-        {
-            Destroy(mirror.GameObject);
-        }
-    }
-
     private static Quaternion GetLevelRotation(Quaternion rotation)
     {
         Vector3 levelForward = rotation * Vector3.forward;
@@ -5659,6 +5137,53 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
 
         return false;
+    }
+
+    private static bool IsSettingsMenuOpen()
+    {
+        return GetActiveSettingsMenu() != null;
+    }
+
+    private static bool IsDropdownUnderActiveSettingsMenu(
+        TMP_Dropdown dropdown)
+    {
+        SettingsMenuManager settingsMenu = GetActiveSettingsMenu();
+        return dropdown != null && settingsMenu?.m_Menu != null &&
+            dropdown.transform.IsChildOf(settingsMenu.m_Menu.transform);
+    }
+
+    private static SettingsMenuManager GetActiveSettingsMenu()
+    {
+        try
+        {
+            if (!EscapeMenuManager.HasInstance)
+            {
+                return null;
+            }
+
+            EscapeMenuManager escapeMenu = EscapeMenuManager.Instance;
+            SettingsMenuManager settingsMenu = escapeMenu?.settingsMenu;
+            if (settingsMenu != null && settingsMenu.Enable &&
+                settingsMenu.m_Menu != null &&
+                settingsMenu.m_Menu.activeInHierarchy)
+            {
+                return settingsMenu;
+            }
+
+            settingsMenu = escapeMenu?.xboxSettingsMenu;
+            if (settingsMenu != null && settingsMenu.Enable &&
+                settingsMenu.m_Menu != null &&
+                settingsMenu.m_Menu.activeInHierarchy)
+            {
+                return settingsMenu;
+            }
+        }
+        catch
+        {
+            // Settings UI is optional outside gameplay scenes.
+        }
+
+        return null;
     }
 
     private static string GetTransformPath(Transform transform)
@@ -5725,28 +5250,28 @@ internal static class UniversalRenderPipelineStereoPatch
 {
     private static void Prefix(
         ScriptableRenderContext renderContext,
-        out long __state)
+        out bool __state)
     {
         D3D11OpenXRBridgeProbe bridge = D3D11OpenXRBridgeProbe.Active;
         if (bridge != null && bridge.SuppressPipelineHooks)
         {
-            __state = 0;
+            __state = false;
             return;
         }
 
-        __state = System.Diagnostics.Stopwatch.GetTimestamp();
+        __state = true;
         bridge?.RenderScheduledEyes(renderContext);
     }
 
-    private static void Postfix(long __state)
+    private static void Postfix(bool __state)
     {
-        if (__state == 0)
+        if (!__state)
         {
             return;
         }
 
         D3D11OpenXRBridgeProbe bridge = D3D11OpenXRBridgeProbe.Active;
-        bridge?.CompleteScheduledEyes(__state);
+        bridge?.CompleteScheduledEyes();
         bridge?.QueueOpenXRFrame();
     }
 }

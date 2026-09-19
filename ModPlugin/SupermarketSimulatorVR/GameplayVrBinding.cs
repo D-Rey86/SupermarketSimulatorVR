@@ -39,6 +39,20 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _openXrDropPressed;
     private static bool _openXrDropLogged;
     private static bool _openXrDropFailureLogged;
+    private static bool _openXrTabletAddPressed;
+    private static bool _openXrTabletRemovePressed;
+    private static bool _openXrTabletPurchasePressed;
+    private static bool _openXrTabletAddLogged;
+    private static bool _openXrTabletRemoveLogged;
+    private static bool _openXrTabletPurchaseLogged;
+    private static bool _openXrTabletFailureLogged;
+    private static bool _openXrScannerMultiplePressed;
+    private static bool _openXrScannerMultipleOwnsGrip;
+    private static bool _openXrScannerMultipleLogged;
+    private static bool _openXrScannerMultipleQuantityLogged;
+    private static bool _openXrScannerMultipleRemoveLogged;
+    private static bool _openXrScannerMultipleFailureLogged;
+    private static bool _openXrScannerAimLogged;
     private static bool _openXrPlacementRayLogged;
     private static bool _openXrThrowPressed;
     private static bool _openXrThrowLogged;
@@ -85,6 +99,11 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _openXrTrashUseReleaseLogged;
     private static bool _openXrTrashBackLogged;
     private static Dirt _openXrMopTarget;
+    private static bool _openXrCrateAimLogged;
+    private static bool _openXrWholesaleRightStickPressed;
+    private static bool _openXrWholesaleSoloCandidate;
+    private static bool _openXrWholesaleLogged;
+    private static bool _openXrWholesaleFailureLogged;
     private static bool _openXrBoxAimLogged;
     private static bool _openXrCheckoutAimLogged;
     private static bool _openXrCheckoutScanLogged;
@@ -92,7 +111,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _openXrCheckoutPaymentLogged;
     private static bool _openXrCheckoutPaymentFailureLogged;
     private static bool _openXrCheckoutChangeLogged;
-    private static bool _openXrCheckoutChangeDiagnosticsLogged;
     private static __Project__.Scripts.UI.WeaponWheelController _toolWheelController;
     private static ShellanderGames.WeaponWheel.SgWeaponWheelInput _toolWheelInput;
     private static bool _toolWheelInputWasEnabled;
@@ -105,6 +123,8 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private float _nextResolveAt;
 
     internal static int BindingVersion => _bindingVersion;
+    internal static PlayerInstance LocalPlayer =>
+        _localInteraction == null ? null : _localInteraction.PlayerInstance;
     internal static bool IsOpenXrToolWheelActive =>
         _openXrToolWheelOwnsVisibility && _toolWheelController != null &&
         _toolWheelController.m_WeaponWheel != null &&
@@ -280,6 +300,16 @@ public sealed class GameplayVrBinding : MonoBehaviour
 
     internal static void SetOpenXrDropButton(bool pressed, bool available)
     {
+        if (TrySetOpenXrTabletPurchase(pressed, available))
+        {
+            if (_openXrDropPressed && _localInteraction != null)
+            {
+                _localInteraction.onDrop?.Invoke(false);
+            }
+            _openXrDropPressed = false;
+            return;
+        }
+
         bool effectivePressed = available && pressed;
         if (effectivePressed == _openXrDropPressed)
         {
@@ -373,6 +403,29 @@ public sealed class GameplayVrBinding : MonoBehaviour
 
     internal static void SetOpenXrTakeGrip(float squeeze, bool available)
     {
+        if (TrySetOpenXrScannerMultiple(squeeze, available))
+        {
+            if (_openXrTakePressed)
+            {
+                _openXrTakePressed = false;
+                try
+                {
+                    _localInteraction?.onTake?.Invoke(false);
+                }
+                catch (Exception exception)
+                {
+                    if (!_openXrTakeFailureLogged)
+                    {
+                        _openXrTakeFailureLogged = true;
+                        Plugin.Logger.LogError(
+                            $"[TakeVR] Controller take release failed while " +
+                            $"scanner took grip ownership: {exception}");
+                    }
+                }
+            }
+            return;
+        }
+
         bool effectivePressed = available &&
             (_openXrTakePressed ? squeeze > 0.25f : squeeze >= 0.75f);
         if (IsPlacementActive(available))
@@ -502,11 +555,265 @@ public sealed class GameplayVrBinding : MonoBehaviour
             player == null ? null : player.FurniturePlacer;
         return (holder != null && holder.PlacingMode) ||
             (boxInteraction != null && boxInteraction.m_PlacingMode) ||
-            (furniturePlacer != null && furniturePlacer.PlacingMode);
+             (furniturePlacer != null && furniturePlacer.PlacingMode);
+    }
+
+    private static bool TryResolveLocalTablet(
+        out ScannerInteraction interaction,
+        out ScannerDevice scanner,
+        out TabletDevice tablet,
+        out bool active)
+    {
+        interaction = null;
+        scanner = null;
+        tablet = null;
+        active = false;
+
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        interaction = player == null ? null : player.ScannerInteraction;
+        if (interaction == null || interaction.m_PlayerInstance == null ||
+            interaction.m_PlayerInstance.Pointer != player.Pointer)
+        {
+            return false;
+        }
+
+        tablet = interaction.m_TabletDevice;
+        scanner = interaction.m_ScannerDevice ?? tablet?.ScannerDevice;
+        active = interaction.Enable && tablet != null && tablet.m_IsOpen &&
+            scanner != null;
+        return tablet != null && scanner != null;
+    }
+
+    private static bool TrySetOpenXrTabletAdd(bool pressed, bool available)
+    {
+        bool resolved = TryResolveLocalTablet(
+            out _, out ScannerDevice scanner, out _, out bool active);
+        bool ownsInput = active || _openXrTabletAddPressed;
+        if (!ownsInput)
+        {
+            return false;
+        }
+
+        bool effectivePressed = resolved && active && available && pressed;
+        if (effectivePressed == _openXrTabletAddPressed)
+        {
+            return true;
+        }
+        _openXrTabletAddPressed = effectivePressed;
+
+        try
+        {
+            scanner?.AddCart(effectivePressed);
+            if (effectivePressed && !_openXrTabletAddLogged)
+            {
+                _openXrTabletAddLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[TabletVR] right trigger routed through ScannerDevice.AddCart.");
+            }
+        }
+        catch (Exception exception)
+        {
+            LogTabletFailure("add item", exception);
+        }
+        return true;
+    }
+
+    private static bool TrySetOpenXrScannerMultiple(
+        float squeeze,
+        bool available)
+    {
+        bool resolved = TryResolveLocalTablet(
+            out _, out ScannerDevice scanner, out _, out bool tabletActive);
+        bool scannerActive = resolved && tabletActive &&
+            scanner != null && scanner.isOpened;
+        bool physicalPressed = _openXrScannerMultiplePressed
+            ? squeeze > 0.25f
+            : squeeze >= 0.75f;
+        if (scannerActive)
+        {
+            _openXrScannerMultipleOwnsGrip = true;
+        }
+
+        bool ownsInput = _openXrScannerMultipleOwnsGrip;
+        if (!ownsInput)
+        {
+            return false;
+        }
+
+        bool effectivePressed = scannerActive && available && physicalPressed;
+        if (effectivePressed != _openXrScannerMultiplePressed)
+        {
+            _openXrScannerMultiplePressed = effectivePressed;
+            try
+            {
+                scanner?.OnGamepadMultiple(effectivePressed);
+                if (effectivePressed && !_openXrScannerMultipleLogged)
+                {
+                    _openXrScannerMultipleLogged = true;
+                    Plugin.Logger.LogInfo(
+                        "[TabletVR] left grip routed through the scanner's " +
+                        "native x5 multiple-item state.");
+                }
+            }
+            catch (Exception exception)
+            {
+                if (!_openXrScannerMultipleFailureLogged)
+                {
+                    _openXrScannerMultipleFailureLogged = true;
+                    Plugin.Logger.LogError(
+                        $"[TabletVR] Scanner x5 grip invocation failed: {exception}");
+                }
+            }
+        }
+
+        if (!scannerActive && !physicalPressed)
+        {
+            _openXrScannerMultipleOwnsGrip = false;
+        }
+        return true;
+    }
+
+    internal static void ApplyOpenXrScannerMultiple(ItemQuantity quantity)
+    {
+        if (!_openXrScannerMultiplePressed || quantity == null ||
+            !quantity.HasProduct || quantity.Products == null)
+        {
+            return;
+        }
+
+        int itemId = quantity.FirstItemID;
+        int baseCount = quantity.FirstItemCount;
+        int multiple = Mathf.Max(1, ScannerDevice.m_MultipleSize);
+        if (itemId < 0 || baseCount <= 0 || multiple <= 1)
+        {
+            return;
+        }
+
+        int finalCount = Mathf.Max(baseCount, multiple);
+        quantity.Products[itemId] = finalCount;
+        if (!_openXrScannerMultipleQuantityLogged)
+        {
+            _openXrScannerMultipleQuantityLogged = true;
+            Plugin.Logger.LogInfo(
+                $"[TabletVR] scanner cart payload multiplied; " +
+                $"itemId={itemId}; baseCount={baseCount}; " +
+                $"multiple={multiple}; finalCount={finalCount}.");
+        }
+    }
+
+    private static bool TrySetOpenXrTabletRemove(float trigger, bool available)
+    {
+        bool resolved = TryResolveLocalTablet(
+            out _, out ScannerDevice scanner, out _, out bool active);
+        bool ownsInput = active || _openXrTabletRemovePressed;
+        if (!ownsInput)
+        {
+            return false;
+        }
+
+        bool effectivePressed = resolved && active && available &&
+            (_openXrTabletRemovePressed ? trigger > 0.25f : trigger >= 0.75f);
+        if (effectivePressed == _openXrTabletRemovePressed)
+        {
+            return true;
+        }
+        _openXrTabletRemovePressed = effectivePressed;
+
+        try
+        {
+            if (effectivePressed && _openXrScannerMultiplePressed)
+            {
+                int removeCount = Mathf.Max(1, ScannerDevice.m_MultipleSize);
+                for (int index = 0; index < removeCount; ++index)
+                {
+                    scanner?.RemoveCart(true);
+                }
+                if (!_openXrScannerMultipleRemoveLogged)
+                {
+                    _openXrScannerMultipleRemoveLogged = true;
+                    Plugin.Logger.LogInfo(
+                        $"[TabletVR] left trigger repeated the scanner's " +
+                        $"native single-item removal {removeCount} times.");
+                }
+            }
+            else
+            {
+                scanner?.RemoveCart(effectivePressed);
+            }
+            if (effectivePressed && !_openXrTabletRemoveLogged)
+            {
+                _openXrTabletRemoveLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[TabletVR] left trigger routed through ScannerDevice.RemoveCart.");
+            }
+        }
+        catch (Exception exception)
+        {
+            LogTabletFailure("remove item", exception);
+        }
+        return true;
+    }
+
+    private static bool TrySetOpenXrTabletPurchase(bool pressed, bool available)
+    {
+        bool resolved = TryResolveLocalTablet(
+            out _, out _, out TabletDevice tablet, out bool active);
+        bool ownsInput = active || _openXrTabletPurchasePressed;
+        if (!ownsInput)
+        {
+            return false;
+        }
+
+        bool effectivePressed = resolved && active && available && pressed;
+        bool risingEdge = effectivePressed && !_openXrTabletPurchasePressed;
+        _openXrTabletPurchasePressed = effectivePressed;
+        if (!risingEdge)
+        {
+            return true;
+        }
+
+        try
+        {
+            tablet.OnTabletPurchase();
+            if (!_openXrTabletPurchaseLogged)
+            {
+                _openXrTabletPurchaseLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[TabletVR] left X invoked TabletDevice.OnTabletPurchase.");
+            }
+        }
+        catch (Exception exception)
+        {
+            LogTabletFailure("purchase order", exception);
+        }
+        return true;
+    }
+
+    private static void LogTabletFailure(string action, Exception exception)
+    {
+        if (_openXrTabletFailureLogged)
+        {
+            return;
+        }
+        _openXrTabletFailureLogged = true;
+        Plugin.Logger.LogError(
+            $"[TabletVR] Failed to {action}: {exception}");
     }
 
     internal static void SetOpenXrOpenCloseTrigger(float trigger, bool available)
     {
+        if (TrySetOpenXrTabletRemove(trigger, available))
+        {
+            if (_openXrOpenCloseUseHeld && _localInteraction != null)
+            {
+                _localInteraction.onUse?.Invoke(false);
+            }
+            _openXrOpenClosePressed = false;
+            _openXrOpenCloseUseHeld = false;
+            return;
+        }
+
         bool effectivePressed = available &&
             (_openXrOpenClosePressed ? trigger > 0.25f : trigger >= 0.75f);
         bool risingEdge = effectivePressed && !_openXrOpenClosePressed;
@@ -771,6 +1078,79 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
     }
 
+    internal static void SetOpenXrWholesaleButton(
+        bool rightStickPressed,
+        bool leftStickPressed,
+        bool available)
+    {
+        bool risingEdge =
+            rightStickPressed && !_openXrWholesaleRightStickPressed;
+        bool fallingEdge =
+            !rightStickPressed && _openXrWholesaleRightStickPressed;
+        _openXrWholesaleRightStickPressed = rightStickPressed;
+
+        if (!available)
+        {
+            // Keep tracking the physical button while the L3+R3 chord owns
+            // input. This prevents the still-held R3 half of a released chord
+            // from being mistaken for a new standalone press.
+            _openXrWholesaleSoloCandidate = false;
+            return;
+        }
+
+        if (risingEdge)
+        {
+            _openXrWholesaleSoloCandidate = !leftStickPressed;
+        }
+        if (leftStickPressed)
+        {
+            _openXrWholesaleSoloCandidate = false;
+        }
+        if (!fallingEdge)
+        {
+            return;
+        }
+
+        bool invoke = _openXrWholesaleSoloCandidate;
+        _openXrWholesaleSoloCandidate = false;
+        if (!invoke || _localInteraction == null ||
+            _localInteraction.onWholesaleOffer == null)
+        {
+            return;
+        }
+
+        __Project__.Scripts.WholeSale.WholeSaleManager manager =
+            FindObjectOfType<
+                __Project__.Scripts.WholeSale.WholeSaleManager>(true);
+        if (manager == null || !manager.m_OfferShown)
+        {
+            return;
+        }
+
+        try
+        {
+            // Mirror PlayerInteraction.OnWholesaleOffer (keyboard P / gamepad
+            // right shoulder) through the action already wired by the game.
+            _localInteraction.onWholesaleOffer.Invoke();
+            if (!_openXrWholesaleLogged)
+            {
+                _openXrWholesaleLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[WholesaleVR] standalone right-stick click invoked " +
+                    "PlayerInteraction.onWholesaleOffer.");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (!_openXrWholesaleFailureLogged)
+            {
+                _openXrWholesaleFailureLogged = true;
+                Plugin.Logger.LogError(
+                    $"[WholesaleVR] Wholesale-offer action failed: {exception}");
+            }
+        }
+    }
+
     internal static void SetOpenXrTakeBackMoney(
         bool pressed,
         bool available)
@@ -939,12 +1319,14 @@ public sealed class GameplayVrBinding : MonoBehaviour
         Vector2 stick,
         bool available,
         VrSettingsMenu.VrTurnMode mode,
-        float snapAngleDegrees)
+        float snapAngleDegrees,
+        float smoothTurnDegreesPerSecond)
     {
         const float smoothDeadzone = 0.20f;
         const float snapEngageThreshold = 0.65f;
         const float snapReleaseThreshold = 0.35f;
-        const float degreesPerSecond = 90f;
+        float degreesPerSecond = Mathf.Clamp(
+            smoothTurnDegreesPerSecond, 30f, 240f);
 
         float horizontal = stick.x;
         float magnitude = Mathf.Abs(horizontal);
@@ -1162,6 +1544,18 @@ public sealed class GameplayVrBinding : MonoBehaviour
 
     internal static void SetOpenXrInteractionTrigger(bool pressed, bool available)
     {
+        if (TrySetOpenXrTabletAdd(pressed, available))
+        {
+            if (_openXrInteractionPressed && _localInteraction != null)
+            {
+                ReleaseOpenXrInteractionUse();
+            }
+            _openXrInteractionPressed = false;
+            _openXrEquipmentHoldTarget = null;
+            _openXrEquipmentHoldInvoked = false;
+            return;
+        }
+
         if (!available)
         {
             if (_openXrInteractionPressed && _localInteraction != null)
@@ -1644,20 +2038,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 {
                     change = nearestChange;
                 }
-                if (!_openXrCheckoutChangeDiagnosticsLogged)
-                {
-                    _openXrCheckoutChangeDiagnosticsLogged = true;
-                    string firstHit = changeHits.Length == 0 ||
-                        changeHits[0].collider == null
-                            ? "<none>"
-                            : $"{changeHits[0].collider.name}/" +
-                              $"layer={changeHits[0].collider.gameObject.layer}";
-                    Plugin.Logger.LogInfo(
-                        $"[CheckoutVR] change diagnostics: hits={changeHits.Length}; " +
-                        $"firstHit='{firstHit}'; moneyPacks={moneyPacks.Length}; " +
-                        $"nearestPerpendicular={nearestPerpendicular:F3}; " +
-                        $"nearestAlongRay={nearestAlongRay:F3}; selected={(change != null)}.");
-                }
                 if (change == null)
                 {
                     return false;
@@ -1888,7 +2268,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
         {
             if (_openXrMopTarget != null)
             {
-                mopInteraction.CleanDirt(_openXrMopTarget);
                 _openXrMopTarget = null;
             }
             mopInteraction.OnUse(false);
@@ -1955,6 +2334,37 @@ public sealed class GameplayVrBinding : MonoBehaviour
         // BoxInteraction rebuilds m_Ray from m_MainCamera inside its native
         // check methods. Seed the field too, then keep the camera redirected
         // until the check has completed.
+        interaction.m_Ray = ray;
+        return true;
+    }
+
+    internal static bool TryBeginBoxUpdateRay(
+        BoxInteraction interaction,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        if (interaction == null || player == null ||
+            player.BoxInteraction == null ||
+            interaction.Pointer != player.BoxInteraction.Pointer ||
+            player.PlayerObjectHolder == null ||
+            player.PlayerObjectHolder.CurrentObject == null ||
+            interaction.m_Box == null || interaction.m_MainCamera == null ||
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        Camera camera = interaction.m_MainCamera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
         interaction.m_Ray = ray;
         return true;
     }
@@ -2161,6 +2571,112 @@ public sealed class GameplayVrBinding : MonoBehaviour
 
         state = new TrashbagRayOverride(
             cameras.ToArray(), positions.ToArray(), rotations.ToArray(), true);
+        return true;
+    }
+
+    internal static bool TryBeginMopInteractionRay(
+        MopInteraction interaction,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        if (interaction == null || player == null ||
+            interaction.m_PlayerInstance == null ||
+            interaction.m_PlayerInstance.Pointer != player.Pointer ||
+            !interaction.Enable || interaction.m_MainCamera == null ||
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        Camera camera = interaction.m_MainCamera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
+        return true;
+    }
+
+    internal static bool TryBeginCrateInteractionRay(
+        CrateInteraction interaction,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        if (interaction == null || player == null ||
+            interaction.m_PlayerInstance == null ||
+            interaction.m_PlayerInstance.Pointer != player.Pointer ||
+            !interaction.Enable || interaction.m_Crate == null ||
+            !interaction.m_Crate.IsEnabled ||
+            interaction.m_MainCamera == null ||
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        Camera camera = interaction.m_MainCamera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
+        interaction.m_Ray = ray;
+
+        if (!_openXrCrateAimLogged)
+        {
+            _openXrCrateAimLogged = true;
+            Plugin.Logger.LogInfo(
+                "[CrateVR] CrateInteraction.CheckForInteraction ray " +
+                "redirected through the dominant-controller aim pose.");
+        }
+        return true;
+    }
+
+    internal static bool TryBeginScannerInteractionRay(
+        ScannerInteraction interaction,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        PlayerInstance player =
+            _localInteraction == null ? null : _localInteraction.PlayerInstance;
+        if (interaction == null || player == null ||
+            player.ScannerInteraction == null ||
+            interaction.Pointer != player.ScannerInteraction.Pointer ||
+            !interaction.Enable || interaction.m_TabletDevice == null ||
+            !interaction.m_TabletDevice.m_IsOpen ||
+            interaction.m_MainCamera == null ||
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        Camera camera = interaction.m_MainCamera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
+        interaction.m_Ray = ray;
+
+        if (!_openXrScannerAimLogged)
+        {
+            _openXrScannerAimLogged = true;
+            Plugin.Logger.LogInfo(
+                "[TabletVR] ScannerInteraction.CheckForInteraction ray " +
+                "redirected through the dominant-controller aim pose.");
+        }
         return true;
     }
 
@@ -2534,6 +3050,20 @@ public sealed class GameplayVrBinding : MonoBehaviour
         _openXrDropPressed = false;
         _openXrDropLogged = false;
         _openXrDropFailureLogged = false;
+        _openXrTabletAddPressed = false;
+        _openXrTabletRemovePressed = false;
+        _openXrTabletPurchasePressed = false;
+        _openXrTabletAddLogged = false;
+        _openXrTabletRemoveLogged = false;
+        _openXrTabletPurchaseLogged = false;
+        _openXrTabletFailureLogged = false;
+        _openXrScannerMultiplePressed = false;
+        _openXrScannerMultipleOwnsGrip = false;
+        _openXrScannerMultipleLogged = false;
+        _openXrScannerMultipleQuantityLogged = false;
+        _openXrScannerMultipleRemoveLogged = false;
+        _openXrScannerMultipleFailureLogged = false;
+        _openXrScannerAimLogged = false;
         _openXrPlacementRayLogged = false;
         _openXrThrowPressed = false;
         _openXrThrowLogged = false;
@@ -2574,6 +3104,11 @@ public sealed class GameplayVrBinding : MonoBehaviour
         _openXrTrashUseReleaseLogged = false;
         _openXrTrashBackLogged = false;
         _openXrMopTarget = null;
+        _openXrCrateAimLogged = false;
+        _openXrWholesaleRightStickPressed = false;
+        _openXrWholesaleSoloCandidate = false;
+        _openXrWholesaleLogged = false;
+        _openXrWholesaleFailureLogged = false;
         _openXrBoxAimLogged = false;
         _openXrCheckoutAimLogged = false;
         _openXrCheckoutScanLogged = false;
@@ -2581,7 +3116,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
         _openXrCheckoutPaymentLogged = false;
         _openXrCheckoutPaymentFailureLogged = false;
         _openXrCheckoutChangeLogged = false;
-        _openXrCheckoutChangeDiagnosticsLogged = false;
         CloseOpenXrToolWheel(false);
         _toolWheelController = null;
         _toolWheelInput = null;
@@ -2724,6 +3258,66 @@ internal static class PlayerInteractionUpdatePatch
     }
 }
 
+[HarmonyPatch(typeof(BoxInteraction), "Update")]
+internal static class BoxInteractionUpdateRayPatch
+{
+    private static void Prefix(
+        BoxInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginBoxUpdateRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(EscapeMenuManager), nameof(EscapeMenuManager.Settings))]
+internal static class EscapeMenuSettingsTransitionPatch
+{
+    private static bool _firstTransitionLogged;
+
+    private static void Postfix(EscapeMenuManager __instance)
+    {
+        try
+        {
+            if (__instance == null || !__instance.IsPauseMenuOpened)
+            {
+                return;
+            }
+
+            bool settingsOpened =
+                (__instance.settingsMenu != null &&
+                    __instance.settingsMenu.Enable) ||
+                (__instance.xboxSettingsMenu != null &&
+                    __instance.xboxSettingsMenu.Enable);
+            if (!settingsOpened)
+            {
+                return;
+            }
+
+            // This is the same native transition the player currently performs
+            // manually to reveal the correctly sized captured Settings screen.
+            __instance.Continue();
+            if (!_firstTransitionLogged)
+            {
+                _firstTransitionLogged = true;
+                Plugin.Logger.LogInfo(
+                    "[SettingsVR] Settings opened; native Pause layer " +
+                    "closed so the existing captured Settings screen is used.");
+            }
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError(
+                $"[SettingsVR] Pause-to-Settings transition failed: {exception}");
+        }
+    }
+}
+
 [HarmonyPatch(typeof(SettingPriceCanvas), nameof(SettingPriceCanvas.OpenMenu))]
 internal static class SettingPriceCanvasOpenMenuPatch
 {
@@ -2782,7 +3376,7 @@ internal static class FurniturePlacerPlacingRaycastPatch
 }
 
 [HarmonyPatch(typeof(BoxInteraction), "CheckForInteraction")]
-internal static class BoxInteractionRayDiagnosticPatch
+internal static class BoxInteractionRayPatch
 {
     private static void Prefix(
         BoxInteraction __instance,
@@ -2812,6 +3406,69 @@ internal static class TrashbagInteractionRayPatch
         GameplayVrBinding.TrashbagRayOverride __state)
     {
         GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(MopInteraction), "CheckForInteraction")]
+internal static class MopInteractionRayPatch
+{
+    private static void Prefix(
+        MopInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginMopInteractionRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(CrateInteraction), "CheckForInteraction")]
+internal static class CrateInteractionRayPatch
+{
+    private static void Prefix(
+        CrateInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginCrateInteractionRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(ScannerInteraction), "CheckForInteraction")]
+internal static class ScannerInteractionRayPatch
+{
+    private static void Prefix(
+        ScannerInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginScannerInteractionRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(
+    typeof(TabletDevice),
+    nameof(TabletDevice.OnAddItem),
+    new[] { typeof(ItemQuantity), typeof(SalesType) })]
+internal static class TabletDeviceAddItemMultiplePatch
+{
+    private static void Prefix(ItemQuantity __0)
+    {
+        GameplayVrBinding.ApplyOpenXrScannerMultiple(__0);
     }
 }
 
