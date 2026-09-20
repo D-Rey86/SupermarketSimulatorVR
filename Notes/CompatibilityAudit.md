@@ -37,6 +37,15 @@ the selected 150% scale allocated `3675x3747` per eye. The log does not
 contain continuous frame times, so the cause of the fluctuation is unknown.
 The run is saved in `Builds/Checkpoints/CompatibilityHeadsetPSVR2-20260919`.
 
+The user then lowered SteamVR's PSVR2 resolution to roughly match the Galaxy
+XR and reported steadier frame rate. The follow-up log shows SteamVR's
+recommendation fell to `3188x3252`; the mod's unchanged 150% setting allocated
+`3348x3414` per eye. This is about 17% fewer eye pixels than the initial PSVR2
+run and within 3% of the Galaxy XR SteamVR pixel count. This supports
+resolution load as a contributor, but frame times were not measured and other
+causes are not excluded. The follow-up log is saved in
+`Builds/Checkpoints/CompatibilityHeadsetPSVR2AdjustedSteamVR-20260920`.
+
 ## Findings, in priority order
 
 ### 1. Controller support is limited to two suggested profiles (high)

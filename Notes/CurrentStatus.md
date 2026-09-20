@@ -140,6 +140,13 @@ mod worked, though the frame rate fluctuated more. SteamVR identified
 live settings changes without a mod error. Continuous frame timing was not
 recorded, so the source of the fluctuation is unknown. The log is saved in
 `Builds/Checkpoints/CompatibilityHeadsetPSVR2-20260919`.
+After the user lowered SteamVR's PSVR2 resolution to roughly match Galaxy XR,
+they reported steadier frame rate. The later log shows the runtime recommendation
+changed from `3500x3568` to `3188x3252` and the mod's 150% allocation from
+`3675x3747` to `3348x3414` per eye, about 17% fewer eye pixels. This supports
+resolution load as a contributor but does not isolate it without frame times.
+The follow-up log is in
+`Builds/Checkpoints/CompatibilityHeadsetPSVR2AdjustedSteamVR-20260920`.
 
 The September 19 performance audit is complete. The final managed DLL contains
 the headset-accepted tablet screen alignment and root-only overlay-layer
