@@ -99,8 +99,34 @@ The loader is unchanged. Both Release builds passed, and built/installed hashes
 match. It retries transient startup/runtime failures with capped backoff and
 cleans up the native session and managed rendering resources before each retry.
 The prior headset-verified DLL pair, log, and config are in
-`Builds/Checkpoints/CompatibilityStartupBaseline-20260919`. Normal launch,
-delayed headset startup, and disconnect/reconnect headset tests are pending.
+`Builds/Checkpoints/CompatibilityStartupBaseline-20260919`. A normal VDXR
+headset run looked good to the user and logged successful projection, active
+Touch profiles, controller clicks, and equipment panels. That log is in
+`Builds/Checkpoints/CompatibilityStartupCandidateNormalVDXR-20260919`.
+Delayed VDXR startup also recovered without a game restart after five
+`hmd-unavailable` retries; the user confirmed normal image and controls, and
+the log shows successful projection and gameplay input. That log is in
+`Builds/Checkpoints/CompatibilityStartupCandidateDelayedVDXR-20260919`.
+An active-session VDXR disconnect/reconnect also restored both eyes, tracking,
+and a tested in-game controller action without restarting the game. Its log is
+in `Builds/Checkpoints/CompatibilityStartupCandidateReconnectVDXR-20260919`.
+The log shows both controller profiles disappear and return without a recorded
+native session restart; the runtime appears to have handled the temporary
+disconnect within the existing session.
+A normal SteamVR launch passed the user's checks of both eyes, controls,
+settings menu, and an equipment screen. Its log shows successful projection,
+active Touch profiles, and equipment panel creation. The log is in
+`Builds/Checkpoints/CompatibilityStartupCandidateNormalSteamVR-20260919`.
+A SteamVR active-session disconnect/reconnect also restored the headset image,
+tracking, and an in-game action after the user refocused the game's desktop
+window. Its log shows no native session error or restart and is saved in
+`Builds/Checkpoints/CompatibilityStartupCandidateReconnectSteamVR-20260919`.
+Delayed SteamVR headset connection also passed: the game launched while
+Virtual Desktop was disconnected, then the headset image and an in-game action
+worked after connection without restarting the game. SteamVR supplied a
+session from launch, so this run did not exercise the retry path. The log is in
+`Builds/Checkpoints/CompatibilityStartupCandidateDelayedSteamVR-20260919`.
+Native runtime exit/restart remains untested on physical hardware.
 
 The September 19 performance audit is complete. The final managed DLL contains
 the headset-accepted tablet screen alignment and root-only overlay-layer

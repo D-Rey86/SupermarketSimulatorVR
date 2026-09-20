@@ -119,9 +119,45 @@ valid function pointer and no-ops after stop. Native and managed Release builds
 passed, built/installed hashes match, and the previously verified DLLs and log
 are in `Builds/Checkpoints/CompatibilityStartupBaseline-20260919`.
 
-Physical validation remains required: normal launches, delayed headset
-availability, disconnect/reconnect, and repeated attempts in SteamVR and VDXR.
-Check stereo image, controls, settings menu, and equipment panels after recovery.
+The user reported that a normal VirtualDesktopXR headset run looked good. Its
+log reached `status=started` and `firstProjection=success`, showed active Touch
+profiles, controller clicks, and equipment panels without a new error. It is
+saved in `Builds/Checkpoints/CompatibilityStartupCandidateNormalVDXR-20260919`.
+A delayed VirtualDesktopXR headset connection also recovered without restarting
+the game. The log recorded five `hmd-unavailable` attempts with 2, 4, 8, 16,
+and 30 second retry delays, followed by `status=started`,
+`firstProjection=success`, active Touch profiles, controller clicks, and
+gameplay interaction. The user confirmed that the image and controls were
+normal. Its log is saved in
+`Builds/Checkpoints/CompatibilityStartupCandidateDelayedVDXR-20260919`.
+In a second VDXR run, the user disconnected and reconnected Virtual Desktop
+while the game remained open. Both eyes and tracking returned, and an in-game
+controller action worked after reconnect. The log recorded controller profiles
+disappearing on disconnect and both Touch profiles returning afterward. It did
+not record a native session restart, so the runtime appears to have handled the
+temporary disconnect within the existing session. The log is saved in
+`Builds/Checkpoints/CompatibilityStartupCandidateReconnectVDXR-20260919`.
+A normal SteamVR headset launch with this candidate also passed the user's
+checks of both eyes, controls, settings menu, and an equipment screen. Its log
+shows `status=started`, `firstProjection=success`, active Touch profiles, and
+equipment panel creation without a new error. It is saved in
+`Builds/Checkpoints/CompatibilityStartupCandidateNormalSteamVR-20260919`.
+In a second SteamVR run, the user disconnected and reconnected Virtual Desktop
+while the game remained open. Both eyes, tracking, and an in-game controller
+action worked after the user refocused the game's desktop window. The log shows
+normal startup and no native session error or restart; it does not expose a
+distinct SteamVR disconnect transition. It is saved in
+`Builds/Checkpoints/CompatibilityStartupCandidateReconnectSteamVR-20260919`.
+The user also launched the game under SteamVR while Virtual Desktop was
+disconnected, waited, then connected without restarting the game. Both eyes
+and an in-game controller action worked. SteamVR offered an OpenXR session
+from the beginning (`status=ready`, then `status=started` and
+`firstProjection=success`); both Touch profiles became active after connection.
+No retry was needed in this runtime scenario. Its log is saved in
+`Builds/Checkpoints/CompatibilityStartupCandidateDelayedSteamVR-20260919`.
+The actual native runtime-exit/restart path remains unexercised by these
+physical tests; runtime loss behavior may differ across other runtimes and
+headsets.
 
 ### 6. Tool poses were calibrated for the current controllers (medium)
 
