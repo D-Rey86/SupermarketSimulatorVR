@@ -35,7 +35,7 @@ The accepted, headset-verified rollback binaries are:
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
-A runtime-relative eye-resolution candidate is currently installed on
+A runtime-relative eye-resolution change was headset-verified on
 `codex/compatibility-audit`. Managed DLL SHA-256 is
 `74330884FAC516FC20970E75E940A0AC2574771731307D8AF89F8454A44A846A`;
 native DLL SHA-256 is
@@ -53,7 +53,7 @@ eye textures and matching swapchains, projection, input, and equipment panels.
 Because runtime and eye size both changed, the cause of the perceived speedup
 was not isolated. See `Notes/CompatibilityAudit.md`.
 
-A native swapchain-format validation candidate is installed on the same branch.
+A native swapchain-format validation change was also headset-verified on the same branch.
 It selects an advertised format compatible with both Unity eye sources and
 checks D3D11 rendering/sampling support before creating swapchains. If none is
 available, startup reports `status=swapchain-format-incompatible`. The native
@@ -65,6 +65,22 @@ brightness pipeline creation, and live brightness changes. Its log is saved in
 candidate log was overwritten by the later VDXR launch. The previous verified
 DLL pair, loader, game log, and config remain in
 `Builds/Checkpoints/CompatibilityFormatBaseline-20260919`.
+
+A lightweight compatibility-diagnostics candidate is now installed. Its
+managed/native Release builds passed with zero warnings and the installed
+hashes match the builds: managed
+`B80EC1478A4D60F6282D6A40A8914B27FBBCC84DA5206A60A0D205333A7F79B7`
+and native
+`5D4A7CB52BAD20507E445E3425E17A6ECA234E594D0FDF249E26D464144704DA`.
+The loader is unchanged. It adds one-time game, Unity, OS, CPU, GPU, and
+graphics-API details, native adapter and texture details, format rejection
+reasons on failure, and a sampled controller profile/input-availability
+snapshot. It also reports non-D3D11 graphics API use and incomplete native
+startup clearly. It uses the existing BepInEx `LogOutput.log` rather than a
+second log or per-frame writes. The previous headset-verified DLL pair, loader,
+log, and config are preserved in
+`Builds/Checkpoints/CompatibilityLoggingBaseline-20260919`. Physical headset
+verification of this diagnostics candidate is pending.
 
 The September 19 performance audit is complete. The final managed DLL contains
 the headset-accepted tablet screen alignment and root-only overlay-layer

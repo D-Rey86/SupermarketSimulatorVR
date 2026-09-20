@@ -149,6 +149,14 @@ are not runtime or release dependencies.
 
 ## Validation order
 
+The September 19 lightweight diagnostics candidate records a startup
+`[VRCompatibility]` environment summary, source texture and adapter details,
+format-candidate reasons only if format selection fails, and controller
+profile/input availability when it changes. It keeps the existing BepInEx log
+and avoids per-frame writes. Release builds passed; headset verification is
+pending. The rollback DLLs and preceding log are in
+`Builds/Checkpoints/CompatibilityLoggingBaseline-20260919`.
+
 1. Freeze the current headset-verified managed/native/loader hashes and logs.
 2. Add diagnostics for graphics API, actual source/swapchain formats, current
    interaction profiles and action activity, runtime view recommendations and

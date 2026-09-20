@@ -283,6 +283,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private Vector3 _latestTrackingCenterPosition;
     private bool _latestTrackingCenterValid;
     private string _lastStatus = string.Empty;
+    private string _lastControllerCompatibility = string.Empty;
+    private string _lastLoggedFailureStatus = string.Empty;
     private VrSettingsMenu.VrAntiAliasingMode _activeAntiAliasing =
         VrSettingsMenu.VrAntiAliasingMode.Off;
     private int _msaaSamples = 1;
@@ -548,6 +550,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
         try
         {
+            LogCompatibilityEnvironment();
+            if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11)
+            {
+                throw new NotSupportedException(
+                    $"The VR bridge requires Direct3D 11; Unity is using " +
+                    $"{SystemInfo.graphicsDeviceType}. Launch the game with Direct3D 11.");
+            }
             QueryRuntimeEyeSize();
             if (_msaaSamples > 1)
             {
@@ -702,6 +711,23 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             Plugin.Logger.LogError($"[D3D11Bridge] Persistent session startup failed: {exception}");
             Shutdown();
         }
+    }
+
+    private static void LogCompatibilityEnvironment()
+    {
+        Plugin.Logger.LogInfo(
+            $"[VRCompatibility] mod={Plugin.PluginVersion}; game={Application.version}; " +
+            $"unity={Application.unityVersion}; " +
+            $"bepInExAssembly={typeof(BepInEx.Unity.IL2CPP.BasePlugin).Assembly.GetName().Version}.");
+        Plugin.Logger.LogInfo(
+            $"[VRCompatibility] os={SystemInfo.operatingSystem}; " +
+            $"cpu={SystemInfo.processorType}; cores={SystemInfo.processorCount}; " +
+            $"systemMemoryMiB={SystemInfo.systemMemorySize}.");
+        Plugin.Logger.LogInfo(
+            $"[VRCompatibility] graphicsApi={SystemInfo.graphicsDeviceType}; " +
+            $"gpu={SystemInfo.graphicsDeviceName}; deviceVersion={SystemInfo.graphicsDeviceVersion}; " +
+            $"graphicsMemoryMiB={SystemInfo.graphicsMemorySize}; " +
+            $"maxTextureSize={SystemInfo.maxTextureSize}.");
     }
 
     private void QueryRuntimeEyeSize()
@@ -914,13 +940,33 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             {
                 bool firstStatus = string.IsNullOrEmpty(_lastStatus);
                 _lastStatus = status;
-                // The native status contains rolling counters and therefore changes
-                // every poll. Logging the full multi-line report once per second can
-                // produce thousands of synchronous log writes in a play session.
-                if (firstStatus ||
-                    status.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    status.IndexOf("failed", StringComparison.OrdinalIgnoreCase) >= 0)
+                string[] statusLines = status.Split(new[] { '\r', '\n' },
+                    StringSplitOptions.RemoveEmptyEntries);
+                string controllerCompatibility = string.Join("\n", Array.FindAll(
+                    statusLines,
+                    line => line.StartsWith("controllerProfile[", StringComparison.Ordinal) ||
+                        line.StartsWith("controllerAvailableInputs[", StringComparison.Ordinal)));
+                if (controllerCompatibility.Length > 0 &&
+                    !string.Equals(controllerCompatibility, _lastControllerCompatibility,
+                        StringComparison.Ordinal))
                 {
+                    _lastControllerCompatibility = controllerCompatibility;
+                    LogReportLines("[VRCompatibility]", controllerCompatibility);
+                }
+                // Rolling counters change every poll. Log an actual session failure
+                // once per distinct status, not every second or for diagnostic
+                // text such as a profile query error.
+                string failureStatus = Array.Find(statusLines,
+                    line => line.StartsWith("status=", StringComparison.Ordinal) &&
+                        (line.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         line.IndexOf("failed", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         line.IndexOf("runtime-exit", StringComparison.OrdinalIgnoreCase) >= 0));
+                if (firstStatus ||
+                    (!string.IsNullOrEmpty(failureStatus) &&
+                     !string.Equals(failureStatus, _lastLoggedFailureStatus,
+                         StringComparison.Ordinal)))
+                {
+                    _lastLoggedFailureStatus = failureStatus ?? string.Empty;
                     LogReportLines("[D3D11Frame]", status);
                 }
             }
@@ -5308,7 +5354,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 return;
             }
 
-            LogReportLines(prefix, Marshal.PtrToStringUTF8(buffer) ?? "<empty report>");
+            string report = Marshal.PtrToStringUTF8(buffer) ?? "<empty report>";
+            LogReportLines(prefix, report);
+            if (report.IndexOf("status=started", StringComparison.Ordinal) < 0)
+            {
+                Plugin.Logger.LogError(
+                    $"{prefix} OpenXR startup did not complete; see the status and compatibility lines above.");
+            }
         }
         finally
         {
