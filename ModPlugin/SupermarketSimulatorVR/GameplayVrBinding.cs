@@ -73,6 +73,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _onlineOrderRightTriggerPressed;
     private static bool _onlineOrderLeftTriggerPressed;
     private static OnlineOrderInteraction _onlineOrderRightTakeTarget;
+    private static OnlineOrderInteraction _onlineOrderRightPlaceTarget;
     private static OnlineOrderInteraction _onlineOrderLeftUseTarget;
     private static bool _openXrOnlineOrderAimLogged;
     private static int _onlineOrderLastBagCount = -1;
@@ -1747,7 +1748,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
         // though its online-order interaction has been disabled. The game's
         // ordinary Take prompt is represented by CurrentInteractable.
         IInteractable aimedInteractable = _localInteraction?.CurrentInteractable;
-        _onlineOrderPickupTarget = ownsTriggers &&
+        bool pickupCandidate = ownsTriggers &&
             (activeOrder == null || !activeOrder.Enable) &&
             aimedInteractable?.TryCast<OrderPaperBag>() != null;
         if (ownsTriggers)
@@ -1773,6 +1774,9 @@ public sealed class GameplayVrBinding : MonoBehaviour
             : leftTrigger >= 0.75f;
         bool rightRising = rightPressed && !_onlineOrderRightTriggerPressed;
         bool leftRising = leftPressed && !_onlineOrderLeftTriggerPressed;
+        // A placement press can leave the same bag under the ray. Requiring a
+        // fresh press prevents that held trigger from taking it back at once.
+        _onlineOrderPickupTarget = pickupCandidate && rightRising;
         _onlineOrderRightTriggerPressed = rightPressed;
         _onlineOrderLeftTriggerPressed = leftPressed;
 
@@ -1800,6 +1804,18 @@ public sealed class GameplayVrBinding : MonoBehaviour
             }
             _onlineOrderLeftUseTarget = null;
         }
+        if (_onlineOrderRightPlaceTarget != null &&
+            (!rightPressed || !available || !aimValid ||
+             order == null || !order.Enable ||
+             _onlineOrderRightPlaceTarget.Pointer != order.Pointer))
+        {
+            try { _onlineOrderRightPlaceTarget.OnUse(false); }
+            catch (Exception exception)
+            {
+                Plugin.Logger.LogError($"[OnlineOrderVR] place release failed: {exception}");
+            }
+            _onlineOrderRightPlaceTarget = null;
+        }
 
         if (!ownsTriggers || !available || order == null || !order.Enable ||
             !aimValid)
@@ -1826,14 +1842,25 @@ public sealed class GameplayVrBinding : MonoBehaviour
             if (rightRising && _onlineOrderLeftUseTarget == null)
             {
                 order.CheckForInteraction();
-                order.OnTake(true);
-                _onlineOrderRightTakeTarget = order;
-                Plugin.Logger.LogInfo(
-                    $"[OnlineOrderVR] right trigger grab; " +
-                    $"product={order.m_CurrentProduct != null}; " +
-                    $"slot={order.m_CurrentDisplaySlot != null}.");
+                if (order.m_PlacingMode)
+                {
+                    order.OnUse(true);
+                    _onlineOrderRightPlaceTarget = order;
+                    Plugin.Logger.LogInfo("[OnlineOrderVR] right trigger place.");
+                }
+                else
+                {
+                    order.OnTake(true);
+                    _onlineOrderRightTakeTarget = order;
+                    Plugin.Logger.LogInfo(
+                        $"[OnlineOrderVR] right trigger grab; " +
+                        $"product={order.m_CurrentProduct != null}; " +
+                        $"slot={order.m_CurrentDisplaySlot != null}.");
+                }
             }
-            if (leftRising && _onlineOrderRightTakeTarget == null)
+            if (leftRising && !order.m_PlacingMode &&
+                _onlineOrderRightTakeTarget == null &&
+                _onlineOrderRightPlaceTarget == null)
             {
                 order.CheckForInteraction();
                 order.OnUse(true);

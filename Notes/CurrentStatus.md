@@ -42,6 +42,20 @@ The next request is to use right trigger, rather than left trigger, to confirm
 online-order placement mode. The latest log proves that native
 `OnlineOrderInteraction.OnUse(true)` on left trigger places the bag when
 `m_PlacingMode=True`; the current right trigger invokes `OnTake` in that state.
+An installed headset-test candidate moves native `OnUse` placement to right
+trigger only in that mode, leaves shelf grab/remove unchanged, and requires a
+new right-trigger press for floor pickup after placement. Release build passed
+with zero warnings/errors; installed SHA-256 is
+`9FB09386ED79E22CCEC5CA5AD60F0ED04CEF8DBA7EDD1646A7ED35C33632A35B`.
+The user confirmed right-trigger placement works. The exact accepted DLL and
+log are saved at `Builds/Checkpoints/OnlineOrderRightPlaceAccepted-20260920`.
+The next requested feature is a way to open the global map while carrying the
+online-order bag. All face buttons, triggers, and grips already have bag
+actions. A short solo R3 click is the least-conflicting candidate, provided
+it fires on release so R3+right grip pose calibration, a long R3 calibration
+hold, and the L3+R3 menu/end-day chord retain priority. Standalone R3 also
+opens a waiting wholesale offer when one exists; that rare overlap needs an
+explicit context decision before mapping the map.
 See `DiagnosticFindings.md` for the routing and timing rationale.
 
 On `codex/final-prerelease-polishing`, a managed-only change keeps the

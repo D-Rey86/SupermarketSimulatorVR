@@ -62,6 +62,19 @@ the accepted log, right trigger invokes `OnTake` while
 `OnlineOrderInteraction.m_PlacingMode=True` and does not place. Left trigger
 invokes `OnUse(true)` in that state, followed by `Enable=False` and
 `m_PlacingMode=False`, establishing native `OnUse` as the placement action.
+The placement candidate branches on this native mode: while placing, right
+trigger calls `OnUse(true/false)` and left trigger sends no placement action;
+outside placement mode, right remains `OnTake` for shelf grab and left remains
+`OnUse` for item removal. A paired right-trigger release is tracked separately
+from shelf grab. Floor pickup now requires a fresh right-trigger rising edge,
+preventing the placement press from immediately taking the same bag back.
+This is a compile-verified candidate; headset placement, pickup, shelf
+grab/remove, and post-placement menu/tool-wheel checks remain pending.
+The user confirmed right-trigger placement works. The run log includes
+`OnUse(true)` with `m_PlacingMode=True` followed by `right trigger place`,
+and separate right-trigger floor Take events. The exact accepted DLL and log
+are saved at `Builds/Checkpoints/OnlineOrderRightPlaceAccepted-20260920`
+(SHA-256 `9FB09386ED79E22CCEC5CA5AD60F0ED04CEF8DBA7EDD1646A7ED35C33632A35B`).
 
 ## Online-order bag add/remove input (2026-09-20)
 
