@@ -75,6 +75,22 @@ equipment/UI validation. The diagnostic was removed and the verified DLL
 restored regardless.
 Both candidate and immediate verified rollback DLLs and the run log are at
 `Builds/Checkpoints/PerformanceAuditLightCensusCandidate-20260919`.
+The camera-boundary diagnostic was headset-tested next. Unity's camera hooks
+attached successfully, and the user reported that equipment seemed fine.
+In four stable lights-off 10-second windows, the run averaged 544 rendered
+frames, 1.408 ms Main Camera CPU wall time, 3.430 ms VR eye-pair wall time,
+and 3.024 ms UI capture. Six stable lights-on windows averaged 439 frames,
+1.831 ms Main Camera, 4.200 ms eye pair, and 3.233 ms UI capture. The
+minimap stayed about 0.39–0.40 ms. These observed increases account for
+roughly 1.4 ms of the approximately 4.4 ms/frame difference; about 3 ms is
+still outside the measured camera/UI scopes. The run log and diagnostic DLL
+are at `Builds/Checkpoints/PerformanceAuditCameraHooksCandidate-20260919`.
+The exact verified root-only DLL was restored and hash-checked, and diagnostic
+source was reverted in `5e19c08`. No production lighting change was made.
+An earlier camera-event delegate candidate was rejected before headset
+testing because this installed Il2CppInterop runtime cannot convert the
+callback's value-type `ScriptableRenderContext` argument; it was source-
+reverted in `f1e1f6f` without a headset run.
 The headset-verified tablet screen-anchor DLL, SHA-256
 `71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`,
 is the immediate rollback at

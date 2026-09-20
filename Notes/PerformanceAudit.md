@@ -453,6 +453,28 @@ baseline while the regression is investigated.
   hash-checked immediately after the run; diagnostic code was removed from
   the current source. The user noticed no visual/control difference in this
   limited run but did not recheck every equipment/UI path.
+- A camera-event delegate candidate was built and briefly staged, then
+  rejected before headset testing: read-only inspection of the installed
+  `Il2CppInterop.Runtime.DelegateSupport.ConvertDelegate` showed it rejects
+  value-type parameters, while the callback requires
+  `ScriptableRenderContext`. The exact verified DLL was restored and source
+  reverted in `f1e1f6f`.
+- A separate diagnostic instead used optional Harmony hooks on Unity's
+  begin/end camera render methods. The hooks attached in the headset run,
+  and the user reported equipment seemed fine. No render or light decision
+  changed. The log at
+  `Builds/Checkpoints/PerformanceAuditCameraHooksCandidate-20260919`
+  shows four stable off windows averaging 544.25 frames/10 seconds and six
+  stable on windows averaging 438.83. Corresponding per-frame CPU wall times:
+  Main Camera 1.408 to 1.831 ms, VR eye pair 3.430 to 4.200 ms, overlay
+  capture 3.024 to 3.233 ms, and minimap approximately 0.39 to 0.40 ms.
+  The 506-frame transition window and later equipment interactions are
+  excluded. Those measured increases total roughly 1.4 ms of the roughly
+  4.4 ms/frame implied by the rate difference. About 3 ms remains in game
+  loop, render preparation outside these hooks, driver waits, or other
+  unmeasured work; the hooks cannot attribute it. The exact verified DLL
+  was restored and hash-checked after the run, and diagnostic code was
+  source-reverted in `5e19c08`. No production lighting change was made.
 
 ## Evidence and limits
 
