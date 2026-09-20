@@ -184,8 +184,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private int _lastUiPassLoggedSceneHandle = -1;
     private bool _lastGameplayMenuOpen;
     private Canvas[] _overlayCanvases = Array.Empty<Canvas>();
-    private Transform[] _overlayTransforms = Array.Empty<Transform>();
-    private int[] _overlayOriginalLayers = Array.Empty<int>();
+    private int[] _overlayOriginalRootLayers = Array.Empty<int>();
     private RenderMode[] _overlayOriginalModes = Array.Empty<RenderMode>();
     private Camera[] _overlayOriginalCameras = Array.Empty<Camera>();
     private float[] _overlayOriginalPlaneDistances = Array.Empty<float>();
@@ -3921,7 +3920,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 Plugin.Logger.LogInfo(
                     $"[StereoUI] gameplayWorldPanel=success; " +
                     $"overlayCanvases={_overlayCanvases.Length}; " +
-                    $"uiTransforms={_overlayTransforms.Length}; " +
+                    $"uiRootCanvases={_overlayCanvases.Length}; " +
                     $"texture={_gameplayUiTextureWidth}x{_gameplayUiTextureHeight}; " +
                     $"distance={_uiDistanceMeters:F2}m; " +
                     $"panelWidth={panelWidth:F2}m; " +
@@ -4223,7 +4222,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             Quaternion.identity,
             false);
         RestoreOverlayCanvases();
-        RestoreOverlayLayers();
         ClearWorldSpaceCanvasPanels();
         _scaleInteraction = null;
         _checkoutInteraction = null;
@@ -4350,24 +4348,38 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private void ApplyVrUiLayer()
     {
-        for (int index = 0; index < _overlayTransforms.Length; ++index)
+        // Layer-0 overlay roots are culled by the dedicated layer-5 capture
+        // camera. Unity documents screen-space canvas children as exempt from
+        // culling; leave their game-assigned layers intact for this candidate.
+        for (int index = 0; index < _overlayCanvases.Length; ++index)
         {
-            Transform transform = _overlayTransforms[index];
-            if (transform != null)
+            Canvas canvas = _overlayCanvases[index];
+            if (canvas != null)
             {
-                transform.gameObject.layer = VrUiLayer;
+                GameObject root = canvas.gameObject;
+                int originalLayer = root.layer;
+                _overlayOriginalRootLayers[index] = originalLayer;
+                if (originalLayer != VrUiLayer)
+                {
+                    root.layer = VrUiLayer;
+                }
             }
         }
     }
 
     private void RestoreOverlayLayers()
     {
-        for (int index = 0; index < _overlayTransforms.Length; ++index)
+        for (int index = 0; index < _overlayCanvases.Length; ++index)
         {
-            Transform transform = _overlayTransforms[index];
-            if (transform != null)
+            Canvas canvas = _overlayCanvases[index];
+            if (canvas != null)
             {
-                transform.gameObject.layer = _overlayOriginalLayers[index];
+                GameObject root = canvas.gameObject;
+                int originalLayer = _overlayOriginalRootLayers[index];
+                if (root.layer != originalLayer)
+                {
+                    root.layer = originalLayer;
+                }
             }
         }
     }
@@ -4406,11 +4418,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _nextOverlayRefreshAt = Time.unscaledTime + 1f;
         _lastComputerDesktopOpen = computerDesktopOpen;
         int previousCanvasCount = _overlayCanvases.Length;
-        int previousTransformCount = _overlayTransforms.Length;
         Canvas[] canvases = FindObjectsOfType<Canvas>();
         var overlays = new List<Canvas>();
-        var transforms = new List<Transform>();
-        var originalLayers = new List<int>();
         var originalModes = new List<RenderMode>();
         var originalCameras = new List<Camera>();
         var originalPlaneDistances = new List<float>();
@@ -4442,29 +4451,20 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 originalModes.Add(canvas.renderMode);
                 originalCameras.Add(canvas.worldCamera);
                 originalPlaneDistances.Add(canvas.planeDistance);
-                Transform[] descendants = canvas.GetComponentsInChildren<Transform>(true);
-                foreach (Transform descendant in descendants)
-                {
-                    transforms.Add(descendant);
-                    originalLayers.Add(descendant.gameObject.layer);
-                }
             }
         }
         _overlayCanvases = overlays.ToArray();
-        _overlayTransforms = transforms.ToArray();
-        _overlayOriginalLayers = originalLayers.ToArray();
+        _overlayOriginalRootLayers = new int[_overlayCanvases.Length];
         _overlayOriginalModes = originalModes.ToArray();
         _overlayOriginalCameras = originalCameras.ToArray();
         _overlayOriginalPlaneDistances = originalPlaneDistances.ToArray();
         _worldSpaceCanvases = worldSpaceCanvases.ToArray();
-        if (sceneChanged ||
-            previousCanvasCount != _overlayCanvases.Length ||
-            previousTransformCount != _overlayTransforms.Length)
+        if (sceneChanged || previousCanvasCount != _overlayCanvases.Length)
         {
             Plugin.Logger.LogInfo(
                 $"[StereoUI] scene='{scene.name}'; " +
                 $"overlayCanvases={_overlayCanvases.Length}; " +
-                $"uiTransforms={_overlayTransforms.Length}; originalLayersPreserved=true; " +
+                $"uiRootCanvases={_overlayCanvases.Length}; originalRootLayersPreserved=true; " +
                 "renderPath=inline-stereo-eye-camera; " +
                 "desktopResolutionIndependent=true.");
         }
@@ -4856,18 +4856,22 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             return;
         }
 
-        bool scannerPanel = IsScannerCanvasPath(GetTransformPath(canvas.transform));
-        RectTransform scannerScreen = scannerPanel
+        string canvasPath = GetTransformPath(canvas.transform);
+        bool scannerPanel = IsScannerCanvasPath(canvasPath);
+        bool tabletPanel = IsTabletCanvasPath(canvasPath);
+        RectTransform physicalScreen = scannerPanel
             ? canvas.transform.Find("Scanner Screen")?.GetComponent<RectTransform>()
-            : null;
+            : tabletPanel
+                ? canvas.transform.Find("Tablet Screen")?.GetComponent<RectTransform>()
+                : null;
         Vector3 worldCenter;
         float worldWidth;
         float worldHeight;
         Vector3 normal;
         Vector3 surfaceUp;
-        if (scannerScreen != null)
+        if (physicalScreen != null)
         {
-            Rect screenRect = scannerScreen.rect;
+            Rect screenRect = physicalScreen.rect;
             if (screenRect.width <= 0f || screenRect.height <= 0f)
             {
                 panel.GameObject.SetActive(false);
@@ -4877,19 +4881,19 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 screenRect.center.x,
                 screenRect.center.y,
                 0f);
-            worldCenter = scannerScreen.TransformPoint(screenCenter);
+            worldCenter = physicalScreen.TransformPoint(screenCenter);
             worldWidth = Vector3.Distance(
-                scannerScreen.TransformPoint(
+                physicalScreen.TransformPoint(
                     screenCenter - Vector3.right * screenRect.width * 0.5f),
-                scannerScreen.TransformPoint(
+                physicalScreen.TransformPoint(
                     screenCenter + Vector3.right * screenRect.width * 0.5f));
             worldHeight = Vector3.Distance(
-                scannerScreen.TransformPoint(
+                physicalScreen.TransformPoint(
                     screenCenter - Vector3.up * screenRect.height * 0.5f),
-                scannerScreen.TransformPoint(
+                physicalScreen.TransformPoint(
                     screenCenter + Vector3.up * screenRect.height * 0.5f));
-            normal = scannerScreen.forward;
-            surfaceUp = scannerScreen.up;
+            normal = physicalScreen.forward;
+            surfaceUp = physicalScreen.up;
         }
         else
         {
@@ -4934,7 +4938,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Quaternion panelRotation = Quaternion.LookRotation(
             -normal,
             surfaceUp);
-        float surfaceOffset = scannerPanel
+        float surfaceOffset = scannerPanel ||
+            (tabletPanel && physicalScreen != null)
             ? 0.0005f
             : 0.006f + Mathf.Clamp(canvas.sortingOrder, 0, 20) * 0.0005f;
         panel.GameObject.transform.SetPositionAndRotation(
