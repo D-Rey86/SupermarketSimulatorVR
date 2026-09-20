@@ -400,6 +400,47 @@ baseline while the regression is investigated.
   Headset validation must cover the main-menu white square, pause and pricing
   screens, HUD/tutorial, controller pointer, and computer/checkout/scale/
   tablet/scanner before comparing timing or FPS.
+- The user headset-tested that root-only candidate and reported the visual and
+  control paths working. Any perceived performance gain was very small. Its
+  logged layer-change work was about 0.015 ms/frame in sustained gameplay,
+  but UI capture still took about 4 ms/frame across the sampled gameplay
+  windows. The candidate is therefore retained as a validated incremental
+  improvement, not a solution to the frame-rate target. The exact FPS gain
+  cannot be isolated from runs with different scenes or player activity.
+- The user observed a roughly 10 FPS loss when switching on the store lights.
+  A controlled High-quality run at the unchanged 175% eye and 200% UI scales
+  is saved at `Builds/Checkpoints/PerformanceAuditLightsHigh-20260919`.
+  After warm-up, five stable 10-second windows averaged 530.4 overlay and
+  stereo-eye samples/window; after the logged light-switch interaction, four
+  stable windows averaged 424.0, with a 447-sample transition window omitted.
+  The corresponding stereo-eye-pair CPU wall time rose from 3.066 to 3.857
+  ms/frame, and overlay capture rose from 2.766 to 3.087 ms/frame. The timing
+  sections explain only about 1.1 ms of the roughly 4.7 ms/frame implied by
+  the frame-rate difference. The user's 112-second video shows the lights off
+  at 15–45 seconds and on from about 65 seconds in a similar store view.
+  Representative fpsVR readings are 52–54 FPS, 17–18 ms displayed CPU time,
+  and 1.7–1.8 ms displayed GPU time before; 42–43 FPS, about 19–21 ms CPU time,
+  and 1.8–2.1 ms GPU time after. This supports a predominantly CPU-side cost
+  or CPU waiting when the store lights are on. The uninstrumented game/URP
+  work and exact runtime light count are still unknown. The fpsVR GPU figure
+  is reported as displayed; it is not an isolated per-eye shader cost. Static asset
+  inspection found 373 scene Light components, most of which are inactive
+  exterior street lights; that number must not be described as store lights.
+  The saved `5_InteriorSpotLight/Light` prefab is a real-time spotlight with
+  shadows disabled, but its runtime instance count and relation to the switch
+  remain unmeasured. Do not alter light shadows, range, count, or quality
+  without equivalent-appearance evidence and a measured cause.
+- Read-only `Assembly-CSharp` IL2CPP interop inspection identifies the game's
+  `StoreLightManager.m_InteriorLights` list and `m_IsOn` state, along with each
+  `InteriorSpotLight.m_Light` object. A temporary diagnostic now samples this
+  list once per 10-second timing report and counts active objects, enabled
+  `Light` components, and enabled lights with shadows. It makes no light or
+  render changes. The Release build passed with zero warnings/errors;
+  deployed/staged managed SHA-256 is
+  `8BDA13A5712B371FFFB7B67BBFE48A12211CEE8AFD98E61893A8835BCCF928E8`.
+  The exact headset-verified root-only DLL is backed up as immediate rollback
+  at `Builds/Checkpoints/PerformanceAuditLightCensusCandidate-20260919`.
+  Headset validation and the off/on census log are pending.
 
 ## Evidence and limits
 
@@ -408,7 +449,7 @@ baseline while the regression is investigated.
   `5C7FEEFC...EE05957FA8` and `122E3543...64AEDE84C`. That pre-audit log
   predated the managed cleanup and contained gesture diagnostics, so it was
   not a clean performance sample. The current installed managed DLL is the
-  unverified root-only overlay-layer candidate recorded above.
+  headset-tested root-only overlay-layer candidate recorded above.
 - The active config and latest log show 175% eye resolution
   (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
   3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.

@@ -35,13 +35,37 @@ The accepted baseline binaries are:
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
-Performance-audit note (September 19): the installed managed DLL is the
-untested root-only overlay-layer candidate, SHA-256
+Performance-audit note (September 19): the latest headset-verified managed
+DLL is the root-only overlay-layer candidate, SHA-256
 `259CFA0AD4589AF65D70CF409EFCE416469E70B018AAA8A36A15B0A19AABFD48`.
 It changes only active screen-space overlay canvas roots to the capture layer
 during the gameplay UI pass; child layers remain as the game assigned them.
-The candidate DLL is staged at
+The user checked the main-menu white square, pause and pricing screens,
+equipment displays, and controls, and reported that everything looked and
+worked normally. Any perceived performance gain was very small. The candidate
+is the current verified baseline for further measurements, with no claim of a
+meaningful FPS improvement. In a later High-quality, 175%-eye-resolution
+lights run, stable 10-second log windows fell from about 530 to 424 rendered
+frames after a light-switch interaction. The user's video shows the ceiling
+lights changing from off to on in the same store view; fpsVR falls from about
+52–54 to 42–43 FPS, its displayed CPU time rises from about 17–18 to 19–21 ms,
+and its displayed GPU time stays near 2 ms. Stereo-eye CPU wall time rose from
+3.07 to 3.86 ms per frame; UI capture rose from 2.77 to 3.09 ms. The captured
+log and extracted video frames are at
+`Builds/Checkpoints/PerformanceAuditLightsHigh-20260919`. The evidence points
+to CPU-side work or waiting associated with the lights, but these instrumented
+sections do not explain the full frame-time increase. The actual runtime store
+light count and the responsible CPU phase remain unmeasured.
+That verified DLL is staged at
 `Builds/Checkpoints/PerformanceAuditRootOnlyOverlayCandidate-20260919`.
+The installed DLL is now a read-only store-light census diagnostic candidate,
+SHA-256 `8BDA13A5712B371FFFB7B67BBFE48A12211CEE8AFD98E61893A8835BCCF928E8`.
+It adds one 10-second report of the game's registered interior-light count,
+active light objects, enabled Light components, and shadowed lights. It makes
+no lighting or rendering decisions. Its build passed with zero warnings and
+errors; headset behavior and census output are pending. Both candidate and
+immediate verified rollback DLLs are at
+`Builds/Checkpoints/PerformanceAuditLightCensusCandidate-20260919`.
 The headset-verified tablet screen-anchor DLL, SHA-256
 `71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`,
 is the immediate rollback at
