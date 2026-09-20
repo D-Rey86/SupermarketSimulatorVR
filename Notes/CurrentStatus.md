@@ -25,6 +25,10 @@ or regression history behind a system is needed.
   `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`
 - Runtime: VirtualDesktopXR through Virtual Desktop and SteamVR/OpenXR have
   both been used; verify the active runtime before comparing measurements.
+- Physical headset tested so far: Galaxy XR, per the user. VDXR logs identify
+  the OpenXR system as `Meta Quest 3` and expose Oculus Touch controller
+  profiles; those runtime labels do not identify the physical headset. Quest 3
+  and PSVR2 hardware tests are planned but have not yet been reported.
 
 The accepted, headset-verified rollback binaries are:
 
@@ -81,7 +85,8 @@ startup clearly. It uses the existing BepInEx `LogOutput.log` rather than a
 second log or per-frame writes. The previous headset-verified DLL pair, loader,
 log, and config are preserved in
 `Builds/Checkpoints/CompatibilityLoggingBaseline-20260919`. The user confirmed
-normal headset image and controls. The retained VDXR run logged Quest 3,
+normal headset image and controls. The retained VDXR run logged
+`systemName=Meta Quest 3` while the user was using Galaxy XR,
 Direct3D 11, Ryzen 7 7800X3D, RTX 5070 Ti, both active Touch profiles,
 `27` Unity source textures, `29` OpenXR swapchains, successful projection,
 and gameplay input without a new mod error. Its 222-line, 24,325-byte log is

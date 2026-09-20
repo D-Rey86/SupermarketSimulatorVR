@@ -18,8 +18,12 @@ that was not physically tested. A resolution candidate is recorded below.
   vendor-ID gate in the tracked runtime code. An AMD GPU is not excluded by the
   source. This does **not** prove an AMD headset run works.
 - SteamVR and VirtualDesktopXR were physically tested as recorded in
-  `Notes/CurrentStatus.md`. Other runtimes, controller layouts, and GPU vendors
-  have no recorded physical validation.
+  `Notes/CurrentStatus.md`, using the user's Galaxy XR headset. VDXR reported
+  `systemName=Meta Quest 3` and an Oculus Touch interaction profile in those
+  logs; these are runtime-reported identifiers, not proof that a Quest 3 was
+  physically used. The user confirmed no Quest 3 test has occurred yet. PSVR2,
+  Quest 3, other runtimes, controller layouts, and GPU vendors have no recorded
+  physical validation.
 
 ## Findings, in priority order
 
