@@ -475,6 +475,19 @@ baseline while the regression is investigated.
   unmeasured work; the hooks cannot attribute it. The exact verified DLL
   was restored and hash-checked after the run, and diagnostic code was
   source-reverted in `5e19c08`. No production lighting change was made.
+- The earlier external Visual Studio CPU sample (from different gameplay,
+  with no recorded light-switch state) contains active Unity engine samples
+  in `IsSpotLightCulledByFrustum`, `AddLight`, and `CullPerObjectLights`, along
+  with render-object preparation and driver work. These function names show
+  that light and render setup run on the CPU; they cannot attribute the new
+  3 ms remainder or justify changing the 15 lights. A controlled native CPU
+  sample split into marked off/on intervals is the next attribution step.
+  It should attach externally to a user-launched game, keep the verified DLL
+  installed, and compare per-thread native stacks in the two intervals.
+  The WPR GPU route previously failed with system profiling policy error
+  `0xc5585011`; the prior Visual Studio CPU sampler succeeded. Native desktop
+  app control is unavailable in this session, so this profile is not yet
+  captured. Do not substitute another lighting tweak for the missing trace.
 
 ## Evidence and limits
 
