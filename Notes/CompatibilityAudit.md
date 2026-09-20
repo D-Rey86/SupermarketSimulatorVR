@@ -105,6 +105,15 @@ profile and active action states, and define a workable fallback control scheme
 for devices without the required buttons. Validate each binding against the
 OpenXR allowlist; a single invalid path can reject that profile's suggestions.
 
+Current physical coverage: Galaxy XR with VDXR, Quest 3 with SteamVR, and
+PSVR2 with SteamVR all exposed the Oculus Touch interaction profile and active
+inputs. The PSVR2 log also records menu click, movement, smooth turn, world
+interaction, L3+R3 VR menu, back, and pause actions. The user reported Quest 3
+working through Meta Link, VDXR, and SteamVR, but separate Meta Link/VDXR logs
+were not retained. These headsets need no new binding based on the observed
+behavior; the finding remains for runtimes that expose a different profile or
+miss one of the required actions.
+
 ### 2. Eye resolution was fixed to one headset baseline (high)
 
 At the audited baseline, `VrSettingsMenu.cs:121-125,203-216` computed eye size from a fixed
