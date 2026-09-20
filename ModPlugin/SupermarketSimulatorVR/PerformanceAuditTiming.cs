@@ -86,5 +86,6 @@ internal static class PerformanceAuditTiming
                 $"averageMs={sample.Ticks * millisecondsPerTick / sample.Count:F3} " +
                 $"maximumMs={sample.MaximumTicks * millisecondsPerTick:F3}.");
         }
+        CameraRenderAudit.Report(scene);
     }
 }

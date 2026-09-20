@@ -453,6 +453,19 @@ baseline while the regression is investigated.
   hash-checked immediately after the run; diagnostic code was removed from
   the current source. The user noticed no visual/control difference in this
   limited run but did not recheck every equipment/UI path.
+- The next candidate addresses the remaining camera-cost question with Unity's
+  `RenderPipelineManager` begin/end camera callbacks. It timestamps each
+  camera's CPU wall duration, aggregates by camera name every 10 seconds,
+  and changes no light, camera, UI, resolution, or render decision. This is
+  separate from the earlier Harmony desktop-timer candidate that coincided
+  with a black tablet screen. The candidate compiled with zero warnings and
+  errors; deployed/staged managed SHA-256 is
+  `673E602430A92F6DA08C24F98B7762B51E1BE9689680F574EFAA99E5F04B31CA`.
+  The exact verified root-only DLL is backed up at
+  `Builds/Checkpoints/PerformanceAuditCameraEventsCandidate-20260919`.
+  Runtime callback attachment, camera timing, and full equipment visual
+  validation are pending. If callbacks do not attach or any display regresses,
+  restore the backed-up verified DLL before investigating further.
 
 ## Evidence and limits
 

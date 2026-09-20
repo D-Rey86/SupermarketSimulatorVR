@@ -499,6 +499,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     {
         Active = this;
         DontDestroyOnLoad(gameObject);
+        CameraRenderAudit.Attach();
         _eyeTextureWidth = VrSettingsMenu.ConfiguredEyeWidth;
         _eyeTextureHeight = VrSettingsMenu.ConfiguredEyeHeight;
         _gameplayUiTextureWidth = VrSettingsMenu.ConfiguredUiWidth;
@@ -4268,6 +4269,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     public void OnDestroy()
     {
+        CameraRenderAudit.Detach();
         if (Active == this)
         {
             Active = null;
