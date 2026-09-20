@@ -25,10 +25,10 @@ or regression history behind a system is needed.
   `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`
 - Runtime: VirtualDesktopXR through Virtual Desktop and SteamVR/OpenXR have
   both been used; verify the active runtime before comparing measurements.
-- Physical headset tested so far: Galaxy XR, per the user. VDXR logs identify
-  the OpenXR system as `Meta Quest 3` and expose Oculus Touch controller
-  profiles; those runtime labels do not identify the physical headset. Quest 3
-  and PSVR2 hardware tests are planned but have not yet been reported.
+- Physical headsets tested so far: Galaxy XR and PSVR2, per the user. VDXR logs
+  identify the OpenXR system as `Meta Quest 3` and expose Oculus Touch
+  controller profiles while the user was using Galaxy XR; those runtime labels
+  do not identify the physical headset. Quest 3 hardware remains untested.
 
 The accepted, headset-verified rollback binaries are:
 
@@ -132,6 +132,14 @@ worked after connection without restarting the game. SteamVR supplied a
 session from launch, so this run did not exercise the retry path. The log is in
 `Builds/Checkpoints/CompatibilityStartupCandidateDelayedSteamVR-20260919`.
 Native runtime exit/restart remains untested on physical hardware.
+
+The user also tested PSVR2 with the current candidate and reported that the
+mod worked, though the frame rate fluctuated more. SteamVR identified
+`playstation_vr2`; the log records `3675x3747` per-eye textures at the selected
+150% scale, active controller profiles, gameplay input, equipment panels, and
+live settings changes without a mod error. Continuous frame timing was not
+recorded, so the source of the fluctuation is unknown. The log is saved in
+`Builds/Checkpoints/CompatibilityHeadsetPSVR2-20260919`.
 
 The September 19 performance audit is complete. The final managed DLL contains
 the headset-accepted tablet screen alignment and root-only overlay-layer

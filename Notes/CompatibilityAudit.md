@@ -21,9 +21,21 @@ that was not physically tested. A resolution candidate is recorded below.
   `Notes/CurrentStatus.md`, using the user's Galaxy XR headset. VDXR reported
   `systemName=Meta Quest 3` and an Oculus Touch interaction profile in those
   logs; these are runtime-reported identifiers, not proof that a Quest 3 was
-  physically used. The user confirmed no Quest 3 test has occurred yet. PSVR2,
-  Quest 3, other runtimes, controller layouts, and GPU vendors have no recorded
-  physical validation.
+  physically used. The user confirmed no Quest 3 test has occurred yet. A later
+  PSVR2 headset run under SteamVR also worked, as detailed below. Quest 3,
+  other runtimes, controller layouts, and GPU vendors have no recorded physical
+  validation.
+
+### PSVR2 physical check
+
+The user reported that the mod worked on PSVR2 but frame rate fluctuated more
+than with their Galaxy XR. The saved log identified the headset as
+`SteamVR/OpenXR : playstation_vr2`, created both eye swapchains, and recorded
+active controller profiles, gameplay input, equipment panels, and live settings
+changes without a mod error. The runtime recommended `3500x3568` per eye;
+the selected 150% scale allocated `3675x3747` per eye. The log does not
+contain continuous frame times, so the cause of the fluctuation is unknown.
+The run is saved in `Builds/Checkpoints/CompatibilityHeadsetPSVR2-20260919`.
 
 ## Findings, in priority order
 
