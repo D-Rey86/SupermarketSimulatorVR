@@ -1,5 +1,54 @@
 # Runtime diagnostic findings
 
+## Paper bag and online-order paper split (2026-09-20)
+
+The accepted build moves the entire `Camera Pivot/OnlineOrderToolsContainer`
+with the left controller, so its paper and bag share one hand. Read-only
+inspection of the installed game's `level3` scene found two direct children:
+`OrderNotebookContainer` and `PaperBagContainer`. The first managed candidate
+kept the parent on the left controller and positioned `PaperBagContainer` at
+the right grip, preserving that child's original local offset and rotation.
+
+The exact installed baseline DLLs, config, and log are preserved in
+`Builds/Checkpoints/PaperBagSplitBaseline-20260920`. Baseline managed SHA-256
+was `A5C6CEF8CFC58D1F652303D81301E7AB9511A217584927F8DB403DA97BE5C4C1`.
+The first candidate managed Release build passed with zero warnings/errors. Built and
+installed managed SHA-256 both equal
+`BC93392C7342CA43F96C6CB80803CE60E7C54EFF0BBBE075F2DAA2ECD590B72D`.
+The user reported that both paper and bag remained attached to the left
+controller. The saved log proves the moved `PaperBagContainer` was attached to
+the right grip, but the visible spawned `OrderPaperBag` was instead under
+`Camera Pivot/Object Holder`, outside `PaperBagContainer`. The log also shows
+`Object Holder` attached to the left grip when the bag appeared. Thus moving
+the static bag container did not move the live bag. The failed run's log and
+DLL are at `Builds/Checkpoints/PaperBagSplitFailed-20260920`. The installed
+managed DLL was immediately restored to the verified baseline SHA-256 above,
+and the first candidate's source change was removed before another edit.
+
+The second candidate routes the existing `Object Holder` attachment to the
+right grip only while `PlayerObjectHolder.CurrentObject` has an `OrderPaperBag`
+component. All other carried objects retain the original left-grip route; the
+online-order tools parent remains on the left. It logs the current held-object
+identity once per object so the condition can be checked without per-frame
+logging or component lookups. Managed Release build passed with zero
+warnings/errors; built and installed SHA-256 both equal
+`B83EABB82FE4D65480D194DDC74BB35C35B127609C11412EFA5AD827C6472CFD`.
+Native bridge and loader were not replaced. Physical validation is pending:
+check paper on the left, bag on the right, order-product placement and delivery,
+then switch away from and back to the tool. Also check a normal held box or
+crate still follows the left hand. Preserve the run log before another launch.
+
+The user confirmed that the paper and bag now follow the requested left and
+right controllers. The saved log records
+`heldObject='.../Object Holder/OrderPaperBag'; orderPaperBag=True` and attaches
+`Object Holder` to `SSVR Right Controller Grip`. It also records the online
+tools parent on the left and later activation of unrelated bat, tablet,
+scanner, crate, sponge, and mop models without a new mod error. Their full
+gameplay behavior was not explicitly tested. This build, log, and config are
+preserved at `Builds/Checkpoints/PaperBagSplitAccepted-20260920` as the next
+pose-calibration rollback. The user requested position and rotation tuning
+for the online-order paper and bag; their current hand assignment is accepted.
+
 Captured from Supermarket Simulator on Unity `6000.3.6f1` with the
 `SupermarketSimulatorVR` BepInEx IL2CPP diagnostic probe.
 

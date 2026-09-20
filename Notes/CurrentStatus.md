@@ -6,17 +6,37 @@ This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
 or regression history behind a system is needed.
 
+## Paper bag split accepted for positioning
+
+On `codex/final-prerelease-polishing`, a managed-only change keeps the
+online-order paper on the left controller and moves
+`PlayerObjectHolder.m_ObjectHolder` to the right controller only while its
+current object is an `OrderPaperBag`. Built and installed managed SHA-256 is
+`B83EABB82FE4D65480D194DDC74BB35C35B127609C11412EFA5AD827C6472CFD`.
+Its Release build passed. The user confirmed both objects now follow the
+requested hands; their positions and rotations still need calibration. The
+run log confirms `CurrentObject` is `OrderPaperBag` and `Object Holder` is
+attached to the right grip. Order-product placement and delivery were not
+specifically reported in this validation. The exact working DLLs, config, and
+log are preserved at `Builds/Checkpoints/PaperBagSplitAccepted-20260920` for
+pose-calibration rollback. The older compatibility baseline is at
+`Builds/Checkpoints/PaperBagSplitBaseline-20260920`. The
+first candidate failed the headset test; its log and DLL are preserved at
+`Builds/Checkpoints/PaperBagSplitFailed-20260920`, and the verified installed
+DLL was restored before this second change. See the top of
+`Notes/DiagnosticFindings.md` for the evidence and test scope.
+
 ## Compatibility audit final state
 
-The installed and packaged compatibility build uses managed DLL SHA-256
+The last headset-verified compatibility build uses managed DLL SHA-256
 `A5C6CEF8CFC58D1F652303D81301E7AB9511A217584927F8DB403DA97BE5C4C1`,
 native DLL SHA-256
 `C87FED9C67FB4ADA160FB86A962F0B36647BC0962891BE7256AF62E937E06797`,
 and loader SHA-256
 `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`.
-`Builds` and the installed plugin directory match these hashes. Managed and
-native Release builds pass; the exact managed DLL retained for distribution is
-the headset-tested build. The temporary orientation probe and earlier
+Its archived checkpoint matches these hashes. Managed and native Release
+builds pass; the exact managed DLL retained for rollback is the headset-tested
+build. The temporary orientation probe and earlier
 performance diagnostics are absent from source and distributed DLLs. The
 requested lightweight compatibility log remains embedded in the DLL.
 

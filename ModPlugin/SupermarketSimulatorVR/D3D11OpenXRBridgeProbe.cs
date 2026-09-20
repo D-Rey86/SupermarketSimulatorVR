@@ -146,6 +146,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private readonly GameObject[] _controllerGripObjects = new GameObject[2];
     private readonly GameObject[] _controllerAimObjects = new GameObject[2];
     private readonly List<HeldToolAttachment> _heldToolAttachments = new();
+    private int _lastHeldObjectId;
+    private bool _lastHeldObjectIsOrderPaperBag;
     private readonly float[] _rotationHoldStartedAt = { -1f, -1f };
     private readonly bool[] _rotationHoldLatched = new bool[2];
     private readonly bool[] _rotationMode = new bool[2];
@@ -1591,6 +1593,25 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         GameObject currentObject = objectHolder == null
             ? null
             : objectHolder.CurrentObject;
+        int currentObjectId = currentObject == null
+            ? 0
+            : currentObject.GetInstanceID();
+        if (currentObjectId != _lastHeldObjectId)
+        {
+            _lastHeldObjectId = currentObjectId;
+            _lastHeldObjectIsOrderPaperBag = currentObject != null &&
+                currentObject.GetComponent<OrderPaperBag>() != null;
+            if (currentObject != null)
+            {
+                Plugin.Logger.LogInfo(
+                    $"[ControllerAttachment] heldObject='{GetTransformPath(currentObject.transform)}'; " +
+                    $"orderPaperBag={_lastHeldObjectIsOrderPaperBag}.");
+            }
+        }
+        // The live OrderPaperBag is carried by Object Holder, not by
+        // OnlineOrderToolsContainer/PaperBagContainer. Keep other carried
+        // objects on the validated left-hand path.
+        bool holdingOrderPaperBag = _lastHeldObjectIsOrderPaperBag;
         bool hasHeldCrate = _crateInteraction != null &&
             _crateInteraction.m_PlayerInstance != null &&
             _crateInteraction.m_PlayerInstance.Pointer == player.Pointer &&
@@ -1648,7 +1669,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             Quaternion.identity);
         ApplyHeldToolAttachment(
             heldObjectCarrier,
-            leftGrip,
+            holdingOrderPaperBag ? rightGrip : leftGrip,
             heldObjectCarrier != null && hasHeldObject,
             new Vector3(0f, 0f, 0.35f),
             Quaternion.identity);
@@ -1999,6 +2020,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             RestoreHeldToolAttachment(state);
         }
         _heldToolAttachments.Clear();
+        _lastHeldObjectId = 0;
+        _lastHeldObjectIsOrderPaperBag = false;
     }
 
     private void PollControllerState()
