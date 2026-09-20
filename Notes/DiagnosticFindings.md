@@ -30,6 +30,21 @@ right-trigger presses that the mod classifies as online-order triggers because
 normal `PlayerInteraction.ClickSimulate` path is therefore suppressed. This
 distinguishes a stale ownership decision from a missing physical trigger edge.
 
+The pickup candidate keeps the bag's left-trigger ownership unchanged. It
+allows the ordinary right-trigger `ClickSimulate` only when the online-order
+interaction is disabled and the game's `CurrentInteractable` is specifically
+an `OrderPaperBag`. The controller ray is already supplied to
+`PlayerInteraction.Update`, so this uses the native Take path shown in the
+screenshot. The user confirmed right-trigger pickup works. The
+exact successful DLL and log are preserved at
+`Builds/Checkpoints/OnlineOrderBagPickupAccepted-20260920` (SHA-256
+`12DE49CC9AA796EE2C534CF0C303A8DBFB685C930F4D0D5046199E3316CEF167`).
+The log shows the native Take click immediately re-enables the online-order
+interaction. The user then reported that menus and the tool wheel cannot open
+after placing the bag. Source inspection shows the button router also claims
+X/Y/B/grips whenever `CurrentObject` still points to an `OrderPaperBag`,
+regardless of the now-disabled online-order interaction.
+
 ## Online-order bag add/remove input (2026-09-20)
 
 The accepted paper rendering and calibrated-pose run, log, and managed DLL

@@ -76,6 +76,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static OnlineOrderInteraction _onlineOrderLeftUseTarget;
     private static bool _openXrOnlineOrderAimLogged;
     private static int _onlineOrderLastBagCount = -1;
+    private static bool _onlineOrderPickupTarget;
     private static bool _onlineOrderButtonOwnership;
     private static bool _onlineOrderXPressed;
     private static bool _onlineOrderYPressed;
@@ -1708,7 +1709,16 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 }
             }
 
+            bool onlineOrderPickup = _onlineOrderPickupTarget;
             _localInteraction.ClickSimulate();
+            if (onlineOrderPickup)
+            {
+                PlayerInstance player = _localInteraction.PlayerInstance;
+                Plugin.Logger.LogInfo(
+                    "[OnlineOrderVR] native Take click sent for placed bag; " +
+                    $"currentObject={player?.PlayerObjectHolder?.CurrentObject?.name}; " +
+                    $"orderEnabled={player?.OnlineOrderInteraction?.Enable}.");
+            }
             if (!_openXrInteractionLogged)
             {
                 _openXrInteractionLogged = true;
@@ -1731,6 +1741,15 @@ public sealed class GameplayVrBinding : MonoBehaviour
         GameObject held = player?.PlayerObjectHolder?.CurrentObject;
         OrderPaperBag bag = held?.GetComponent<OrderPaperBag>();
         bool ownsTriggers = bag != null;
+        OnlineOrderInteraction activeOrder = ownsTriggers
+            ? player.OnlineOrderInteraction : null;
+        // After a native drop, CurrentObject can still refer to the bag even
+        // though its online-order interaction has been disabled. The game's
+        // ordinary Take prompt is represented by CurrentInteractable.
+        IInteractable aimedInteractable = _localInteraction?.CurrentInteractable;
+        _onlineOrderPickupTarget = ownsTriggers &&
+            (activeOrder == null || !activeOrder.Enable) &&
+            aimedInteractable?.TryCast<OrderPaperBag>() != null;
         if (ownsTriggers)
         {
             int count = bag.ProductCount;
@@ -1744,9 +1763,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
         {
             _onlineOrderLastBagCount = -1;
         }
-        OnlineOrderInteraction order = ownsTriggers
-            ? player.OnlineOrderInteraction
-            : null;
+        OnlineOrderInteraction order = activeOrder;
         bool aimValid = D3D11OpenXRBridgeProbe.TryGetRightAimRay(out _);
         bool rightPressed = _onlineOrderRightTriggerPressed
             ? rightTrigger > 0.25f
@@ -1787,6 +1804,12 @@ public sealed class GameplayVrBinding : MonoBehaviour
         if (!ownsTriggers || !available || order == null || !order.Enable ||
             !aimValid)
         {
+            if (_onlineOrderPickupTarget && rightRising)
+            {
+                Plugin.Logger.LogInfo(
+                    "[OnlineOrderVR] right trigger released to native Take; " +
+                    "online interaction disabled, aimed target is OrderPaperBag.");
+            }
             if (ownsTriggers && (rightRising || leftRising))
             {
                 Plugin.Logger.LogInfo(
@@ -1827,6 +1850,9 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
         return true;
     }
+
+    internal static bool IsOpenXrOnlineOrderPickupTarget =>
+        _onlineOrderPickupTarget;
 
     internal static bool IsOpenXrOnlineOrderButtonContext =>
         _onlineOrderButtonOwnership ||

@@ -3958,7 +3958,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 !takeBackMoney &&
                 !virtualKeyboardOwnsPointer,
             gameplayControlsAvailable && !teleportInputOwned &&
-            !onlineOrderOwnsTriggers);
+            (!onlineOrderOwnsTriggers ||
+             GameplayVrBinding.IsOpenXrOnlineOrderPickupTarget));
         bool toolWheelActive = GameplayVrBinding.IsOpenXrToolWheelActive;
         if (toolWheelActive)
         {

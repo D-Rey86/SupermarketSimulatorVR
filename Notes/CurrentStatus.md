@@ -19,7 +19,18 @@ The user then found that a bag placed on the floor shows the native Take hint
 but right trigger cannot pick it up. The run log shows
 `OnlineOrderInteraction.Enable=False` after placement while
 `PlayerObjectHolder.CurrentObject` still reports an `OrderPaperBag`; the mod's
-trigger ownership suppresses the normal click. Pickup is the current issue.
+trigger ownership suppresses the normal click. A targeted pickup candidate is
+now installed: when the online-order interaction is disabled and the current
+native interactable is an `OrderPaperBag`, right trigger is allowed through
+`PlayerInteraction.ClickSimulate`. The Release build passed with zero warnings
+and errors; installed candidate SHA-256 is
+`12DE49CC9AA796EE2C534CF0C303A8DBFB685C930F4D0D5046199E3316CEF167`.
+The user confirmed headset pickup works. The exact DLL and log are saved at
+`Builds/Checkpoints/OnlineOrderBagPickupAccepted-20260920`.
+The next reported issue is that menus and the tool wheel remain unavailable
+after putting the bag on the floor. The button router still treats the stale
+`CurrentObject` bag reference as button ownership even after
+`OnlineOrderInteraction.Enable=False`.
 See `DiagnosticFindings.md` for the routing and timing rationale.
 
 On `codex/final-prerelease-polishing`, a managed-only change keeps the
