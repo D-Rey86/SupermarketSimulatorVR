@@ -79,6 +79,9 @@ inside the mod would also affect valid headset poses, so no rendering transform
 was changed. The prior binaries, config, and failing log are preserved in
 `Builds/Checkpoints/CompatibilityColdStartBaseline-20260920`. The temporary
 diagnostic was removed and the prior headset-tested DLL restored byte for byte.
+The focus/headset reseat happened together, so desktop focus alone has not been
+shown to correct the pose. Requesting foreground window focus would not prove
+that the OpenXR view pose had become upright.
 If automatic recovery is revisited, first record OpenXR orientation-tracked
 flags and reference-space change events across the focus/headset transition;
 the current log only records pose values before that transition.

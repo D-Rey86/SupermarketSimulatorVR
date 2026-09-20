@@ -14,6 +14,13 @@ The planned runtime-neutral OpenXR/VDXR work has its own focused handoff in
 The physical bat, sponge, and mop interaction history and accepted behavior
 are recorded in [Notes/GesturesPlan.md](Notes/GesturesPlan.md).
 
+## Known SteamVR startup issue
+
+When Virtual Desktop is set to SteamVR and the game starts SteamVR automatically,
+the game world may appear upside down. This has occurred with Quest 3 and
+Galaxy XR. **Start SteamVR before launching the game** to avoid it. The menus
+and SteamVR dashboard can remain upright even when the game world is inverted.
+
 ## Reporting a compatibility issue
 
 After a failed run, save `BepInEx/LogOutput.log` from the game's installation
