@@ -278,6 +278,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private ScaleInteraction _scaleInteraction;
     private CheckoutInteraction _checkoutInteraction;
     private OnlineOrderInteraction _onlineOrderInteraction;
+    private string _lastNotebookDiagnosticState;
       private MopInteraction _mopInteraction;
       private Sponge _sponge;
       private TabletDevice _tabletDevice;
@@ -4960,8 +4961,19 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool scannerActive =
             tabletActive && _scannerDevice != null &&
             _scannerDevice.m_Scanner != null && _scannerDevice.isOpened;
+        bool notebookActive = false;
+        foreach (Canvas canvas in _worldSpaceCanvases)
+        {
+            if (canvas != null && canvas.isActiveAndEnabled &&
+                canvas.gameObject.activeInHierarchy &&
+                IsOnlineOrderNotebookCanvas(canvas))
+            {
+                notebookActive = true;
+                break;
+            }
+        }
         if (!computerActive && !scaleActive && !checkoutActive &&
-            !tabletActive && !scannerActive)
+            !tabletActive && !scannerActive && !notebookActive)
         {
             DeactivateWorldSpaceCanvasPanels();
             return;
@@ -5115,6 +5127,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             // Resolve through the local player so inactive Paper Bag children
             // are included before the tool-wheel selection activates them.
             RegisterToolRenderers(onlineOrderTools);
+            LogNotebookDiagnostic(onlineOrderTools);
         }
         if (_onlineOrderInteraction != null &&
             _onlineOrderInteraction.m_CurrentOrderPaperBag != null)
@@ -5137,6 +5150,51 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     _trashBagRenderLayerMask |=
                         1 << renderer.gameObject.layer;
                 }
+            }
+        }
+    }
+
+    private void LogNotebookDiagnostic(Transform onlineOrderTools)
+    {
+        try
+        {
+            OrderNotebookContainer container = onlineOrderTools
+                .Find("OrderNotebookContainer")
+                ?.GetComponent<OrderNotebookContainer>();
+            if (container == null)
+            {
+                return;
+            }
+
+            OrderNotebook current = container.CurrentInstance;
+            OrderNotebookDisplay display = current?.Display;
+            Canvas canvas = current?.GetComponentInChildren<Canvas>(true);
+            string name = display?.m_OrderNameText?.text;
+            Camera mainCamera = Camera.main;
+            string state =
+                $"instance={(current == null ? 0 : current.GetInstanceID())}; " +
+                $"currentOrder={container.CurrentOrder != null}; " +
+                $"notebookOrder={current?.OrderData != null}; " +
+                $"displayOrder={display?.m_OrderData != null}; " +
+                $"nameLength={name?.Length ?? -1}; " +
+                $"canvasLayer={canvas?.gameObject.layer ?? -1}; " +
+                $"canvasActive={canvas != null && canvas.isActiveAndEnabled && canvas.gameObject.activeInHierarchy}; " +
+                $"canvasMode={canvas?.renderMode.ToString() ?? "none"}; " +
+                $"mainMask=0x{(uint)(mainCamera?.cullingMask ?? 0):X8}; " +
+                $"eyeMask=0x{(uint)(_sourceCameras[0]?.cullingMask ?? 0):X8}";
+            if (state != _lastNotebookDiagnosticState)
+            {
+                _lastNotebookDiagnosticState = state;
+                Plugin.Logger.LogInfo($"[OnlineOrderNotebook] {state}.");
+            }
+        }
+        catch (Exception exception)
+        {
+            string state = $"error={exception.GetType().Name}: {exception.Message}";
+            if (state != _lastNotebookDiagnosticState)
+            {
+                _lastNotebookDiagnosticState = state;
+                Plugin.Logger.LogWarning($"[OnlineOrderNotebook] {state}.");
             }
         }
     }
@@ -5185,6 +5243,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool tabletActive,
         bool scannerActive)
     {
+        if (IsOnlineOrderNotebookCanvas(canvas))
+        {
+            return true;
+        }
         if (canvas.name == "Desktop Canvas")
         {
             return computerActive;
@@ -5216,6 +5278,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private static bool IsEquipmentCanvas(Canvas canvas)
     {
+        if (IsOnlineOrderNotebookCanvas(canvas))
+        {
+            return true;
+        }
         if (canvas.name == "Desktop Canvas")
         {
             return true;
@@ -5233,6 +5299,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                path.IndexOf("Cash Register", StringComparison.OrdinalIgnoreCase) >= 0 ||
                path.IndexOf("Payment Screen", StringComparison.OrdinalIgnoreCase) >= 0 ||
                path.IndexOf("POS Terminal", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private static bool IsOnlineOrderNotebookCanvas(Canvas canvas)
+    {
+        return canvas != null &&
+               canvas.GetComponentInParent<OrderNotebook>() != null;
     }
 
     private static bool IsTabletCanvasPath(string path)
@@ -5326,6 +5398,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         string canvasPath = GetTransformPath(canvas.transform);
         bool scannerPanel = IsScannerCanvasPath(canvasPath);
         bool tabletPanel = IsTabletCanvasPath(canvasPath);
+        bool notebookPanel = IsOnlineOrderNotebookCanvas(canvas);
         RectTransform physicalScreen = scannerPanel
             ? canvas.transform.Find("Scanner Screen")?.GetComponent<RectTransform>()
             : tabletPanel
@@ -5405,7 +5478,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Quaternion panelRotation = Quaternion.LookRotation(
             -normal,
             surfaceUp);
-        float surfaceOffset = scannerPanel ||
+        float surfaceOffset = scannerPanel || notebookPanel ||
             (tabletPanel && physicalScreen != null)
             ? 0.0005f
             : 0.006f + Mathf.Clamp(canvas.sortingOrder, 0, 20) * 0.0005f;
