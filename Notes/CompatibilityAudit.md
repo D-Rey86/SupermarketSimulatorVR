@@ -59,20 +59,23 @@ textures are currently created before the OpenXR session probe.
 
 ### 3. Swapchain format selection does not prove copy compatibility (high)
 
-`OpenXRProbe.cpp:2776-2791` prefers four RGBA/BGRA formats and otherwise
-selects `formats.front()`. The source texture format is merely logged
-(`:2468-2480`), while the normal frame path always calls D3D11 `CopyResource`
-(`:2185-2191`). D3D11 requires source and destination dimensions/sample counts
-to match and formats to be identical or in a compatible format group. A runtime
-offering only an incompatible format could yield a copy failure or invalid
-image even though swapchain creation succeeds. The optional brightness path
-also creates a source SRV using the selected swapchain format (`:1865-1876`).
+The original implementation preferred four RGBA/BGRA formats and otherwise
+selected `formats.front()`. It logged the Unity source format but did not check
+it against the selected format before D3D11 `CopyResource`. A runtime offering
+only an incompatible format could create a swapchain yet fail to copy an image.
+The optional brightness path also creates a source SRV using that selection.
 
-Choose an advertised format compatible with the actual Unity source texture,
-or use an explicit, tested conversion path. Reject unsupported combinations
-with a precise log instead of submitting an unverified copy. Test both the
-100% copy path and non-default brightness on NVIDIA and AMD with at least
-SteamVR and VDXR where available.
+A native candidate now chooses an advertised format valid for both Unity eye
+sources and supported by the D3D11 device for rendering and shader sampling.
+It retains the verified typeless RGBA8 to sRGB RGBA8 selection; typed sources
+use an exact format. If no supported selection exists, startup reports
+`status=swapchain-format-incompatible` before creating the swapchains. This is
+a validation guard, not a format conversion. Native Release build passed and
+the candidate DLL is installed; physical headset verification is pending.
+The last verified native DLL and logs are preserved in
+`Builds/Checkpoints/CompatibilityFormatBaseline-20260919`. Test the 100% copy
+path and adjusted brightness on SteamVR and VDXR, then AMD hardware when
+available.
 
 ### 4. Graphics API and mixed-GPU cases need explicit handling (medium)
 

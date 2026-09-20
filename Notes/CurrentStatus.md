@@ -53,6 +53,14 @@ eye textures and matching swapchains, projection, input, and equipment panels.
 Because runtime and eye size both changed, the cause of the perceived speedup
 was not isolated. See `Notes/CompatibilityAudit.md`.
 
+A native swapchain-format validation candidate is installed on the same branch.
+It selects an advertised format compatible with both Unity eye sources and
+checks D3D11 rendering/sampling support before creating swapchains. If none is
+available, startup reports `status=swapchain-format-incompatible`. The native
+Release build passed; physical headset verification is pending. The previously
+verified DLL pair, loader, game log, and config are saved in
+`Builds/Checkpoints/CompatibilityFormatBaseline-20260919`.
+
 The September 19 performance audit is complete. The final managed DLL contains
 the headset-accepted tablet screen alignment and root-only overlay-layer
 capture change. Temporary CPU timing, camera/light census, tablet geometry,

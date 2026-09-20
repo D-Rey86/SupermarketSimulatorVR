@@ -2865,20 +2865,67 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
     }
     AppendLine(report, "swapchainFormats=" + availableFormats);
 
+    // A typeless Unity eye texture can be viewed as either color encoding in
+    // its own 8-bit family. For a typed source, keep the exact format: the
+    // brightness SRV must be valid for that same texture as well as the copy.
+    const auto sourceSupportsFormat = [](DXGI_FORMAT source, DXGI_FORMAT candidate)
+    {
+        return (source == candidate && source != DXGI_FORMAT_UNKNOWN) ||
+            (source == DXGI_FORMAT_R8G8B8A8_TYPELESS &&
+                (candidate == DXGI_FORMAT_R8G8B8A8_UNORM ||
+                 candidate == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)) ||
+            (source == DXGI_FORMAT_B8G8R8A8_TYPELESS &&
+                (candidate == DXGI_FORMAT_B8G8R8A8_UNORM ||
+                 candidate == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB));
+    };
+    const auto usableFormat = [&](std::int64_t format)
+    {
+        const DXGI_FORMAT candidate = static_cast<DXGI_FORMAT>(format);
+        if (!sourceSupportsFormat(sourceDescriptions[0].Format, candidate) ||
+            !sourceSupportsFormat(sourceDescriptions[1].Format, candidate))
+        {
+            return false;
+        }
+        UINT support = 0;
+        const HRESULT supportResult = g_device->CheckFormatSupport(candidate, &support);
+        return SUCCEEDED(supportResult) &&
+            (support & (D3D11_FORMAT_SUPPORT_RENDER_TARGET |
+                        D3D11_FORMAT_SUPPORT_SHADER_SAMPLE)) ==
+                (D3D11_FORMAT_SUPPORT_RENDER_TARGET |
+                 D3D11_FORMAT_SUPPORT_SHADER_SAMPLE);
+    };
     const std::int64_t preferredFormats[] = {
         DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
         DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
         DXGI_FORMAT_R8G8B8A8_UNORM,
         DXGI_FORMAT_B8G8R8A8_UNORM
     };
-    std::int64_t selectedFormat = formats.front();
+    std::int64_t selectedFormat = -1;
     for (const std::int64_t preferred : preferredFormats)
     {
-        if (std::find(formats.begin(), formats.end(), preferred) != formats.end())
+        if (std::find(formats.begin(), formats.end(), preferred) != formats.end() &&
+            usableFormat(preferred))
         {
             selectedFormat = preferred;
             break;
         }
+    }
+    if (selectedFormat < 0)
+    {
+        for (const std::int64_t advertised : formats)
+        {
+            if (usableFormat(advertised))
+            {
+                selectedFormat = advertised;
+                break;
+            }
+        }
+    }
+    if (selectedFormat < 0)
+    {
+        AppendLine(report, "noCompatibleSwapchainFormatForUnitySources=true");
+        StopPersistentSession();
+        return report + "status=swapchain-format-incompatible\n";
     }
     AppendLine(report, "swapchainFormat=" + std::to_string(selectedFormat));
     AppendLine(report, "stereoViewCount=" + std::to_string(viewCount));
