@@ -26,7 +26,7 @@ or regression history behind a system is needed.
 - Runtime: VirtualDesktopXR through Virtual Desktop and SteamVR/OpenXR have
   both been used; verify the active runtime before comparing measurements.
 
-The accepted, headset-verified installed binaries are:
+The accepted, headset-verified rollback binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
   `8052D471C9692B0A63EF7864716CE3184BFD78AD613A7CAB47B13355383B5F7E`
@@ -34,6 +34,24 @@ The accepted, headset-verified installed binaries are:
   `122E3543253A001924F6DC89B785A6285D97C7BA978BDF15BDE7C0E64AEDE84C`
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
+
+A runtime-relative eye-resolution candidate is currently installed on
+`codex/compatibility-audit`. Managed DLL SHA-256 is
+`74330884FAC516FC20970E75E940A0AC2574771731307D8AF89F8454A44A846A`;
+native DLL SHA-256 is
+`45F3102C678637EADB0D08D5EC97092DB920C4E221DFCE9776339522774B6492`.
+The loader is unchanged. Exact rollback DLLs, the prior game log, and VR config
+are preserved in `Builds/Checkpoints/CompatibilityResolutionBaseline-20260919`.
+The game was closed for deployment and built/installed hashes match. The
+candidate passed Release builds and standalone SteamVR/VDXR size probes. In a
+SteamVR headset run, the user checked equipment and different settings and
+reported that everything looked good. The log confirms successful stereo
+submission at the original 175% size, then a restart at the user-selected
+150% size. The user also headset-tested VDXR at 150% and reported that it
+looks good with far better performance. The VDXR log confirms `3225x3428`
+eye textures and matching swapchains, projection, input, and equipment panels.
+Because runtime and eye size both changed, the cause of the perceived speedup
+was not isolated. See `Notes/CompatibilityAudit.md`.
 
 The September 19 performance audit is complete. The final managed DLL contains
 the headset-accepted tablet screen alignment and root-only overlay-layer

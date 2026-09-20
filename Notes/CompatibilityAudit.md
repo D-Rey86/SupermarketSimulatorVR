@@ -1,9 +1,9 @@
 # Compatibility audit — September 19, 2026
 
 Scope: tracked managed plugin, native OpenXR bridge, project files, deployment
-documentation, and the existing headset/performance investigation. This is a
-source audit. It does not establish runtime behavior on hardware that was not
-physically tested. No production code or installed DLL was changed.
+documentation, and the existing headset/performance investigation. The initial
+findings were a source audit. They do not establish runtime behavior on hardware
+that was not physically tested. A resolution candidate is recorded below.
 
 ## Current support boundary
 
@@ -40,9 +40,9 @@ profile and active action states, and define a workable fallback control scheme
 for devices without the required buttons. Validate each binding against the
 OpenXR allowlist; a single invalid path can reject that profile's suggestions.
 
-### 2. Eye resolution is fixed to one headset baseline (high)
+### 2. Eye resolution was fixed to one headset baseline (high)
 
-`VrSettingsMenu.cs:121-125,203-216` computes eye size from a fixed
+At the audited baseline, `VrSettingsMenu.cs:121-125,203-216` computed eye size from a fixed
 `2212x2352` base and allows 50–200%. The managed bridge allocates that size
 before starting OpenXR (`D3D11OpenXRBridgeProbe.cs:500-630`). Native code
 enumerates each view's runtime-recommended and maximum dimensions but uses
@@ -157,3 +157,55 @@ are not runtime or release dependencies.
   and [interaction profile selection](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#input-current-interaction-profile).
 - OpenXR [per-view recommended and maximum dimensions](https://registry.khronos.org/OpenXR/specs/1.1/man/html/XrViewConfigurationView.html).
 - Microsoft [D3D11 CopyResource requirements](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-copyresource).
+
+## Runtime-relative eye-resolution result — SteamVR and VDXR verified
+
+The prior investigation records SteamVR's `3160x3360` recommendation and a
+deliberate 70% reduction to the headset-verified `2212x2352` base. Therefore
+menu 100% now means 70% of the **current runtime's** recommendation, not 100%
+of its recommendation. This preserves the accepted SteamVR pixel workload.
+At the user's saved 175% setting, the standalone candidate probe returned
+`3160x3360` recommended and `8192x8192` maximum; the resulting requested eye
+size remains `3871x4116`, exactly the installed baseline size. A separate
+process-local VDXR probe returned `3072x3264` recommended and `16384x16384`
+maximum. At menu 100%, that runtime would allocate about `2150x2285` per eye,
+slightly smaller than the prior fixed `2212x2352`. The user tested VDXR at
+150%; menu 100% clarity on VDXR has not been checked.
+
+The native `SSVR_QueryStereoViewSizeLimits` export uses the existing OpenXR
+instance-only probe to return shared per-eye recommended and maximum dimensions
+before Unity allocates eye textures. It takes the larger recommendation of the
+two eyes and the smaller maximum, further bounded by the system swapchain
+maximum. Managed startup also caps by Unity's `SystemInfo.maxTextureSize` and
+updates the menu's preset labels. The full native session rechecks allocated
+textures against current runtime view and system maxima before making
+swapchains. An invalid-runtime standalone probe returned zero size limits; the
+managed startup treats those as a clear failure rather than using an unbounded
+fixed fallback.
+
+Native and managed Release builds succeeded with zero warnings/errors.
+Candidate SHA-256 values are:
+
+- Managed: `74330884FAC516FC20970E75E940A0AC2574771731307D8AF89F8454A44A846A`
+- Native: `45F3102C678637EADB0D08D5EC97092DB920C4E221DFCE9776339522774B6492`
+- Unchanged loader: `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
+
+The candidate managed/native pair was installed while the game was closed and
+installed hashes match the build. Exact verified rollback DLLs and the prior
+log/config are in `Builds/Checkpoints/CompatibilityResolutionBaseline-20260919`.
+The SteamVR headset run succeeded: the user checked equipment and different
+settings and reported that everything looked good. The first launch retained
+the prior `3871x4116` 175% eye size. The user selected 150% in the VR menu;
+the next launch logged `3318x3528` Unity eye textures and matching OpenXR
+swapchains, successful projection submission, gameplay and equipment panels,
+and no new error. The complete second-run log is preserved at
+`Builds/Checkpoints/CompatibilityResolutionCandidateSteamVR-20260919`.
+The VDXR headset run also succeeded at the user-selected 150%. The log shows
+VDXR's `3072x3264` recommendation, `3225x3428` Unity eye textures and matching
+OpenXR swapchains, focused stereo projection, gameplay, input, and equipment
+panels without a new error. The user reported that it looks good with far
+better performance. That is a perceived improvement; the runtime and eye size
+both changed between runs, so the cause was not isolated. The full VDXR log
+and config are preserved at
+`Builds/Checkpoints/CompatibilityResolutionCandidateVDXR-20260919`. Other
+headsets and AMD GPU hardware remain untested.

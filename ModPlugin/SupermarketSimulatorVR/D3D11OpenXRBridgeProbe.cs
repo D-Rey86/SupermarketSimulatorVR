@@ -20,6 +20,15 @@ namespace SupermarketSimulatorVR;
 /// </summary>
 public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StereoViewSizeLimits
+    {
+        internal uint RecommendedWidth;
+        internal uint RecommendedHeight;
+        internal uint MaxWidth;
+        internal uint MaxHeight;
+    }
+
     private sealed class HeldToolAttachment
     {
         internal Transform Target;
@@ -88,6 +97,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private delegate int StartFrameLoopDelegate(
         IntPtr leftNativeTexture,
         IntPtr rightNativeTexture,
+        IntPtr output,
+        uint capacity);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int QueryStereoViewSizeLimitsDelegate(
+        out StereoViewSizeLimits limits,
         IntPtr output,
         uint capacity);
 
@@ -533,6 +548,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
         try
         {
+            QueryRuntimeEyeSize();
             if (_msaaSamples > 1)
             {
                 var descriptor = new RenderTextureDescriptor(
@@ -635,10 +651,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 return;
             }
 
-            string pluginDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)
-                ?? AppContext.BaseDirectory;
-            _library = NativeLibrary.Load(Path.Combine(pluginDirectory, NativeLibraryName));
-
             var start = Marshal.GetDelegateForFunctionPointer<StartFrameLoopDelegate>(
                 NativeLibrary.GetExport(_library, "SSVR_StartD3D11FrameLoop"));
             _getLatestViews = Marshal.GetDelegateForFunctionPointer<GetLatestStereoViewsDelegate>(
@@ -689,6 +701,62 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         {
             Plugin.Logger.LogError($"[D3D11Bridge] Persistent session startup failed: {exception}");
             Shutdown();
+        }
+    }
+
+    private void QueryRuntimeEyeSize()
+    {
+        string pluginDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)
+            ?? AppContext.BaseDirectory;
+        _library = NativeLibrary.Load(Path.Combine(pluginDirectory, NativeLibraryName));
+        var query = Marshal.GetDelegateForFunctionPointer<QueryStereoViewSizeLimitsDelegate>(
+            NativeLibrary.GetExport(_library, "SSVR_QueryStereoViewSizeLimits"));
+
+        IntPtr buffer = Marshal.AllocHGlobal(ReportBufferCapacity);
+        try
+        {
+            int requiredCapacity = query(out StereoViewSizeLimits limits,
+                buffer, (uint)ReportBufferCapacity);
+            if (requiredCapacity <= 1 || requiredCapacity > ReportBufferCapacity)
+            {
+                throw new InvalidOperationException(
+                    $"OpenXR eye-size probe returned invalid report size {requiredCapacity}.");
+            }
+            string report = Marshal.PtrToStringUTF8(buffer) ?? string.Empty;
+            LogReportLines("[OpenXRProbe]", report);
+            if (limits.RecommendedWidth == 0 || limits.RecommendedHeight == 0 ||
+                limits.MaxWidth == 0 || limits.MaxHeight == 0 ||
+                limits.RecommendedWidth > int.MaxValue ||
+                limits.RecommendedHeight > int.MaxValue ||
+                limits.MaxWidth > int.MaxValue || limits.MaxHeight > int.MaxValue)
+            {
+                throw new InvalidOperationException(
+                    "OpenXR did not provide usable primary-stereo eye-size limits.");
+            }
+            int deviceMaxTextureSize = SystemInfo.maxTextureSize;
+            if (deviceMaxTextureSize <= 0)
+            {
+                throw new InvalidOperationException(
+                    "Unity did not report a usable maximum texture size.");
+            }
+            VrSettingsMenu.SetRuntimeEyeSizeLimits(
+                (int)limits.RecommendedWidth,
+                (int)limits.RecommendedHeight,
+                Mathf.Min((int)limits.MaxWidth, deviceMaxTextureSize),
+                Mathf.Min((int)limits.MaxHeight, deviceMaxTextureSize));
+            _eyeTextureWidth = VrSettingsMenu.ConfiguredEyeWidth;
+            _eyeTextureHeight = VrSettingsMenu.ConfiguredEyeHeight;
+            Plugin.Logger.LogInfo(
+                $"[VRResolution] runtimeRecommended={limits.RecommendedWidth}x{limits.RecommendedHeight}; " +
+                $"runtimeMaximum={limits.MaxWidth}x{limits.MaxHeight}; " +
+                $"deviceMaxTextureSize={deviceMaxTextureSize}; " +
+                $"baselineScale={VrSettingsMenu.RuntimeRecommendedBaselinePercent}%; " +
+                $"selectedScale={VrSettingsMenu.ConfiguredResolutionScalePercent}%; " +
+                $"allocated={_eyeTextureWidth}x{_eyeTextureHeight} per eye.");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
         }
     }
 

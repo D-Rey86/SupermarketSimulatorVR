@@ -876,8 +876,20 @@ int CopyReport(const std::string& report, char* output, std::uint32_t capacity)
     return static_cast<int>(report.size() + 1);
 }
 
-std::string Probe()
+struct StereoViewSizeLimits
 {
+    std::uint32_t recommendedWidth;
+    std::uint32_t recommendedHeight;
+    std::uint32_t maxWidth;
+    std::uint32_t maxHeight;
+};
+
+std::string Probe(StereoViewSizeLimits* sizeLimits = nullptr)
+{
+    if (sizeLimits != nullptr)
+    {
+        *sizeLimits = {};
+    }
     std::string report;
     const std::wstring activeRuntime = ReadActiveRuntime();
     const std::wstring runtimeOverride = ReadEnvironmentVariable(L"XR_RUNTIME_JSON");
@@ -975,11 +987,15 @@ std::string Probe()
         return report;
     }
 
+    std::uint32_t systemMaxWidth = 0;
+    std::uint32_t systemMaxHeight = 0;
     XrSystemProperties systemProperties{};
     systemProperties.type = XR_TYPE_SYSTEM_PROPERTIES;
     result = getSystemProperties(instance, systemId, &systemProperties);
     if (result >= XR_SUCCESS)
     {
+        systemMaxWidth = systemProperties.graphicsProperties.maxSwapchainImageWidth;
+        systemMaxHeight = systemProperties.graphicsProperties.maxSwapchainImageHeight;
         AppendLine(report, "hmdAvailable=true");
         AppendLine(report, "systemName=" + std::string(systemProperties.systemName));
         AppendLine(report, "vendorId=" + std::to_string(systemProperties.vendorId));
@@ -1036,6 +1052,49 @@ std::string Probe()
                     std::to_string(view.recommendedImageRectHeight) + ", samples=" +
                     std::to_string(view.recommendedSwapchainSampleCount));
             }
+            if (sizeLimits != nullptr && viewCount == 2 &&
+                systemMaxWidth != 0 && systemMaxHeight != 0)
+            {
+                const auto& left = views[0];
+                const auto& right = views[1];
+                const std::uint32_t recommendedWidth =
+                    left.recommendedImageRectWidth > right.recommendedImageRectWidth
+                        ? left.recommendedImageRectWidth : right.recommendedImageRectWidth;
+                const std::uint32_t recommendedHeight =
+                    left.recommendedImageRectHeight > right.recommendedImageRectHeight
+                        ? left.recommendedImageRectHeight : right.recommendedImageRectHeight;
+                std::uint32_t maxWidth =
+                    left.maxImageRectWidth < right.maxImageRectWidth
+                        ? left.maxImageRectWidth : right.maxImageRectWidth;
+                std::uint32_t maxHeight =
+                    left.maxImageRectHeight < right.maxImageRectHeight
+                        ? left.maxImageRectHeight : right.maxImageRectHeight;
+                if (systemMaxWidth != 0 && systemMaxWidth < maxWidth)
+                {
+                    maxWidth = systemMaxWidth;
+                }
+                if (systemMaxHeight != 0 && systemMaxHeight < maxHeight)
+                {
+                    maxHeight = systemMaxHeight;
+                }
+                if (recommendedWidth != 0 && recommendedHeight != 0 &&
+                    maxWidth != 0 && maxHeight != 0)
+                {
+                    *sizeLimits = {
+                        recommendedWidth, recommendedHeight, maxWidth, maxHeight
+                    };
+                    AppendLine(
+                        report,
+                        "sharedEyeSizeRecommendation=" +
+                            std::to_string(recommendedWidth) + "x" +
+                            std::to_string(recommendedHeight));
+                    AppendLine(
+                        report,
+                        "sharedEyeSizeMaximum=" +
+                            std::to_string(maxWidth) + "x" +
+                            std::to_string(maxHeight));
+                }
+            }
         }
     }
     else
@@ -1043,7 +1102,10 @@ std::string Probe()
         AppendLine(report, "xrEnumerateViewConfigurationViews(count)=" + std::to_string(result));
     }
 
-    AppendLine(report, "status=ready");
+    AppendLine(
+        report,
+        sizeLimits != nullptr && sizeLimits->maxWidth == 0
+            ? "status=stereo-view-limits-unavailable" : "status=ready");
     destroyInstance(instance);
     FreeLibrary(loader);
     return report;
@@ -2552,6 +2614,8 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
     const auto getInstanceProcAddr =
         LoadFunction<PFN_xrGetInstanceProcAddr>(g_loader, "xrGetInstanceProcAddr");
     const auto getSystem = LoadFunction<PFN_xrGetSystem>(g_loader, "xrGetSystem");
+    const auto getSystemProperties =
+        LoadFunction<PFN_xrGetSystemProperties>(g_loader, "xrGetSystemProperties");
     const auto createSession = LoadFunction<PFN_xrCreateSession>(g_loader, "xrCreateSession");
     g_destroySession = LoadFunction<PFN_xrDestroySession>(g_loader, "xrDestroySession");
     const auto enumerateViews =
@@ -2605,7 +2669,8 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
 
     if (createInstance == nullptr || g_destroyInstance == nullptr ||
         getInstanceProperties == nullptr ||
-        getInstanceProcAddr == nullptr || getSystem == nullptr || createSession == nullptr ||
+        getInstanceProcAddr == nullptr || getSystem == nullptr ||
+        getSystemProperties == nullptr || createSession == nullptr ||
         g_destroySession == nullptr || enumerateViews == nullptr || enumerateFormats == nullptr ||
         createSwapchain == nullptr || g_destroySwapchain == nullptr ||
         enumerateSwapchainImages == nullptr || g_acquireSwapchainImage == nullptr ||
@@ -2742,10 +2807,37 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
     result = enumerateViews(
         g_instance, systemId, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
         viewCount, &viewCount, views.data());
-    if (result < XR_SUCCESS)
+    if (result < XR_SUCCESS || viewCount != 2)
     {
         StopPersistentSession();
         return report + "status=stereo-views-unavailable\n";
+    }
+
+    XrSystemProperties systemProperties{};
+    systemProperties.type = XR_TYPE_SYSTEM_PROPERTIES;
+    result = getSystemProperties(g_instance, systemId, &systemProperties);
+    if (result < XR_SUCCESS)
+    {
+        StopPersistentSession();
+        return report + "status=system-properties-unavailable\n";
+    }
+    for (std::uint32_t index = 0; index < 2; ++index)
+    {
+        const auto& source = sourceDescriptions[index];
+        const auto& view = views[index];
+        if (source.Width == 0 || source.Height == 0 ||
+            source.Width > view.maxImageRectWidth ||
+            source.Height > view.maxImageRectHeight ||
+            source.Width > systemProperties.graphicsProperties.maxSwapchainImageWidth ||
+            source.Height > systemProperties.graphicsProperties.maxSwapchainImageHeight)
+        {
+            AppendLine(report, "eyeSourceExceedsRuntimeMaximum[" +
+                std::to_string(index) + "]=" +
+                std::to_string(source.Width) + "x" +
+                std::to_string(source.Height));
+            StopPersistentSession();
+            return report + "status=eye-size-out-of-range\n";
+        }
     }
 
     std::uint32_t formatCount = 0;
@@ -2972,6 +3064,26 @@ extern "C" __declspec(dllexport) int __cdecl SSVR_ProbeOpenXR(char* output, std:
     }
     catch (...)
     {
+        return CopyReport("status=native-exception\n", output, capacity);
+    }
+}
+
+extern "C" __declspec(dllexport) int __cdecl SSVR_QueryStereoViewSizeLimits(
+    StereoViewSizeLimits* sizeLimits,
+    char* output,
+    std::uint32_t capacity)
+{
+    if (sizeLimits == nullptr)
+    {
+        return CopyReport("status=output-unavailable\n", output, capacity);
+    }
+    try
+    {
+        return CopyReport(Probe(sizeLimits), output, capacity);
+    }
+    catch (...)
+    {
+        *sizeLimits = {};
         return CopyReport("status=native-exception\n", output, capacity);
     }
 }
