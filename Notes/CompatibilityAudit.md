@@ -149,13 +149,18 @@ are not runtime or release dependencies.
 
 ## Validation order
 
-The September 19 lightweight diagnostics candidate records a startup
+The September 19 lightweight diagnostics change records a startup
 `[VRCompatibility]` environment summary, source texture and adapter details,
 format-candidate reasons only if format selection fails, and controller
 profile/input availability when it changes. It keeps the existing BepInEx log
-and avoids per-frame writes. Release builds passed; headset verification is
-pending. The rollback DLLs and preceding log are in
-`Builds/Checkpoints/CompatibilityLoggingBaseline-20260919`.
+and avoids per-frame writes. Release builds passed. A VirtualDesktopXR headset
+run reached successful projection and gameplay, logged both active Touch
+profiles and the expected `27` to `29` format pair, and the user confirmed
+normal image and controls. The 24,325-byte log is saved in
+`Builds/Checkpoints/CompatibilityLoggingCandidateVDXR-20260919`; rollback
+DLLs and the preceding log are in
+`Builds/Checkpoints/CompatibilityLoggingBaseline-20260919`. SteamVR with this
+diagnostics build and AMD GPU hardware have not been tested.
 
 1. Freeze the current headset-verified managed/native/loader hashes and logs.
 2. Add diagnostics for graphics API, actual source/swapchain formats, current

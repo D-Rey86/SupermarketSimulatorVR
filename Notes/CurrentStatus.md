@@ -66,8 +66,9 @@ candidate log was overwritten by the later VDXR launch. The previous verified
 DLL pair, loader, game log, and config remain in
 `Builds/Checkpoints/CompatibilityFormatBaseline-20260919`.
 
-A lightweight compatibility-diagnostics candidate is now installed. Its
-managed/native Release builds passed with zero warnings and the installed
+A lightweight compatibility-diagnostics change is now installed and
+headset-verified with VirtualDesktopXR. Its managed and native Release builds
+passed with zero warnings, and the installed
 hashes match the builds: managed
 `B80EC1478A4D60F6282D6A40A8914B27FBBCC84DA5206A60A0D205333A7F79B7`
 and native
@@ -79,8 +80,15 @@ snapshot. It also reports non-D3D11 graphics API use and incomplete native
 startup clearly. It uses the existing BepInEx `LogOutput.log` rather than a
 second log or per-frame writes. The previous headset-verified DLL pair, loader,
 log, and config are preserved in
-`Builds/Checkpoints/CompatibilityLoggingBaseline-20260919`. Physical headset
-verification of this diagnostics candidate is pending.
+`Builds/Checkpoints/CompatibilityLoggingBaseline-20260919`. The user confirmed
+normal headset image and controls. The retained VDXR run logged Quest 3,
+Direct3D 11, Ryzen 7 7800X3D, RTX 5070 Ti, both active Touch profiles,
+`27` Unity source textures, `29` OpenXR swapchains, successful projection,
+and gameplay input without a new mod error. Its 222-line, 24,325-byte log is
+saved in `Builds/Checkpoints/CompatibilityLoggingCandidateVDXR-20260919`.
+The preceding baseline log was 213 lines and 23,242 bytes, although the two
+runs contain different gameplay activity. SteamVR with this diagnostics build
+and AMD GPU hardware remain untested.
 
 The September 19 performance audit is complete. The final managed DLL contains
 the headset-accepted tablet screen alignment and root-only overlay-layer
