@@ -51,11 +51,12 @@ The user confirmed right-trigger placement works. The exact accepted DLL and
 log are saved at `Builds/Checkpoints/OnlineOrderRightPlaceAccepted-20260920`.
 The next requested feature is a way to open the global map while carrying the
 online-order bag. All face buttons, triggers, and grips already have bag
-actions. A short solo R3 click is the least-conflicting candidate, provided
-it fires on release so R3+right grip pose calibration, a long R3 calibration
-hold, and the L3+R3 menu/end-day chord retain priority. Standalone R3 also
-opens a waiting wholesale offer when one exists; that rare overlap needs an
-explicit context decision before mapping the map.
+actions. A short solo R3 click is a possible context-sensitive map binding,
+provided it fires on release so R3+right grip paper-pose calibration and the
+L3+R3 menu/end-day chord retain priority. Standalone R3 already opens a
+waiting wholesale offer when one exists. The older long-R3 bat/tool
+calibration code is currently disabled by `EnableRuntimeToolCalibration=false`;
+it must be enabled for the planned bat recalibration session before removal.
 See `DiagnosticFindings.md` for the routing and timing rationale.
 
 On `codex/final-prerelease-polishing`, a managed-only change keeps the
