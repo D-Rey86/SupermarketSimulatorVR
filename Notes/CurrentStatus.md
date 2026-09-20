@@ -26,35 +26,44 @@ or regression history behind a system is needed.
 - Runtime: VirtualDesktopXR through Virtual Desktop and SteamVR/OpenXR have
   both been used; verify the active runtime before comparing measurements.
 
-The accepted baseline binaries are:
+The accepted, headset-verified installed binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
-  `5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`
+  `8052D471C9692B0A63EF7864716CE3184BFD78AD613A7CAB47B13355383B5F7E`
 - Native `SupermarketSimulatorVR.OpenXR.dll`:
   `122E3543253A001924F6DC89B785A6285D97C7BA978BDF15BDE7C0E64AEDE84C`
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
-September 19 diagnostic cleanup candidate: the managed DLL currently installed
-for headset validation is SHA-256
-`8052D471C9692B0A63EF7864716CE3184BFD78AD613A7CAB47B13355383B5F7E`.
-It removes the per-frame `PerformanceAuditTiming` calls and ten-second audit
-reports, plus the bounded tablet-panel geometry logger. The exact preceding
-headset-verified managed/native/loader DLLs and log are preserved at
-`Builds/Checkpoints/PerformanceAuditCleanupBaseline-20260919`. The source diff
-only removes diagnostic code; Release build passed with zero warnings/errors.
-Runtime visual and control validation of this cleanup candidate is pending.
+The September 19 performance audit is complete. The final managed DLL contains
+the headset-accepted tablet screen alignment and root-only overlay-layer
+capture change. Temporary CPU timing, camera/light census, tablet geometry,
+and tool-contact diagnostics are absent from the final source and DLL. The
+final cleanup removed per-frame `PerformanceAuditTiming` calls and ten-second
+reports plus the bounded tablet geometry logger. Release build passed with
+zero warnings/errors, and built/deployed hashes match. A clean rebuild using
+the original `SourceRevisionId` (`3faf067c5e8bd84d3defd1714a913033cebdf340`)
+reproduced the installed DLL byte for byte; a normal rebuild on a later commit
+changes only Git provenance metadata. The user checked the
+final installed build and reported that everything looked good. The latest
+game log contains tablet, checkout, and scale panel creation with no audit or
+geometry entries. No meaningful overall FPS gain has been demonstrated; the
+user perceived any improvement as very small. The exact preceding managed,
+native, and loader DLLs and log are preserved at
+`Builds/Checkpoints/PerformanceAuditCleanupBaseline-20260919`. The earlier
+pre-audit managed DLL was
+`5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
 
-Performance-audit note (September 19): the latest headset-verified managed
-DLL is the root-only overlay-layer candidate, SHA-256
+Performance-audit history (September 19): the prior headset-verified managed
+DLL was the root-only overlay-layer candidate, SHA-256
 `259CFA0AD4589AF65D70CF409EFCE416469E70B018AAA8A36A15B0A19AABFD48`.
 It changes only active screen-space overlay canvas roots to the capture layer
 during the gameplay UI pass; child layers remain as the game assigned them.
 The user checked the main-menu white square, pause and pricing screens,
 equipment displays, and controls, and reported that everything looked and
-worked normally. Any perceived performance gain was very small. The candidate
-is the current verified baseline for further measurements, with no claim of a
-meaningful FPS improvement. In a later High-quality, 175%-eye-resolution
+worked normally. Any perceived performance gain was very small. The final
+cleanup DLL above supersedes it without changing rendering. In a later
+High-quality, 175%-eye-resolution
 lights run, stable 10-second log windows fell from about 530 to 424 rendered
 frames after a light-switch interaction. The user's video shows the ceiling
 lights changing from off to on in the same store view; fpsVR falls from about
@@ -128,7 +137,7 @@ the opposite side of the plane. Scanner, checkout, and scale appeared normal
 in that run. The accepted fix anchors the tablet copy to the game's explicit
 `Tablet Screen` rectangle using the established scanner placement path. It
 does not change the scanner, checkout, scale, capture selection, or input.
-Its bounded geometry logging remains for test verification. The last headset-verified
+Its bounded geometry logging was removed in the final cleanup. The last headset-verified
 detailed-timing DLL, SHA-256
 `BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
 is backed up at `Builds/Checkpoints/TabletAlignmentGeometryBaseline-20260919`
@@ -194,8 +203,8 @@ Native DLL and loader are unchanged. See
 
 The physical bat, sponge, and mop behavior was headset-verified on the
 pre-cleanup managed DLL (`419AB12E...EFE6F8A`). The cleanup removes only the
-gesture contact probe and measurement logs; its Release build was hash-checked
-against the deployed DLL but was not relaunched in the headset before merge.
+gesture contact probe and measurement logs. The final audit DLL was rebuilt,
+deployed, hash-checked, and headset-checked by the user before merge.
 The accepted pre-cleanup DLL is preserved under
 `Builds/Checkpoints/GesturesAcceptedPreCleanup-20260919`.
 

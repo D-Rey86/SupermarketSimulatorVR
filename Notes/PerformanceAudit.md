@@ -1,14 +1,18 @@
 # Performance audit — September 19, 2026
 
-Branch: `codex/performance-audit` from `f1250a6`. The initial report was a
-read-only source and history audit. The first CPU-timing candidate was tested
-in the headset; the user reported no visual or control change. A finer timing
-candidate was also tested in the headset without a reported visual or
-control change. The first measured optimization lowered overlay work but had
-no noticeable overall performance gain for the user. The subsequent equipment
-capture candidate was rolled back after black checkout and scale screens.
-The earlier detailed-timing build now serves as the headset-verified working
-baseline while the regression is investigated.
+Branch: `codex/performance-audit` from `f1250a6`. The audit is complete and
+the final managed DLL (`8052D471...B5F7E`) was headset-checked by the user,
+who reported that everything looked good. The accepted code changes align the
+tablet UI copy with the native screen rectangle and limit overlay layer
+changes to canvas roots. Failed equipment-capture, desktop-render, and
+no-overlay-layer experiments were reverted. Temporary timing, census,
+geometry, and contact diagnostics were removed before completion. The final
+managed DLL is self-contained; the unchanged native bridge and Khronos OpenXR
+loader remain the other required plugin DLLs. No meaningful overall FPS gain
+was demonstrated. The game's 15 shadowless real-time store lights produce a
+repeatable roughly 10 FPS loss in the tested High/175% store view; the
+remaining CPU cost was not fully attributed. Historical measurements and
+rollback details follow.
 
 ## Measurements and experiments
 
@@ -495,8 +499,8 @@ baseline while the regression is investigated.
   matched the accepted values in `CurrentStatus.md`:
   `5C7FEEFC...EE05957FA8` and `122E3543...64AEDE84C`. That pre-audit log
   predated the managed cleanup and contained gesture diagnostics, so it was
-  not a clean performance sample. The current installed managed DLL is the
-  headset-tested root-only overlay-layer candidate recorded above.
+  not a clean performance sample. The final installed managed DLL is the
+  headset-verified diagnostic-free build recorded above.
 - The active config and latest log show 175% eye resolution
   (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
   3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.
@@ -632,9 +636,7 @@ References: [Unity stereo rendering](https://docs.unity3d.com/2023.2/Documentati
 [Unity XR SDK display subsystem](https://docs.unity3d.com/2022.3/Documentation/Manual/xrsdk-display.html), and
 [single pass shader requirements](https://docs.unity3d.com/2022.3/Documentation/Manual/SinglePassInstancing.html).
 
-## Measurement sequence
-
-### September 19 diagnostic cleanup
+## September 19 diagnostic cleanup
 
 The last headset-verified managed build (`259CFA0A...19AABFD48`) still included
 the temporary `PerformanceAuditTiming` hooks around pointer raycasts, stereo
@@ -647,13 +649,18 @@ logic. The earlier camera/light census hooks were already source-reverted.
 
 Release build passed with zero warnings/errors. Managed SHA-256
 `8052D471C9692B0A63EF7864716CE3184BFD78AD613A7CAB47B13355383B5F7E`
-is installed for headset validation; the exact prior DLLs and log are saved at
-`Builds/Checkpoints/PerformanceAuditCleanupBaseline-20260919`. Runtime
-validation is pending. The once-per-second native status poll remains for
+is installed and headset-verified by the user; the exact prior DLLs and log
+are saved at `Builds/Checkpoints/PerformanceAuditCleanupBaseline-20260919`.
+A clean rebuild with `SourceRevisionId=3faf067c5e8bd84d3defd1714a913033cebdf340`
+reproduced the installed DLL byte for byte. Building on a later commit changes
+the SDK-generated Git revision metadata but not the compiled code.
+The once-per-second native status poll remains for
 operational health; it logs the full status only at startup or on failure. The
 native timing-stat export is not called by the managed plugin. No native DLL,
 OpenXR loader, resolution, or quality setting was changed. There is no measured
 FPS claim for this cleanup.
+
+## Measurement sequence if performance work resumes
 
 1. Preserve the current DLL/config/log baseline and record the exact headset
    runtime, refresh rate, eye/UI scales, AA, brightness, and desktop size.
