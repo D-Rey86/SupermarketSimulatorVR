@@ -1,5 +1,29 @@
 # Runtime diagnostic findings
 
+## Bat-only tracked calibration candidate (2026-09-20)
+
+The user requested a bat calibration session before removing temporary
+calibration controls. The older `ProcessAttachmentCalibration` path is disabled
+and would move every active right-hand tool, so this candidate leaves it off.
+The bat's verified starting attachment is base offset
+`(-0.04,-0.05,0.22)` plus baked rotation `(75.37,0,0)` degrees. The new
+session uses the already validated tracked pose-grab geometry: with the bat
+visible, L3 plus left grip picks only the bat model as the calibration target;
+the left controller's translation and rotation are converted to right-grip
+local `UserPosition` and `UserRotation`. Releasing either control locks the
+pose and logs the exact position/quaternion. Both gameplay input paths are
+suppressed during the grab and until the chord is fully released. The global
+tool calibration stays disabled, and mop/sponge/online-order attachment
+states are not modified. Release build passed with zero warnings/errors;
+built SHA-256 is
+`FF1A550D9C5D3AE6D8F49236F1AF0121871C42B9E41DB7D7BD1776A1BB821546`.
+The user positioned the bat in headset and accepted it. The final locked log
+entry records `UserPosition=(0.0002,-0.0477,-0.1655)` and
+`UserRotation=(0.587755,0.025609,-0.011409,0.808554)`, following three
+earlier locks in the same run. The exact DLL, source, and log are saved at
+`Builds/Checkpoints/BatPoseAccepted-20260920`. Bat contact at the final pose
+has not been separately reported.
+
 ## Online-order bag button mapping candidate (2026-09-20)
 
 The user accepted the corrected trigger mapping, then requested X to close/tag,

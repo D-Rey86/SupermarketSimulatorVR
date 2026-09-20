@@ -160,6 +160,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private Quaternion _onlineOrderPoseGrabTargetRotation;
     private readonly bool[] _onlineOrderPoseSuppressUntilRelease = new bool[2];
     private int _lastOnlineOrderPoseGrabFrame = -1;
+    private HeldToolAttachment _batPoseGrabAttachment;
+    private bool _batPoseSuppressUntilRelease;
+    private int _lastBatPoseGrabFrame = -1;
+    private Vector3 _batPoseGrabHandPosition;
+    private Quaternion _batPoseGrabHandRotation;
+    private Vector3 _batPoseGrabTargetPosition;
+    private Quaternion _batPoseGrabTargetRotation;
     private Vector3 _onlinePaperPosePosition = new(0.3313f, 0.2329f, 0.0822f);
     private Quaternion _onlinePaperPoseRotation = new(0.759766f, -0.124318f, -0.163415f, 0.616926f);
     private Vector3 _onlineBagPosePosition = new(-0.2885f, 0.0178f, -0.1015f);
@@ -1720,6 +1727,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         ProcessOnlineOrderPoseGrab(
             onlineTools, heldObjectCarrier, holdingOrderPaperBag,
             leftGrip, rightGrip, onlinePaperOffset, heldObjectOffset);
+        ProcessBatPoseGrab(
+            bat, leftGrip, rightGrip, holdingOrderPaperBag,
+            new Vector3(-0.04f, -0.05f, 0.22f));
         PhysicalToolGestures.Process(player, bat, mop, sponge);
     }
 
@@ -1987,6 +1997,94 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             $"rotationEuler={rotation.eulerAngles}.");
     }
 
+    private void ProcessBatPoseGrab(
+        Transform bat, Transform leftGrip, Transform rightGrip,
+        bool holdingOrderPaperBag, Vector3 batBaseOffset)
+    {
+        if (_lastBatPoseGrabFrame == Time.frameCount)
+        {
+            return;
+        }
+        _lastBatPoseGrabFrame = Time.frameCount;
+
+        bool available = !holdingOrderPaperBag && bat != null &&
+            bat.gameObject.activeInHierarchy && leftGrip != null &&
+            rightGrip != null && leftGrip.gameObject.activeInHierarchy &&
+            rightGrip.gameObject.activeInHierarchy && !VrSettingsMenu.IsOpen;
+        bool leftClick = _controllerValues[24] > 0.5f;
+        bool rightClick = _controllerValues[ControllerHandStride + 24] > 0.5f;
+        bool leftGripPressed = _controllerValues[19] > 0.5f;
+        bool grabRequested = available && leftClick && leftGripPressed &&
+            !rightClick;
+
+        if (_batPoseGrabAttachment != null && !grabRequested)
+        {
+            LogBatPoseGrab(available ? "locked" : "locked-tracking-lost");
+            _batPoseGrabAttachment = null;
+        }
+
+        if (_batPoseGrabAttachment == null && grabRequested &&
+            !_batPoseSuppressUntilRelease)
+        {
+            foreach (HeldToolAttachment candidate in _heldToolAttachments)
+            {
+                if (candidate.Attached && candidate.Target == bat &&
+                    candidate.Hand == 1)
+                {
+                    _batPoseGrabAttachment = candidate;
+                    _batPoseGrabHandPosition = leftGrip.position;
+                    _batPoseGrabHandRotation = leftGrip.rotation;
+                    _batPoseGrabTargetPosition = bat.position;
+                    _batPoseGrabTargetRotation = bat.rotation;
+                    _batPoseSuppressUntilRelease = true;
+                    LogBatPoseGrab("grabbed");
+                    break;
+                }
+            }
+        }
+
+        if (_batPoseGrabAttachment != null)
+        {
+            Quaternion deltaRotation = leftGrip.rotation *
+                Quaternion.Inverse(_batPoseGrabHandRotation);
+            Vector3 desiredPosition = _batPoseGrabTargetPosition +
+                (leftGrip.position - _batPoseGrabHandPosition);
+            Quaternion desiredRotation = deltaRotation *
+                _batPoseGrabTargetRotation;
+            _batPoseGrabAttachment.UserPosition =
+                Quaternion.Inverse(rightGrip.rotation) *
+                (desiredPosition - rightGrip.TransformPoint(batBaseOffset));
+            _batPoseGrabAttachment.UserRotation =
+                Quaternion.Inverse(rightGrip.rotation) * desiredRotation;
+            bat.SetPositionAndRotation(desiredPosition, desiredRotation);
+        }
+
+        if (!leftClick && !leftGripPressed)
+        {
+            _batPoseSuppressUntilRelease = false;
+        }
+        bool suppressGameplay = _batPoseGrabAttachment != null ||
+            _batPoseSuppressUntilRelease;
+        _rotationMode[0] |= suppressGameplay;
+        _rotationMode[1] |= suppressGameplay;
+    }
+
+    private void LogBatPoseGrab(string mode)
+    {
+        if (_batPoseGrabAttachment == null)
+        {
+            return;
+        }
+        Vector3 position = _batPoseGrabAttachment.UserPosition;
+        Quaternion rotation = _batPoseGrabAttachment.UserRotation;
+        Plugin.Logger.LogInfo(
+            $"[BatPoseGrab] mode={mode}; " +
+            $"position=({position.x:F4},{position.y:F4},{position.z:F4}); " +
+            $"rotationQuaternion=({rotation.x:F6},{rotation.y:F6}," +
+            $"{rotation.z:F6},{rotation.w:F6}); " +
+            $"rotationEuler={rotation.eulerAngles}.");
+    }
+
     private void ApplyHeldToolAttachment(
         Transform target,
         Transform grip,
@@ -2212,6 +2310,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private void RestoreHeldToolAttachments()
     {
+        if (_batPoseGrabAttachment != null)
+        {
+            LogBatPoseGrab("locked-tracking-lost");
+            _batPoseGrabAttachment = null;
+        }
+        _batPoseSuppressUntilRelease = false;
         if (_onlineOrderPoseGrabTarget >= 0)
         {
             LogOnlineOrderPoseGrab("locked-tracking-lost");

@@ -56,7 +56,18 @@ provided it fires on release so R3+right grip paper-pose calibration and the
 L3+R3 menu/end-day chord retain priority. Standalone R3 already opens a
 waiting wholesale offer when one exists. The older long-R3 bat/tool
 calibration code is currently disabled by `EnableRuntimeToolCalibration=false`;
-it must be enabled for the planned bat recalibration session before removal.
+the requested bat recalibration uses a separate bat-only tracked pose grab.
+Equip the bat, press L3 then hold left grip, move and rotate the left
+controller, and release both to lock. The candidate logs the controller-local
+position and quaternion for baking after the user's visual check. Other
+right-hand tools and the accepted online-order poses are untouched. Release
+build passed with zero warnings/errors; built SHA-256 is
+`FF1A550D9C5D3AE6D8F49236F1AF0121871C42B9E41DB7D7BD1776A1BB821546`.
+The user adjusted the bat in the headset and accepted the final pose. The
+last locked position is `(0.0002,-0.0477,-0.1655)` and rotation quaternion is
+`(0.587755,0.025609,-0.011409,0.808554)`. The exact accepted DLL, source,
+and log are at `Builds/Checkpoints/BatPoseAccepted-20260920`. The next build
+must bake these values and remove temporary pose calibration controls.
 See `DiagnosticFindings.md` for the routing and timing rationale.
 
 On `codex/final-prerelease-polishing`, a managed-only change keeps the
