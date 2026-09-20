@@ -25,10 +25,11 @@ or regression history behind a system is needed.
   `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`
 - Runtime: VirtualDesktopXR through Virtual Desktop and SteamVR/OpenXR have
   both been used; verify the active runtime before comparing measurements.
-- Physical headsets tested so far: Galaxy XR and PSVR2, per the user. VDXR logs
+- Physical headsets tested so far: Galaxy XR, PSVR2, and Quest 3, per the user. VDXR logs
   identify the OpenXR system as `Meta Quest 3` and expose Oculus Touch
   controller profiles while the user was using Galaxy XR; those runtime labels
-  do not identify the physical headset. Quest 3 hardware remains untested.
+  do not identify the physical headset. Quest 3 later worked through Meta Link,
+  VDXR, and SteamVR through Virtual Desktop, per the user.
 
 The accepted, headset-verified rollback binaries are:
 
@@ -147,6 +148,31 @@ changed from `3500x3568` to `3188x3252` and the mod's 150% allocation from
 resolution load as a contributor but does not isolate it without frame times.
 The follow-up log is in
 `Builds/Checkpoints/CompatibilityHeadsetPSVR2AdjustedSteamVR-20260920`.
+
+The user reported that Quest 3 works with Meta Link, VDXR, and SteamVR through
+Virtual Desktop. However, launching the game while Virtual Desktop is in
+SteamVR mode and SteamVR is closed automatically starts SteamVR with the game
+world upside down. This reproduces on Quest 3 and Galaxy XR. Main/pause menus,
+controller models, and SteamVR dashboard stay upright; the world behind the
+pause menu stays inverted. Starting SteamVR before the game avoids it. The
+failing log is in
+`Builds/Checkpoints/CompatibilitySteamVRColdLaunchUpsideDown-20260920`.
+The previous DLLs and config are in
+`Builds/Checkpoints/CompatibilityColdStartBaseline-20260920`. A managed-only,
+bounded orientation diagnostic build (SHA-256
+`D86B03B7614146B175CA8E3B120E442C511FEA51094C77C1386FA659F0335A15`)
+measured raw OpenXR view and eye-camera `up.y` near `-0.97` in the inverted
+cold launch and near `+0.96` in an upright launch with SteamVR already open.
+The projection value and source camera up were unchanged. The user also saw
+the world self-correct after unfocusing the game and removing/reseating the
+headset, although that transition occurred after the bounded log samples.
+The comparison logs are in
+`Builds/Checkpoints/CompatibilitySteamVRColdLaunchOrientationDiagnostic-20260920`
+and `Builds/Checkpoints/CompatibilitySteamVRWarmLaunchOrientationDiagnostic-20260920`.
+The reason for SteamVR/Virtual Desktop's inverted cold-start view pose is not
+established. No rotation correction was added because it could alter valid
+poses on other headsets. The temporary diagnostic was removed and the previous
+headset-tested DLL restored byte for byte.
 
 The September 19 performance audit is complete. The final managed DLL contains
 the headset-accepted tablet screen alignment and root-only overlay-layer

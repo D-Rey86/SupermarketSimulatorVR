@@ -21,10 +21,9 @@ that was not physically tested. A resolution candidate is recorded below.
   `Notes/CurrentStatus.md`, using the user's Galaxy XR headset. VDXR reported
   `systemName=Meta Quest 3` and an Oculus Touch interaction profile in those
   logs; these are runtime-reported identifiers, not proof that a Quest 3 was
-  physically used. The user confirmed no Quest 3 test has occurred yet. A later
-  PSVR2 headset run under SteamVR also worked, as detailed below. Quest 3,
-  other runtimes, controller layouts, and GPU vendors have no recorded physical
-  validation.
+  physically used. Later PSVR2 and Quest 3 headset runs also worked, as
+  detailed below. Other runtimes, controller layouts, and GPU vendors have no
+  recorded physical validation.
 
 ### PSVR2 physical check
 
@@ -45,6 +44,44 @@ run and within 3% of the Galaxy XR SteamVR pixel count. This supports
 resolution load as a contributor, but frame times were not measured and other
 causes are not excluded. The follow-up log is saved in
 `Builds/Checkpoints/CompatibilityHeadsetPSVR2AdjustedSteamVR-20260920`.
+
+### Quest 3 physical check and SteamVR cold-launch inversion
+
+The user tested Quest 3 with Meta Link, VirtualDesktopXR, and SteamVR through
+Virtual Desktop and reported that the mod worked on all three. The three logs
+were not saved separately, so this is user-reported validation. A later
+SteamVR log identifies `SteamVR/OpenXR : oculus` and records a running session
+and gameplay input.
+
+The user reproduced an upside-down game world on both Quest 3 and Galaxy XR
+when Virtual Desktop was in SteamVR mode and the game launched SteamVR
+automatically. Opening SteamVR before the game avoids the problem. The main
+menu, pause menu, controller models, and SteamVR dashboard remain upright; the
+world behind the pause menu remains inverted. The failing log is saved in
+`Builds/Checkpoints/CompatibilitySteamVRColdLaunchUpsideDown-20260920`.
+Its first sampled session state was `READY` with first projection pending,
+whereas a prior normal SteamVR launch had reached `VISIBLE` and first
+projection success by that sample. A temporary, managed-only orientation
+diagnostic then reproduced the inverted world on a cold launch. The raw OpenXR
+view and Unity eye camera both had `up.y` near `-0.97` throughout sampled
+gameplay; the source camera and tracking-origin up remained `+1.00`. With
+SteamVR already open, the user confirmed the world was upright and the same
+diagnostic measured raw view and eye-camera `up.y` near `+0.96`. The projection
+matrix's vertical value was unchanged across both runs. The cold and warm logs
+are saved in `Builds/Checkpoints/CompatibilitySteamVRColdLaunchOrientationDiagnostic-20260920`
+and `Builds/Checkpoints/CompatibilitySteamVRWarmLaunchOrientationDiagnostic-20260920`.
+The user also saw the world become upright within the cold-start game session
+after unfocusing the game, removing the headset, then refocusing and wearing it
+again; the diagnostic had stopped sampling before that transition. These
+observations identify the different OpenXR view pose supplied to the mod but
+do not establish why SteamVR/Virtual Desktop supplied it. A fixed rotation
+inside the mod would also affect valid headset poses, so no rendering transform
+was changed. The prior binaries, config, and failing log are preserved in
+`Builds/Checkpoints/CompatibilityColdStartBaseline-20260920`. The temporary
+diagnostic was removed and the prior headset-tested DLL restored byte for byte.
+If automatic recovery is revisited, first record OpenXR orientation-tracked
+flags and reference-space change events across the focus/headset transition;
+the current log only records pose values before that transition.
 
 ## Findings, in priority order
 
