@@ -1,6 +1,6 @@
 # Supermarket Simulator VR — Current Status
 
-Last updated: September 18, 2026
+Last updated: September 19, 2026
 
 This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
@@ -12,6 +12,7 @@ or regression history behind a system is needed.
 - Stable baseline branch: `master`
 - Integration branch: `development`
 - Completed feature branch: `codex/misc-fixes`
+- Completed physical-tool branch: `codex/gestures` (merged into `development`)
 - Accepted pre-menu UI milestone: merge commit `8c2f01b`
 - Accepted miscellaneous-fixes milestone: September 18 headset-verified merge
 - No Git remote is configured; all history is local.
@@ -20,22 +21,192 @@ or regression history behind a system is needed.
   `H:\Games\Steam\steamapps\common\Supermarket Simulator`
 - Plugin deployment directory:
   `H:\Games\Steam\steamapps\common\Supermarket Simulator\BepInEx\plugins\SupermarketSimulatorVR`
-- Active system OpenXR runtime:
-  `C:\Program Files\Virtual Desktop Streamer\OpenXR\virtualdesktop-openxr.json`
-- Runtime: VirtualDesktopXR through Virtual Desktop, tested at 90 Hz.
+- Active system OpenXR runtime at the September 19 fpsVR screenshot:
+  `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`
+- Runtime: VirtualDesktopXR through Virtual Desktop and SteamVR/OpenXR have
+  both been used; verify the active runtime before comparing measurements.
 
-The current deployed binaries are:
+The accepted, headset-verified installed binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
-  `29EA03672FE312CC6FD9E7E598D6ACBE4E061914B82C4E4E5801773F5C6E5FAC`
+  `8052D471C9692B0A63EF7864716CE3184BFD78AD613A7CAB47B13355383B5F7E`
 - Native `SupermarketSimulatorVR.OpenXR.dll`:
   `122E3543253A001924F6DC89B785A6285D97C7BA978BDF15BDE7C0E64AEDE84C`
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
-All managed behavior was headset-verified immediately before the final
-diagnostics-only removal. The clean diagnostics-free Release build was
-hash-checked against the deployed DLL but was not relaunched before the merge.
+The September 19 performance audit is complete. The final managed DLL contains
+the headset-accepted tablet screen alignment and root-only overlay-layer
+capture change. Temporary CPU timing, camera/light census, tablet geometry,
+and tool-contact diagnostics are absent from the final source and DLL. The
+final cleanup removed per-frame `PerformanceAuditTiming` calls and ten-second
+reports plus the bounded tablet geometry logger. Release build passed with
+zero warnings/errors, and built/deployed hashes match. A clean rebuild using
+the original `SourceRevisionId` (`3faf067c5e8bd84d3defd1714a913033cebdf340`)
+reproduced the installed DLL byte for byte; a normal rebuild on a later commit
+changes only Git provenance metadata. The user checked the
+final installed build and reported that everything looked good. The latest
+game log contains tablet, checkout, and scale panel creation with no audit or
+geometry entries. No meaningful overall FPS gain has been demonstrated; the
+user perceived any improvement as very small. The exact preceding managed,
+native, and loader DLLs and log are preserved at
+`Builds/Checkpoints/PerformanceAuditCleanupBaseline-20260919`. The earlier
+pre-audit managed DLL was
+`5C7FEEFC805B51B94C470B06D348A09D0772F1E77A1F38CB808BE2EE05957FA8`.
+
+Performance-audit history (September 19): the prior headset-verified managed
+DLL was the root-only overlay-layer candidate, SHA-256
+`259CFA0AD4589AF65D70CF409EFCE416469E70B018AAA8A36A15B0A19AABFD48`.
+It changes only active screen-space overlay canvas roots to the capture layer
+during the gameplay UI pass; child layers remain as the game assigned them.
+The user checked the main-menu white square, pause and pricing screens,
+equipment displays, and controls, and reported that everything looked and
+worked normally. Any perceived performance gain was very small. The final
+cleanup DLL above supersedes it without changing rendering. In a later
+High-quality, 175%-eye-resolution
+lights run, stable 10-second log windows fell from about 530 to 424 rendered
+frames after a light-switch interaction. The user's video shows the ceiling
+lights changing from off to on in the same store view; fpsVR falls from about
+52–54 to 42–43 FPS, its displayed CPU time rises from about 17–18 to 19–21 ms,
+and its displayed GPU time stays near 2 ms. Stereo-eye CPU wall time rose from
+3.07 to 3.86 ms per frame; UI capture rose from 2.77 to 3.09 ms. The captured
+log and extracted video frames are at
+`Builds/Checkpoints/PerformanceAuditLightsHigh-20260919`. The evidence points
+to CPU-side work or waiting associated with the lights, but these instrumented
+sections do not explain the full frame-time increase. The actual runtime store
+light count was later measured; the responsible CPU phase remains unmeasured.
+That verified DLL is staged at
+`Builds/Checkpoints/PerformanceAuditRootOnlyOverlayCandidate-20260919`.
+The read-only store-light census diagnostic candidate, SHA-256
+`8BDA13A5712B371FFFB7B67BBFE48A12211CEE8AFD98E61893A8835BCCF928E8`,
+was installed for one headset run, then the exact verified DLL above was
+restored and hash-checked. The diagnostic recorded 15 registered interior
+spotlights: all 15 disabled with the switch off, all 15 enabled with it on,
+and zero casting shadows in either state. Stable 10-second windows averaged
+about 539 rendered frames with lights off and 442 with lights on. The stereo
+eye pair rose from 3.06 to 3.95 ms CPU wall time; UI capture changed only
+from 3.17 to 3.25 ms. Thus the light switch is confirmed to activate 15
+shadowless real-time lights, and UI work is not the primary source of the
+drop. The remaining uninstrumented frame cost still needs attribution.
+The user noticed no visual or control difference during this run, while noting
+that they did not test many paths; the prior root-only build had the fuller
+equipment/UI validation. The diagnostic was removed and the verified DLL
+restored regardless.
+Both candidate and immediate verified rollback DLLs and the run log are at
+`Builds/Checkpoints/PerformanceAuditLightCensusCandidate-20260919`.
+The camera-boundary diagnostic was headset-tested next. Unity's camera hooks
+attached successfully, and the user reported that equipment seemed fine.
+In four stable lights-off 10-second windows, the run averaged 544 rendered
+frames, 1.408 ms Main Camera CPU wall time, 3.430 ms VR eye-pair wall time,
+and 3.024 ms UI capture. Six stable lights-on windows averaged 439 frames,
+1.831 ms Main Camera, 4.200 ms eye pair, and 3.233 ms UI capture. The
+minimap stayed about 0.39–0.40 ms. These observed increases account for
+roughly 1.4 ms of the approximately 4.4 ms/frame difference; about 3 ms is
+still outside the measured camera/UI scopes. The run log and diagnostic DLL
+are at `Builds/Checkpoints/PerformanceAuditCameraHooksCandidate-20260919`.
+The exact verified root-only DLL was restored and hash-checked, and diagnostic
+source was reverted in `5e19c08`. No production lighting change was made.
+An earlier camera-event delegate candidate was rejected before headset
+testing because this installed Il2CppInterop runtime cannot convert the
+callback's value-type `ScriptableRenderContext` argument; it was source-
+reverted in `f1e1f6f` without a headset run.
+The headset-verified tablet screen-anchor DLL, SHA-256
+`71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`,
+is the immediate rollback at
+`Builds/Checkpoints/PerformanceAuditRootOnlyOverlayBaseline-20260919`.
+The no-overlay-layer candidate (`3692DEE1...AD59C9`) made the main-menu
+white cursor square, pause menu, and pricing screen disappear in the headset.
+Its log and DLL are at
+`Builds/Checkpoints/PerformanceAuditNoOverlayLayerCandidate-20260919`.
+The verified DLL was restored immediately, and the source was reverted in
+commit `b1c1828`. Read-only `level1`/`level3` asset inspection shows that
+many overlay canvas roots, including `Escape Menu` and `Setting Price Canvas`,
+are on layer 0 while the capture camera renders only layer 5. The cursor
+canvas created by the mod also defaults to layer 0. The removed layer
+normalization was therefore required for these visual paths. Do not retry
+this no-layer route without a separate proven means of isolating every canvas.
+The user reported that this build fixed the tablet screen in the headset.
+Its 20 logged samples place the panel 0.5 mm off the native screen rectangle,
+with matching width, height, and plane. The run created tablet and scanner
+panels and no capture error. The user confirmed that the full tablet UI and
+controls, scanner, checkout, and scale all worked; the log itself did not
+record checkout/scale panel creation in this short run. The preceding geometry-only diagnostic
+run measured a tablet panel 5.6 mm sideways, normally 6.2 mm off the native
+screen plane, and 11.2 mm wider than the screen. One rotation moved it to
+the opposite side of the plane. Scanner, checkout, and scale appeared normal
+in that run. The accepted fix anchors the tablet copy to the game's explicit
+`Tablet Screen` rectangle using the established scanner placement path. It
+does not change the scanner, checkout, scale, capture selection, or input.
+Its bounded geometry logging was removed in the final cleanup. The last headset-verified
+detailed-timing DLL, SHA-256
+`BDB1F7DE59009C66819220AEC02BEA74DA1A940930B1A4C284DDEB44C719875D`,
+is backed up at `Builds/Checkpoints/TabletAlignmentGeometryBaseline-20260919`
+and `Builds/Checkpoints/PerformanceAuditBroadCpuBaseline-20260919`.
+The broader CPU timing candidate (`2A6F799...C0F45`) was headset-tested, and
+the user saw the tablet screen floating above the tablet. On the subsequent
+verified-baseline run, the tablet screen still hovered slightly while all
+other checked behavior worked. The timing candidate is therefore not proven
+to have caused the tablet placement issue. Its Unity profiler
+markers all failed to start with `MissingMethodException`. The candidate DLL
+and real-test log are preserved at
+`Builds/Checkpoints/PerformanceAuditBroadCpuTiming-20260919`; installed DLL
+and source were immediately restored to the verified baseline. The later
+geometry diagnostic identified the tablet placement fault in the cached
+mesh-bounds anchor and viewer-facing depth offset. A three-minute external CPU sample
+on the restored build is preserved at
+`Builds/Checkpoints/PerformanceAuditCpuSampling-20260919`; it does not change
+the mod or game binaries.
+An equipment-selection diagnostic candidate (`3F6934A...457DDC`) was tested
+with computer, checkout, scale, tablet, and scanner; the user reported all
+looked right. The diagnostic log is at
+`Builds/Checkpoints/PerformanceAuditSelectionDiagnostic-20260919`. It did not
+reproduce the earlier screen regression. Its DLL and code were rolled back
+after the run; the installed hash was rechecked.
+A subsequent desktop-render timing candidate measured the original URP call,
+but the user reported a visible tablet with a black screen. It was rolled back
+immediately; the same computer, checkout, scale, tablet sequence worked on the
+restored build. The exact mechanism is unresolved;
+its DLL and log are preserved at
+`Builds/Checkpoints/PerformanceAuditDesktopRenderTiming-20260919`.
+The overlay optimization
+DLL, SHA-256
+`102B8D8A5EDAB6F67CBF003521D7912E273EDD3609073DA9539DC5931EE74BE4`,
+is retained as a failed-equipment comparison checkpoint.
+The three DLLs and VR config preceding this experiment are preserved under
+`Builds/Checkpoints/PerformanceAuditBaseline-20260919`. The pre-audit managed
+hash above remains an earlier rollback point. The first timing build and its
+headset log are preserved at
+`Builds/Checkpoints/PerformanceAuditFirstTiming-20260919`; the user reported
+no visual or control change. The finer timing build and log are preserved at
+`Builds/Checkpoints/PerformanceAuditDetailedTiming-20260919`, also tested
+without a visual or control change. The overlay optimization was headset-tested
+without visual or control issues and reduced measured overlay capture from
+5.79 to 5.03 ms on average; the user saw no noticeable overall performance
+gain. An equipment-capture optimization was subsequently tested, but the user
+reported black checkout and scale screens. That build and log are preserved at
+`Builds/Checkpoints/PerformanceAuditEquipmentBlackScreens-20260919`; its
+source and installed DLL were rolled back to the overlay checkpoint. Checkout
+and scale remained black on that restored overlay build, and the user also
+reported that the tablet/scanner and some tools did not appear. That run's
+DLL and log are preserved at
+`Builds/Checkpoints/PerformanceAuditOverlayEquipmentRegression-20260919`.
+The earlier detailed-timing DLL was headset-tested. Its log records creation of
+checkout, scale, tablet, and scanner panels and tablet/scanner attachments;
+the user confirmed that everything works in the headset. The mechanism behind
+the overlay-build failure remains undiagnosed, so that optimization is retired
+pending further investigation. A separate headset comparison on the working
+build found checkout and scale screens working with the computer interface
+both open and closed; the computer's open state alone does not explain the
+failed runs.
+Native DLL and loader are unchanged. See
+`PerformanceAudit.md`.
+
+The physical bat, sponge, and mop behavior was headset-verified on the
+pre-cleanup managed DLL (`419AB12E...EFE6F8A`). The cleanup removes only the
+gesture contact probe and measurement logs. The final audit DLL was rebuilt,
+deployed, hash-checked, and headset-checked by the user before merge.
+The accepted pre-cleanup DLL is preserved under
+`Builds/Checkpoints/GesturesAcceptedPreCleanup-20260919`.
 
 The previous SteamVR-verified native DLL (`43074E...4674`) and unchanged managed
 DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
@@ -139,9 +310,17 @@ DLL are archived under `Builds/Checkpoints/VDXRMigrationPreDeploy-20260914`.
 - Trash can be collected repeatedly and disposed of; B exits trash-bag mode.
 - Bat, crate, tablet, scanner, sponge, mop, paper bag, and online-ordering paper
   render in VR. Their assigned hand attachments work.
+- The bat's visible striking section contacts walls, objects, indoor NPCs, and
+  outside pedestrians. A physical swing triggers the game's native hit action
+  for customers and shoplifters only; employees and outside pedestrians have
+  visual contact without a hit reaction.
+- The sponge stays visible and contacts clean or dirty windows. Wiping the
+  surface drives native cleaning when grime is present. Its accepted motion
+  threshold is 6 cm travel and 4 cm net displacement over 0.25 seconds.
 - The mop has a baked controller offset, reaches the floor, is constrained from
-  visibly penetrating valid ground, and requires repeated scrub strokes rather
-  than cleaning dirt instantly.
+  visibly penetrating valid ground, and cleans dirty spots after a normal
+  floor stroke (8 cm travel and 5 cm net displacement over 0.25 seconds).
+- The original tool right-trigger actions remain available alongside gestures.
 - Tablet and scanner have baked user-calibrated orientations. Their native
   displays are mirrored onto controller-following VR panels; the mirrors exist
   only while the corresponding device is active.
@@ -230,6 +409,11 @@ Additional context:
 - `ModPlugin/SupermarketSimulatorVR/GameplayVrBinding.cs`
   owns gameplay input mapping and narrowly scoped Harmony patches for rays and
   interaction lifecycles.
+- `ModPlugin/SupermarketSimulatorVR/PhysicalToolGestures.cs` owns bat and sponge
+  visible contact constraints and physical bat, sponge, and mop actions. It is
+  compiled into the managed plugin; no separate gesture asset is installed.
+- `Notes/GesturesPlan.md` records the gesture investigation, rejected
+  candidates, headset results, and accepted thresholds.
 - `ModPlugin/SupermarketSimulatorVR/VrVirtualKeyboard.cs` owns the generated,
   draggable VR keyboard and native TMP input-field synchronization.
 - `NativeOpenXR/OpenXRProbe.cpp`
@@ -313,7 +497,7 @@ for managed-only work.
 Use this when starting a separate Codex chat:
 
 > Continue the Supermarket Simulator VR mod from `Notes/CurrentStatus.md`.
-> Treat the accepted September 18 miscellaneous-fixes merge and verified DLL
+> Treat the accepted September 19 physical-tools merge and verified DLL
 > hashes as the rollback baseline. Work on `development`, diagnose before
 > changing code,
 > preserve validated rendering and controls, build and deploy only the changed
