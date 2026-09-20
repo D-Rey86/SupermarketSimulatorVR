@@ -54,8 +54,9 @@ and its displayed GPU time stays near 2 ms. Stereo-eye CPU wall time rose from
 log and extracted video frames are at
 `Builds/Checkpoints/PerformanceAuditLightsHigh-20260919`. The evidence points
 to CPU-side work or waiting associated with the lights, but these instrumented
-sections do not explain the full frame-time increase. The actual runtime store
-light count and the responsible CPU phase remain unmeasured.
+sections do not explain the full frame-time increase. The responsible CPU
+phase remained unmeasured at that point; the later census below established
+the runtime light count.
 That verified DLL is staged at
 `Builds/Checkpoints/PerformanceAuditRootOnlyOverlayCandidate-20260919`.
 The read-only store-light census diagnostic candidate, SHA-256
@@ -75,6 +76,18 @@ equipment/UI validation. The diagnostic was removed and the verified DLL
 restored regardless.
 Both candidate and immediate verified rollback DLLs and the run log are at
 `Builds/Checkpoints/PerformanceAuditLightCensusCandidate-20260919`.
+The installed managed DLL is now an unverified camera-boundary diagnostic,
+SHA-256 `433A43053B6D09997082FD78F02A0E77CBCAF2B4C5B341BCE0385E387C3BB0A0`.
+It uses optional Harmony hooks to timestamp Unity's begin/end camera render
+calls without changing rendering. The exact verified root-only DLL above is
+the immediate rollback; both DLLs are at
+`Builds/Checkpoints/PerformanceAuditCameraHooksCandidate-20260919`. Build
+passed with zero warnings/errors. A lights-off/on run and headset check of
+tablet, scanner, checkout, and scale are pending. An earlier camera-callback
+delegate candidate was rejected before headset testing because this installed
+Il2CppInterop runtime does not convert delegates with the callback's
+`ScriptableRenderContext` value-type argument. That candidate was restored
+and source-reverted in `f1e1f6f`; it was never run in the headset.
 The headset-verified tablet screen-anchor DLL, SHA-256
 `71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`,
 is the immediate rollback at

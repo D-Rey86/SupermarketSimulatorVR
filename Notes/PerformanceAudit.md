@@ -427,8 +427,9 @@ baseline while the regression is investigated.
   inspection found 373 scene Light components, most of which are inactive
   exterior street lights; that number must not be described as store lights.
   The saved `5_InteriorSpotLight/Light` prefab is a real-time spotlight with
-  shadows disabled, but its runtime instance count and relation to the switch
-  remain unmeasured. Do not alter light shadows, range, count, or quality
+  shadows disabled; the runtime census below subsequently confirmed 15
+  switch-controlled interior Light components with shadows disabled. Do not
+  alter light shadows, range, count, or quality
   without equivalent-appearance evidence and a measured cause.
 - Read-only `Assembly-CSharp` IL2CPP interop inspection identifies the game's
   `StoreLightManager.m_InteriorLights` list and `m_IsOn` state, along with each
@@ -453,6 +454,26 @@ baseline while the regression is investigated.
   hash-checked immediately after the run; diagnostic code was removed from
   the current source. The user noticed no visual/control difference in this
   limited run but did not recheck every equipment/UI path.
+- The first camera-boundary candidate used the engine's camera begin/end
+  events. It built and was briefly staged, but read-only inspection of the
+  installed `Il2CppInterop.Runtime.DelegateSupport.ConvertDelegate` revealed
+  that it rejects a delegate parameter whose base type is `ValueType`; the
+  required `ScriptableRenderContext` argument is such a value type. Thus it
+  could not attach, would provide no timing, and was rejected before headset
+  testing. The exact verified DLL and source were restored (source revert
+  `f1e1f6f`); no run used this candidate.
+- A replacement diagnostic uses optional Harmony hooks on
+  `RenderPipelineManager.BeginCameraRendering` and `EndCameraRendering`,
+  timing each named camera's CPU wall duration and aggregating every 10
+  seconds. It does not change the original URP Render hook, camera or light
+  state, UI, settings, or native code. Hook attachment failures are caught
+  and the diagnostic unpatches itself. Release build passed with zero
+  warnings/errors. Installed/staged managed SHA-256:
+  `433A43053B6D09997082FD78F02A0E77CBCAF2B4C5B341BCE0385E387C3BB0A0`.
+  The exact verified root-only DLL is backed up at
+  `Builds/Checkpoints/PerformanceAuditCameraHooksCandidate-20260919`.
+  Runtime hook attachment and the controlled lights-off/on, equipment, and
+  menu checks are pending.
 
 ## Evidence and limits
 
@@ -460,8 +481,9 @@ baseline while the regression is investigated.
   matched the accepted values in `CurrentStatus.md`:
   `5C7FEEFC...EE05957FA8` and `122E3543...64AEDE84C`. That pre-audit log
   predated the managed cleanup and contained gesture diagnostics, so it was
-  not a clean performance sample. The current installed managed DLL is the
-  headset-tested root-only overlay-layer candidate recorded above.
+  not a clean performance sample. The latest headset-verified managed DLL is
+  the root-only overlay-layer candidate; the camera-boundary diagnostic is
+  currently installed pending its test.
 - The active config and latest log show 175% eye resolution
   (`3871×4116` per eye), 200% UI capture (`3840×2160`), and TAA. These are
   3.06 times the eye pixels and 4 times the UI pixels of the 100% settings.
