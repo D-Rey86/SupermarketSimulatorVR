@@ -440,7 +440,18 @@ baseline while the regression is investigated.
   `8BDA13A5712B371FFFB7B67BBFE48A12211CEE8AFD98E61893A8835BCCF928E8`.
   The exact headset-verified root-only DLL is backed up as immediate rollback
   at `Builds/Checkpoints/PerformanceAuditLightCensusCandidate-20260919`.
-  Headset validation and the off/on census log are pending.
+  The completed headset run log, saved beside the DLLs, records 15 registered
+  interior spotlights, with zero active/enabled while off and all 15
+  active/enabled while on. None of the enabled lights cast shadows. Five
+  stable off windows averaged 538.6 stereo-eye samples/10 seconds, 3.059 ms
+  stereo-eye-pair CPU wall time, and 3.165 ms overlay capture. Four stable on
+  windows averaged 441.75 samples, 3.947 ms eye time, and 3.254 ms overlay
+  capture. The 444-sample first-on window was excluded as transitional.
+  This confirms the switch state and points away from the overlay as the
+  dominant light-related cost. Game main-thread or render-thread work outside
+  these scopes remains unmeasured. The exact verified DLL was restored and
+  hash-checked immediately after the run; diagnostic code was removed from
+  the current source. The user's visual/control result is pending.
 
 ## Evidence and limits
 

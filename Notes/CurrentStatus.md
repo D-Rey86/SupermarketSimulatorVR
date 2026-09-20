@@ -58,13 +58,19 @@ sections do not explain the full frame-time increase. The actual runtime store
 light count and the responsible CPU phase remain unmeasured.
 That verified DLL is staged at
 `Builds/Checkpoints/PerformanceAuditRootOnlyOverlayCandidate-20260919`.
-The installed DLL is now a read-only store-light census diagnostic candidate,
-SHA-256 `8BDA13A5712B371FFFB7B67BBFE48A12211CEE8AFD98E61893A8835BCCF928E8`.
-It adds one 10-second report of the game's registered interior-light count,
-active light objects, enabled Light components, and shadowed lights. It makes
-no lighting or rendering decisions. Its build passed with zero warnings and
-errors; headset behavior and census output are pending. Both candidate and
-immediate verified rollback DLLs are at
+The read-only store-light census diagnostic candidate, SHA-256
+`8BDA13A5712B371FFFB7B67BBFE48A12211CEE8AFD98E61893A8835BCCF928E8`,
+was installed for one headset run, then the exact verified DLL above was
+restored and hash-checked. The diagnostic recorded 15 registered interior
+spotlights: all 15 disabled with the switch off, all 15 enabled with it on,
+and zero casting shadows in either state. Stable 10-second windows averaged
+about 539 rendered frames with lights off and 442 with lights on. The stereo
+eye pair rose from 3.06 to 3.95 ms CPU wall time; UI capture changed only
+from 3.17 to 3.25 ms. Thus the light switch is confirmed to activate 15
+shadowless real-time lights, and UI work is not the primary source of the
+drop. The remaining uninstrumented frame cost still needs attribution.
+The user's report of visual/control behavior in this diagnostic run is pending.
+Both candidate and immediate verified rollback DLLs and the run log are at
 `Builds/Checkpoints/PerformanceAuditLightCensusCandidate-20260919`.
 The headset-verified tablet screen-anchor DLL, SHA-256
 `71F02CDEEDB3A5A1108803B3677917E0C8A41786B28A0B5663540BADDC62D8FB`,
