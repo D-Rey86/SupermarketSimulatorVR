@@ -58,15 +58,6 @@ sections do not explain the full frame-time increase. The actual runtime store
 light count and the responsible CPU phase remain unmeasured.
 That verified DLL is staged at
 `Builds/Checkpoints/PerformanceAuditRootOnlyOverlayCandidate-20260919`.
-The current installed managed DLL is an unverified camera-timing diagnostic,
-SHA-256 `673E602430A92F6DA08C24F98B7762B51E1BE9689680F574EFAA99E5F04B31CA`.
-It observes Unity's camera begin/end callbacks and aggregates CPU wall time
-per camera every 10 seconds, without changing rendering. The exact verified
-root-only DLL above is the immediate rollback; both are saved at
-`Builds/Checkpoints/PerformanceAuditCameraEventsCandidate-20260919`.
-The build passed with zero warnings/errors. A controlled lights-off/on headset
-run and tablet/scanner/checkout/scale checks are pending. The earlier Harmony
-desktop-render timing route had a black tablet screen and is not used here.
 The read-only store-light census diagnostic candidate, SHA-256
 `8BDA13A5712B371FFFB7B67BBFE48A12211CEE8AFD98E61893A8835BCCF928E8`,
 was installed for one headset run, then the exact verified DLL above was
