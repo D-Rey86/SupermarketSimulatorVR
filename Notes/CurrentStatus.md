@@ -69,7 +69,10 @@ eye pair rose from 3.06 to 3.95 ms CPU wall time; UI capture changed only
 from 3.17 to 3.25 ms. Thus the light switch is confirmed to activate 15
 shadowless real-time lights, and UI work is not the primary source of the
 drop. The remaining uninstrumented frame cost still needs attribution.
-The user's report of visual/control behavior in this diagnostic run is pending.
+The user noticed no visual or control difference during this run, while noting
+that they did not test many paths; the prior root-only build had the fuller
+equipment/UI validation. The diagnostic was removed and the verified DLL
+restored regardless.
 Both candidate and immediate verified rollback DLLs and the run log are at
 `Builds/Checkpoints/PerformanceAuditLightCensusCandidate-20260919`.
 The headset-verified tablet screen-anchor DLL, SHA-256

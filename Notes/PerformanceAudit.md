@@ -451,7 +451,8 @@ baseline while the regression is investigated.
   dominant light-related cost. Game main-thread or render-thread work outside
   these scopes remains unmeasured. The exact verified DLL was restored and
   hash-checked immediately after the run; diagnostic code was removed from
-  the current source. The user's visual/control result is pending.
+  the current source. The user noticed no visual/control difference in this
+  limited run but did not recheck every equipment/UI path.
 
 ## Evidence and limits
 
