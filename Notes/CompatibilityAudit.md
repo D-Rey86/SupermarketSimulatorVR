@@ -5,6 +5,28 @@ documentation, and the existing headset/performance investigation. The initial
 findings were a source audit. They do not establish runtime behavior on hardware
 that was not physically tested. A resolution candidate is recorded below.
 
+## Final audit outcome
+
+The implemented and headset-tested changes cover runtime-relative eye sizing,
+Unity/OpenXR format compatibility checks, explicit Direct3D 11 and adapter
+validation, lightweight compatibility logging, and retry after transient
+OpenXR startup failures. Galaxy XR, Quest 3, and PSVR2 worked on the user's
+system. Quest 3 worked through Meta Link, VDXR, and SteamVR by user report;
+PSVR2 worked through SteamVR. The exact tested managed/native/loader DLLs are
+packaged in `Builds` and installed in the game, with hashes recorded in
+`Notes/CurrentStatus.md`. Temporary orientation and performance diagnostics
+are absent; the requested lightweight compatibility log remains.
+
+Remaining findings depend on evidence from different hardware or later
+updates: controller layouts and grip poses beyond the emulated Touch profile,
+AMD and mixed-GPU systems, lower-end performance, true runtime process loss,
+and game-version changes. Full arbitrary swapchain-format conversion is not
+implemented; incompatible formats fail clearly before a broken copy. The
+SteamVR auto-start inversion has a documented workaround in `README.md`; the
+measured cold-start OpenXR view pose was inverted, so a fixed world rotation
+would risk regressing normal headset runs. The sections below retain each
+initial finding and its validation history.
+
 ## Current support boundary
 
 - The shipped path is Windows x64, Unity Direct3D 11, a primary-stereo OpenXR

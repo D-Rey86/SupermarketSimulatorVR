@@ -1,10 +1,41 @@
 # Supermarket Simulator VR — Current Status
 
-Last updated: September 19, 2026
+Last updated: September 20, 2026
 
 This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
 or regression history behind a system is needed.
+
+## Compatibility audit final state
+
+The installed and packaged compatibility build uses managed DLL SHA-256
+`A5C6CEF8CFC58D1F652303D81301E7AB9511A217584927F8DB403DA97BE5C4C1`,
+native DLL SHA-256
+`C87FED9C67FB4ADA160FB86A962F0B36647BC0962891BE7256AF62E937E06797`,
+and loader SHA-256
+`66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`.
+`Builds` and the installed plugin directory match these hashes. Managed and
+native Release builds pass; the exact managed DLL retained for distribution is
+the headset-tested build. The temporary orientation probe and earlier
+performance diagnostics are absent from source and distributed DLLs. The
+requested lightweight compatibility log remains embedded in the DLL.
+
+Runtime-relative eye sizing, D3D11/adapter and swapchain-format guards, concise
+compatibility logging, and transient OpenXR startup retry are implemented.
+Galaxy XR, Quest 3, and PSVR2 passed the physical tests recorded below; PSVR2
+frame pacing improved when SteamVR resolution was lowered. Quest 3 passed
+Meta Link, VDXR, and SteamVR runs by user report. A SteamVR cold-start issue
+through Virtual Desktop remains: if the game auto-starts SteamVR, the world can
+appear upside down on Quest 3 or Galaxy XR. Starting SteamVR first is the
+verified workaround, documented in `README.md`. The OpenXR view pose itself
+was inverted in the failing run; a fixed mod-side rotation was not applied
+because it could regress valid poses.
+
+Open items require new evidence: AMD and mixed-GPU hardware, other controller
+profiles/tool grips, lower-end performance, real native runtime exit/restart,
+and later game versions. The findings and evidence are in
+`Notes/CompatibilityAudit.md`; the paragraphs below retain the individual
+development checkpoints and rollback hashes.
 
 ## Current baseline
 
@@ -71,8 +102,8 @@ candidate log was overwritten by the later VDXR launch. The previous verified
 DLL pair, loader, game log, and config remain in
 `Builds/Checkpoints/CompatibilityFormatBaseline-20260919`.
 
-A lightweight compatibility-diagnostics change is now installed and
-headset-verified with VirtualDesktopXR. Its managed and native Release builds
+A lightweight compatibility-diagnostics change was installed as an intermediate
+milestone and headset-verified with VirtualDesktopXR. Its managed and native Release builds
 passed with zero warnings, and the installed
 hashes match the builds: managed
 `B80EC1478A4D60F6282D6A40A8914B27FBBCC84DA5206A60A0D205333A7F79B7`
@@ -93,10 +124,11 @@ Direct3D 11, Ryzen 7 7800X3D, RTX 5070 Ti, both active Touch profiles,
 and gameplay input without a new mod error. Its 222-line, 24,325-byte log is
 saved in `Builds/Checkpoints/CompatibilityLoggingCandidateVDXR-20260919`.
 The preceding baseline log was 213 lines and 23,242 bytes, although the two
-runs contain different gameplay activity. SteamVR with this diagnostics build
-and AMD GPU hardware remain untested.
+runs contain different gameplay activity. SteamVR had not yet been tested at
+that milestone; later SteamVR headset runs are recorded below. AMD GPU hardware
+remains untested.
 
-A startup/reconnect recovery candidate is now installed on
+The accepted startup/reconnect recovery build was installed on
 `codex/compatibility-audit`. Managed SHA-256 is
 `A5C6CEF8CFC58D1F652303D81301E7AB9511A217584927F8DB403DA97BE5C4C1`;
 native SHA-256 is
