@@ -1,9 +1,60 @@
 # Runtime diagnostic findings
 
+## Online-order bag add/remove input (2026-09-20)
+
+The accepted paper rendering and calibrated-pose run, log, and managed DLL
+are saved at `Builds/Checkpoints/OnlineOrderNotebookFlushAccepted-20260920`
+(SHA-256 `B795A129021EF5D8215DE37F42F0EFFE84C644C4B0605F2C17C2528B633A08AF`).
+The user then reported that right trigger could not add products to the held
+online-order bag and requested right trigger to add, left trigger to remove.
+The mod's right trigger went through `PlayerInteraction.ClickSimulate`; the
+left-trigger path was scoped to tablet and box functions. A read-only
+diagnostic build logged right-trigger attempts and Harmony entry into the
+game's `OnlineOrderInteraction.OnUse`, plus ray state, while the bag was held.
+It logged 18 right presses and 18 `OnUse(true)` calls, but no selected native
+product. The bag's native ray origin was approximately 0.5 m from the
+right-controller aim ray, which hit shelf `Display Slot` colliders on the
+game's online-order interaction mask. It logged no `OnTake` call for left
+trigger. These observations establish both the stale ray and missing left
+action route. The diagnostic log and DLL are saved at
+`Builds/Checkpoints/OnlineOrderInputDiagnostic-20260920`.
+
+The installed candidate routes physical right trigger to the native
+`OnlineOrderInteraction.OnUse(true/false)` lifecycle and physical left trigger
+to `OnTake(true/false)` only while the local player holds an `OrderPaperBag`.
+Other trigger actions are suppressed during that ownership. Native
+`CheckForInteraction`, `CheckForPlacingItem`, `CheckForTakingItem`, `OnUse`,
+and `OnTake` temporarily use the tracked right-controller aim ray; main and
+tool camera transforms are restored after each call. The candidate logs
+bag product-count changes and native actions for runtime verification.
+Release build passed with zero warnings/errors; built/installed SHA-256 is
+`750850211CF836534EC40E4280E3A351CE2A60C8C4805EF350DA209928691BF9`.
+Headset add/remove, paper rendering, bag pose, and unrelated box/checkout
+regression checks remain pending.
+
+The next headset run confirmed the native actions worked but exposed their
+actual meaning: left trigger called `OnTake` and increased `OrderPaperBag`
+product count from 0 to 1 to 2; right trigger called `OnUse` and decreased it
+from 2 to 1 to 0. The user clarified the desired mapping: physical right
+trigger grabs shelf items into the bag, and physical left trigger removes them.
+The verified reversed-action run and DLL are preserved at
+`Builds/Checkpoints/OnlineOrderInputWorkingReversed-20260920` with SHA-256
+`750850211CF836534EC40E4280E3A351CE2A60C8C4805EF350DA209928691BF9`.
+Only the native action mapping and paired release calls were swapped: right
+now invokes `OnTake(true/false)` and left invokes `OnUse(true/false)`.
+Controller ray routing and paper rendering are unchanged. Release build passed
+with zero warnings/errors; built/installed SHA-256 both equal
+`BEB4A2EFBE3CE7786E6CAE9A3EE3D29299F9B98B54959DB64DF5CEBF5EB9F8C7`.
+Physical validation of the corrected mapping is pending.
+The user subsequently confirmed the corrected mapping works; the exact
+accepted run and DLL are saved at
+`Builds/Checkpoints/OnlineOrderAddRemoveAccepted-20260920`.
+
 ## Blank online-order notebook investigation (2026-09-20)
 
 The user reports a blank online-order paper when new orders arrive and suspects
-it predates the hand split. A desktop-view check is pending. The accepted
+it predates the hand split. The user confirmed the same order text appears on
+the desktop paper while the headset paper is blank. The accepted
 tracked-controller pose-grab run was saved at
 `Builds/Checkpoints/OnlineOrderPoseAcceptedBlankPaper-20260920`. Its final
 locked paper offset was position `(0.3313, 0.2329, 0.0822)` and quaternion
@@ -21,12 +72,40 @@ world-space `Canvas` subtree start on game layer 31. That canvas contains
 `OrderName`, `Entries`, prices, and time UI children. The mod's
 `RegisterToolRenderers` moves only `Renderer` descendants to layer 29, leaving
 the canvas subtree on layer 31. Serialized `level3` main and tool camera masks
-both include layer 31; the runtime mask and actual order data have not been
-measured. The generated interop API shows that `OrderNotebookContainer` owns
+both include layer 31. The generated interop API shows that `OrderNotebookContainer` owns
 `CurrentInstance`/`CurrentOrder`, and `OrderNotebookDisplay` owns the order
-name TMP text and entry dictionary. These are the next runtime observables if
-the desktop check does not isolate the issue. No notebook rendering or data
-change has been made yet.
+name TMP text and entry dictionary. A temporary diagnostic build (managed
+SHA-256 `29D0124F174BD59B2C149693EB270E4FE66489C94A15AFDBCCF0A2AD05816B89`)
+logged a new active notebook with `currentOrder=True`, order data on the
+notebook and display, an 11-character order name, `canvasActive=True`, and
+layer 31 included in both runtime main and eye camera masks. The exact log and
+DLL are preserved at `Builds/Checkpoints/OnlineOrderNotebookDiagnostic-20260920`.
+Thus the game populates the order and the blank headset page is in the eye
+rendering of the world-space canvas. A candidate registers only
+`OrderNotebook` canvases in the existing equipment-canvas capture system.
+That system captures the canvas into a texture and places a stereo-view panel
+at its measured world bounds during eye rendering, then restores layers for
+the desktop frame. The candidate Release build passed with zero warnings and
+has built/installed SHA-256
+`9D456070138267B372ABB5D9A174EBA834799CA9C6037728A96FE0AB5BEEDE9A`.
+Headset and desktop regression checks are pending. The baked-pose build is
+preserved at `Builds/Checkpoints/OnlineOrderPoseBaked-20260920` for rollback.
+
+The user confirmed that the captured order text now appears in VR, but floats
+in front of the paper. The successful run's log and DLL are saved at
+`Builds/Checkpoints/OnlineOrderNotebookVisibleOffset-20260920`. The capture
+panel was created for the active `OrderNotebook/.../SM_Notebookpaper/Canvas`
+and no capture error was logged. The user clarified the displacement is in
+depth, not toward the paper's top edge. The game's prefab places its notebook
+Canvas at the mesh surface (paper mesh local Y bounds approximately -0.001
+to 0; canvas local Y = 0). The shared equipment-panel code deliberately adds
+`0.006` world units along the viewer-facing normal to generic canvases. That
+accounts for the visible 6 mm gap. A scoped candidate uses the existing
+tablet/scanner clearance of `0.0005` units for this notebook canvas only;
+other equipment panels retain their offsets. Release build passed with zero
+warnings/errors and built/installed SHA-256 both equal
+`B795A129021EF5D8215DE37F42F0EFFE84C644C4B0605F2C17C2528B633A08AF`.
+Headset flushness and order-text visibility are pending validation.
 
 ## Paper bag and online-order paper split (2026-09-20)
 

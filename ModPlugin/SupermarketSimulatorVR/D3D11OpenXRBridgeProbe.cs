@@ -370,6 +370,22 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         return false;
     }
 
+    internal static bool TryGetRightAimRay(out Ray ray)
+    {
+        if (Active != null &&
+            (Mathf.RoundToInt(
+                Active._controllerValues[ControllerHandStride + 15]) & 3) == 3 &&
+            Active._controllerAimObjects[1] != null)
+        {
+            Transform aim = Active._controllerAimObjects[1].transform;
+            ray = new Ray(aim.position, aim.forward);
+            return true;
+        }
+
+        ray = default;
+        return false;
+    }
+
     internal bool TryApplyPostProcessAntiAliasing(
         VrSettingsMenu.VrAntiAliasingMode mode)
     {
@@ -3839,9 +3855,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         GameplayVrBinding.SetOpenXrTakeGrip(
             _controllerValues[19],
             gameplayControlsAvailable);
+        bool onlineOrderOwnsTriggers =
+            GameplayVrBinding.SetOpenXrOnlineOrderTriggers(
+                _controllerValues[ControllerHandStride + 18],
+                _controllerValues[18],
+                gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrOpenCloseTrigger(
             NonDominantTrigger,
-            gameplayControlsAvailable);
+            gameplayControlsAvailable && !onlineOrderOwnsTriggers);
         GameplayVrBinding.SetOpenXrRotateMode(
             _controllerValues[19],
             _controllerValues[ControllerHandStride + 19],
@@ -3923,7 +3944,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             DominantTrigger > 0.5f &&
                 !takeBackMoney &&
                 !virtualKeyboardOwnsPointer,
-            gameplayControlsAvailable && !teleportInputOwned);
+            gameplayControlsAvailable && !teleportInputOwned &&
+            !onlineOrderOwnsTriggers);
         bool toolWheelActive = GameplayVrBinding.IsOpenXrToolWheelActive;
         if (toolWheelActive)
         {

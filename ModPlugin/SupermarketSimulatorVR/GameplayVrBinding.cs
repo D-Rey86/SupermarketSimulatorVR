@@ -70,6 +70,12 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _openXrOpenCloseUseHeld;
     private static bool _openXrOpenCloseLogged;
     private static bool _openXrOpenCloseFailureLogged;
+    private static bool _onlineOrderRightTriggerPressed;
+    private static bool _onlineOrderLeftTriggerPressed;
+    private static OnlineOrderInteraction _onlineOrderRightTakeTarget;
+    private static OnlineOrderInteraction _onlineOrderLeftUseTarget;
+    private static bool _openXrOnlineOrderAimLogged;
+    private static int _onlineOrderLastBagCount = -1;
     private static bool _openXrPausePressed;
     private static bool _openXrPauseLogged;
     private static bool _openXrPauseFailureLogged;
@@ -1707,6 +1713,128 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
     }
 
+    internal static bool SetOpenXrOnlineOrderTriggers(
+        float rightTrigger, float leftTrigger, bool available)
+    {
+        PlayerInstance player = _localInteraction?.PlayerInstance;
+        GameObject held = player?.PlayerObjectHolder?.CurrentObject;
+        OrderPaperBag bag = held?.GetComponent<OrderPaperBag>();
+        bool ownsTriggers = bag != null;
+        if (ownsTriggers)
+        {
+            int count = bag.ProductCount;
+            if (count != _onlineOrderLastBagCount)
+            {
+                _onlineOrderLastBagCount = count;
+                Plugin.Logger.LogInfo($"[OnlineOrderVR] bagProductCount={count}.");
+            }
+        }
+        else
+        {
+            _onlineOrderLastBagCount = -1;
+        }
+        OnlineOrderInteraction order = ownsTriggers
+            ? player.OnlineOrderInteraction
+            : null;
+        bool aimValid = D3D11OpenXRBridgeProbe.TryGetRightAimRay(out _);
+        bool rightPressed = _onlineOrderRightTriggerPressed
+            ? rightTrigger > 0.25f
+            : rightTrigger >= 0.75f;
+        bool leftPressed = _onlineOrderLeftTriggerPressed
+            ? leftTrigger > 0.25f
+            : leftTrigger >= 0.75f;
+        bool rightRising = rightPressed && !_onlineOrderRightTriggerPressed;
+        bool leftRising = leftPressed && !_onlineOrderLeftTriggerPressed;
+        _onlineOrderRightTriggerPressed = rightPressed;
+        _onlineOrderLeftTriggerPressed = leftPressed;
+
+        if (_onlineOrderRightTakeTarget != null &&
+            (!rightPressed || !available || !aimValid ||
+             order == null || !order.Enable ||
+             _onlineOrderRightTakeTarget.Pointer != order.Pointer))
+        {
+            try { _onlineOrderRightTakeTarget.OnTake(false); }
+            catch (Exception exception)
+            {
+                Plugin.Logger.LogError($"[OnlineOrderVR] grab release failed: {exception}");
+            }
+            _onlineOrderRightTakeTarget = null;
+        }
+        if (_onlineOrderLeftUseTarget != null &&
+            (!leftPressed || !available || !aimValid ||
+             order == null || !order.Enable ||
+             _onlineOrderLeftUseTarget.Pointer != order.Pointer))
+        {
+            try { _onlineOrderLeftUseTarget.OnUse(false); }
+            catch (Exception exception)
+            {
+                Plugin.Logger.LogError($"[OnlineOrderVR] remove release failed: {exception}");
+            }
+            _onlineOrderLeftUseTarget = null;
+        }
+
+        if (!ownsTriggers || !available || order == null || !order.Enable ||
+            !aimValid)
+        {
+            if (ownsTriggers && (rightRising || leftRising))
+            {
+                Plugin.Logger.LogInfo(
+                    $"[OnlineOrderVR] trigger unavailable; " +
+                    $"right={rightRising}; left={leftRising}; " +
+                    $"gameplay={available}; interaction={order != null}; " +
+                    $"enabled={order != null && order.Enable}; aim={aimValid}.");
+            }
+            return ownsTriggers;
+        }
+
+        try
+        {
+            if (rightRising && _onlineOrderLeftUseTarget == null)
+            {
+                order.CheckForInteraction();
+                order.OnTake(true);
+                _onlineOrderRightTakeTarget = order;
+                Plugin.Logger.LogInfo(
+                    $"[OnlineOrderVR] right trigger grab; " +
+                    $"product={order.m_CurrentProduct != null}; " +
+                    $"slot={order.m_CurrentDisplaySlot != null}.");
+            }
+            if (leftRising && _onlineOrderRightTakeTarget == null)
+            {
+                order.CheckForInteraction();
+                order.OnUse(true);
+                _onlineOrderLeftUseTarget = order;
+                Plugin.Logger.LogInfo(
+                    $"[OnlineOrderVR] left trigger remove; " +
+                    $"product={order.m_CurrentProduct != null}; " +
+                    $"slot={order.m_CurrentDisplaySlot != null}.");
+            }
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError($"[OnlineOrderVR] trigger action failed: {exception}");
+        }
+        return true;
+    }
+
+    internal static void LogNativeOnlineOrderAction(
+        OnlineOrderInteraction order, string action, bool down)
+    {
+        PlayerInstance player = _localInteraction?.PlayerInstance;
+        if (order == null || player == null ||
+            order.m_PlayerInstance == null ||
+            order.m_PlayerInstance.Pointer != player.Pointer ||
+            player.PlayerObjectHolder?.CurrentObject?.GetComponent<OrderPaperBag>() == null)
+        {
+            return;
+        }
+
+        Plugin.Logger.LogInfo(
+            $"[OnlineOrderInput] nativeAction={action}; down={down}; " +
+            $"enabled={order.Enable}; product={order.m_CurrentProduct != null}; " +
+            $"placing={order.m_PlacingMode}.");
+    }
+
     private static bool IsMovableEquipment(IInteractable interactable)
     {
         if (interactable == null)
@@ -2577,6 +2705,51 @@ public sealed class GameplayVrBinding : MonoBehaviour
         return true;
     }
 
+    internal static bool TryBeginOnlineOrderRay(
+        OnlineOrderInteraction interaction,
+        out TrashbagRayOverride state)
+    {
+        state = default;
+        PlayerInstance player = _localInteraction?.PlayerInstance;
+        if (interaction == null || player == null ||
+            player.OnlineOrderInteraction == null ||
+            interaction.Pointer != player.OnlineOrderInteraction.Pointer ||
+            player.PlayerObjectHolder?.CurrentObject?.GetComponent<OrderPaperBag>() == null ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        var cameras = new System.Collections.Generic.List<Camera>(2);
+        var positions = new System.Collections.Generic.List<Vector3>(2);
+        var rotations = new System.Collections.Generic.List<Quaternion>(2);
+        Quaternion aimRotation = Quaternion.LookRotation(ray.direction, Vector3.up);
+        Camera[] sources = { interaction.m_MainCamera, interaction.m_ToolCamera };
+        foreach (Camera camera in sources)
+        {
+            if (camera == null || cameras.Contains(camera))
+            {
+                continue;
+            }
+            cameras.Add(camera);
+            positions.Add(camera.transform.position);
+            rotations.Add(camera.transform.rotation);
+            camera.transform.SetPositionAndRotation(ray.origin, aimRotation);
+        }
+        interaction.m_Ray = ray;
+        state = new TrashbagRayOverride(
+            cameras.ToArray(), positions.ToArray(), rotations.ToArray(),
+            cameras.Count > 0);
+        if (!_openXrOnlineOrderAimLogged)
+        {
+            _openXrOnlineOrderAimLogged = true;
+            Plugin.Logger.LogInfo(
+                $"[OnlineOrderVR] native product ray redirected through " +
+                $"right-controller aim; cameras={cameras.Count}.");
+        }
+        return true;
+    }
+
     internal static bool TryBeginMopInteractionRay(
         MopInteraction interaction,
         out ControllerRayOverride state)
@@ -3032,6 +3205,23 @@ public sealed class GameplayVrBinding : MonoBehaviour
             return;
         }
 
+        try { _onlineOrderRightTakeTarget?.OnTake(false); }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogWarning($"[OnlineOrderVR] grab release on unbind failed: {exception.Message}");
+        }
+        try { _onlineOrderLeftUseTarget?.OnUse(false); }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogWarning($"[OnlineOrderVR] remove release on unbind failed: {exception.Message}");
+        }
+        _onlineOrderRightTakeTarget = null;
+        _onlineOrderLeftUseTarget = null;
+        _onlineOrderRightTriggerPressed = false;
+        _onlineOrderLeftTriggerPressed = false;
+        _openXrOnlineOrderAimLogged = false;
+        _onlineOrderLastBagCount = -1;
+
         _localController = null;
         _localInteraction = null;
         _viewBase = null;
@@ -3392,6 +3582,88 @@ internal static class BoxInteractionRayPatch
         GameplayVrBinding.ControllerRayOverride __state)
     {
         GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(OnlineOrderInteraction), nameof(OnlineOrderInteraction.OnUse))]
+internal static class OnlineOrderUseRayPatch
+{
+    private static void Prefix(
+        OnlineOrderInteraction __instance, bool __0,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginOnlineOrderRay(__instance, out __state);
+        GameplayVrBinding.LogNativeOnlineOrderAction(__instance, "use", __0);
+    }
+
+    private static void Postfix(GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(OnlineOrderInteraction), nameof(OnlineOrderInteraction.OnTake))]
+internal static class OnlineOrderTakeRayPatch
+{
+    private static void Prefix(
+        OnlineOrderInteraction __instance, bool __0,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginOnlineOrderRay(__instance, out __state);
+        GameplayVrBinding.LogNativeOnlineOrderAction(__instance, "take", __0);
+    }
+
+    private static void Postfix(GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(OnlineOrderInteraction), nameof(OnlineOrderInteraction.CheckForInteraction))]
+internal static class OnlineOrderCheckRayPatch
+{
+    private static void Prefix(
+        OnlineOrderInteraction __instance,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginOnlineOrderRay(__instance, out __state);
+    }
+
+    private static void Postfix(GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(OnlineOrderInteraction), nameof(OnlineOrderInteraction.CheckForPlacingItem))]
+internal static class OnlineOrderPlaceRayPatch
+{
+    private static void Prefix(
+        OnlineOrderInteraction __instance,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginOnlineOrderRay(__instance, out __state);
+    }
+
+    private static void Postfix(GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(OnlineOrderInteraction), nameof(OnlineOrderInteraction.CheckForTakingItem))]
+internal static class OnlineOrderTakeItemRayPatch
+{
+    private static void Prefix(
+        OnlineOrderInteraction __instance,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginOnlineOrderRay(__instance, out __state);
+    }
+
+    private static void Postfix(GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
     }
 }
 

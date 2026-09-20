@@ -45,14 +45,60 @@ DLL was restored before this second change. See the top of
 `Notes/DiagnosticFindings.md` for the evidence and test scope.
 
 The user reports that the online-order paper is blank when orders arrive and
-suspects this predates the hand split. A new run should check whether the
-desktop view also lacks text. Static asset inspection found the notebook page
+suspects this predates the hand split. The user confirmed that the desktop
+paper has the order text while the headset paper is blank. Static asset
+inspection found the notebook page
 mesh and its world-space order canvas are separate: both start on game layer
 31, while the mod currently moves only `Renderer` descendants to VR tool
 layer 29. The game main and tool cameras include layer 31 in serialized
-culling masks, so runtime order data and eye-render behavior still need to be
-measured before a fix. The accepted paper/bag pose checkpoint remains the
-rollback baseline for this investigation.
+culling masks. A diagnostic run logged a populated active notebook and
+11-character order name, confirming that the missing text is specific to the
+headset render. The diagnostic managed build had SHA-256
+`29D0124F174BD59B2C149693EB270E4FE66489C94A15AFDBCCF0A2AD05816B89`.
+Its exact log and DLL are saved at
+`Builds/Checkpoints/OnlineOrderNotebookDiagnostic-20260920`.
+A notebook-only world-space-canvas capture candidate with managed SHA-256
+`9D456070138267B372ABB5D9A174EBA834799CA9C6037728A96FE0AB5BEEDE9A`
+made the order text visible in VR, but the user reported that it floats in
+front of the page. Its log and DLL are saved at
+`Builds/Checkpoints/OnlineOrderNotebookVisibleOffset-20260920`. Asset
+inspection found the source canvas at the paper surface; the generic panel
+path added 6 mm toward the viewer. The currently installed candidate uses
+the established 0.5 mm tablet/scanner clearance for the notebook only,
+with managed SHA-256
+`B795A129021EF5D8215DE37F42F0EFFE84C644C4B0605F2C17C2528B633A08AF`.
+Release build passed with zero warnings/errors. The user confirmed that the
+order text appears in VR and the reduced depth looks much better. Its exact
+DLL and log are saved at
+`Builds/Checkpoints/OnlineOrderNotebookFlushAccepted-20260920`. The baked-pose build is saved at
+`Builds/Checkpoints/OnlineOrderPoseBaked-20260920` for immediate rollback.
+
+Current work is on online-order bag interaction. The user wants physical
+right trigger to grab products into the bag and left trigger to remove them.
+A diagnostic
+run proved that right trigger called native `OnlineOrderInteraction.OnUse(true)`
+but the native selection ray was about 0.5 m away from the controller ray and
+no product was selected. Left trigger never called native `OnTake`. The exact
+diagnostic log and DLL are at
+`Builds/Checkpoints/OnlineOrderInputDiagnostic-20260920`. A scoped candidate
+is installed with managed SHA-256
+`750850211CF836534EC40E4280E3A351CE2A60C8C4805EF350DA209928691BF9`.
+The user confirmed both actions work, but the game interprets native `OnTake`
+as grabbing a shelf item into the bag and `OnUse` as removing one. Bag-count
+logs showed left trigger increasing the count and right trigger decreasing it.
+That reversed-action run is saved at
+`Builds/Checkpoints/OnlineOrderInputWorkingReversed-20260920`.
+The currently installed build swaps only the native action mapping: physical
+right trigger invokes `OnTake(true/false)` and physical left trigger invokes
+`OnUse(true/false)` while the local player holds an `OrderPaperBag`.
+The controller ray correction, native camera restoration, and notebook
+rendering remain as in the working candidate. It passed Release build with
+zero warnings/errors; managed SHA-256 is
+`BEB4A2EFBE3CE7786E6CAE9A3EE3D29299F9B98B54959DB64DF5CEBF5EB9F8C7`.
+The user confirmed the corrected add/remove mapping works. Its exact log and
+DLL are saved at `Builds/Checkpoints/OnlineOrderAddRemoveAccepted-20260920`.
+See the top of
+`Notes/DiagnosticFindings.md`.
 
 ## Compatibility audit final state
 
