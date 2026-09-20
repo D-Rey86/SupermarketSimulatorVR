@@ -71,11 +71,17 @@ It retains the verified typeless RGBA8 to sRGB RGBA8 selection; typed sources
 use an exact format. If no supported selection exists, startup reports
 `status=swapchain-format-incompatible` before creating the swapchains. This is
 a validation guard, not a format conversion. Native Release build passed and
-the candidate DLL is installed; physical headset verification is pending.
+the candidate DLL is installed. The user tested both SteamVR and VDXR at 100%
+and adjusted brightness and reported that everything looked good in both.
+The retained VDXR log shows both Unity sources as format `27`, the selected
+swapchain as `29`, successful first projection and brightness shader creation,
+and live brightness adjustments from 85% through 105%. The SteamVR run's log
+was overwritten by a later VDXR launch, so its visual result is user reported.
+The retained VDXR log is at
+`Builds/Checkpoints/CompatibilityFormatCandidateVDXR-20260919`.
 The last verified native DLL and logs are preserved in
-`Builds/Checkpoints/CompatibilityFormatBaseline-20260919`. Test the 100% copy
-path and adjusted brightness on SteamVR and VDXR, then AMD hardware when
-available.
+`Builds/Checkpoints/CompatibilityFormatBaseline-20260919`. AMD hardware and
+headsets with other source/runtime format lists remain untested.
 
 ### 4. Graphics API and mixed-GPU cases need explicit handling (medium)
 

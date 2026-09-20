@@ -57,8 +57,13 @@ A native swapchain-format validation candidate is installed on the same branch.
 It selects an advertised format compatible with both Unity eye sources and
 checks D3D11 rendering/sampling support before creating swapchains. If none is
 available, startup reports `status=swapchain-format-incompatible`. The native
-Release build passed; physical headset verification is pending. The previously
-verified DLL pair, loader, game log, and config are saved in
+Release build passed. The user tested SteamVR and VDXR at default and adjusted
+brightness and reported that both look good. The retained VDXR log confirms
+Unity format `27`, selected swapchain format `29`, successful projection and
+brightness pipeline creation, and live brightness changes. Its log is saved in
+`Builds/Checkpoints/CompatibilityFormatCandidateVDXR-20260919`; the SteamVR
+candidate log was overwritten by the later VDXR launch. The previous verified
+DLL pair, loader, game log, and config remain in
 `Builds/Checkpoints/CompatibilityFormatBaseline-20260919`.
 
 The September 19 performance audit is complete. The final managed DLL contains
