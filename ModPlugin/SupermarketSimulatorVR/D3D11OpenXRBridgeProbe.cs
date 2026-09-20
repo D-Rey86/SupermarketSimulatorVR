@@ -2253,7 +2253,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool gameplayScene = SceneManager.GetActiveScene().buildIndex == 3;
         GameplayVrBinding.SetOpenXrPauseButton(
             _controllerValues[ControllerHandStride + 21] > 0.5f,
-            gameplayScene && !VrSettingsMenu.IsOpen);
+            gameplayScene && !VrSettingsMenu.IsOpen &&
+            !GameplayVrBinding.IsOpenXrOnlineOrderButtonContext);
 
         int inputMask = 0;
         bool anyTracked = false;
@@ -3811,22 +3812,34 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             !IsGameplayMenuOpen() &&
             !menuGestureActive;
         bool leftSecondaryPressed = _controllerValues[21] > 0.5f;
+        bool onlineOrderButtonContext =
+            GameplayVrBinding.IsOpenXrOnlineOrderButtonContext;
         bool checkoutOwnsLeftSecondary =
             GameplayVrBinding.SetOpenXrCheckoutOpenCloseButton(
                 leftSecondaryPressed,
-                gameplayInputAvailable);
+                gameplayInputAvailable && !onlineOrderButtonContext);
         GameplayVrBinding.SetOpenXrToolWheel(
-            leftSecondaryPressed && !checkoutOwnsLeftSecondary,
+            leftSecondaryPressed && !checkoutOwnsLeftSecondary &&
+                !onlineOrderButtonContext,
             new Vector2(
                 _controllerValues[ControllerHandStride + 16],
                 _controllerValues[ControllerHandStride + 17]),
-            gameplayInputAvailable ||
-            GameplayVrBinding.IsOpenXrToolWheelActive);
+            (gameplayInputAvailable ||
+             GameplayVrBinding.IsOpenXrToolWheelActive) &&
+            !onlineOrderButtonContext);
         bool locomotionAvailable =
             gameplayInputAvailable &&
             !GameplayVrBinding.IsOpenXrToolWheelActive;
         bool calibrationActive = _rotationMode[0] || _rotationMode[1];
         bool gameplayControlsAvailable = locomotionAvailable && !calibrationActive;
+        bool onlineOrderOwnsButtons =
+            GameplayVrBinding.SetOpenXrOnlineOrderButtons(
+                _controllerValues[20] > 0.5f,
+                leftSecondaryPressed,
+                _controllerValues[ControllerHandStride + 21] > 0.5f,
+                _controllerValues[19],
+                _controllerValues[ControllerHandStride + 19],
+                gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrWholesaleButton(
             _controllerValues[ControllerHandStride + 24] > 0.5f,
             _controllerValues[24] > 0.5f,
@@ -3839,7 +3852,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrDropButton(
             _controllerValues[20] > 0.5f,
-            gameplayControlsAvailable);
+            gameplayControlsAvailable && !onlineOrderOwnsButtons);
         bool takeBackMoney =
             _controllerValues[18] > 0.5f &&
             _controllerValues[ControllerHandStride + 18] > 0.5f;
@@ -3851,10 +3864,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrThrowGrip(
             _controllerValues[ControllerHandStride + 19],
-            gameplayControlsAvailable);
+            gameplayControlsAvailable && !onlineOrderOwnsButtons);
         GameplayVrBinding.SetOpenXrTakeGrip(
             _controllerValues[19],
-            gameplayControlsAvailable);
+            gameplayControlsAvailable && !onlineOrderOwnsButtons);
         bool onlineOrderOwnsTriggers =
             GameplayVrBinding.SetOpenXrOnlineOrderTriggers(
                 _controllerValues[ControllerHandStride + 18],
@@ -3866,7 +3879,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         GameplayVrBinding.SetOpenXrRotateMode(
             _controllerValues[19],
             _controllerValues[ControllerHandStride + 19],
-            gameplayControlsAvailable);
+            gameplayControlsAvailable && !onlineOrderOwnsButtons);
         Vector2 leftStick = new(_controllerValues[16], _controllerValues[17]);
         bool teleportInputOwned = UpdateTeleportMovement(
             leftStick,

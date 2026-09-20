@@ -76,6 +76,15 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static OnlineOrderInteraction _onlineOrderLeftUseTarget;
     private static bool _openXrOnlineOrderAimLogged;
     private static int _onlineOrderLastBagCount = -1;
+    private static bool _onlineOrderButtonOwnership;
+    private static bool _onlineOrderXPressed;
+    private static bool _onlineOrderYPressed;
+    private static bool _onlineOrderBPressed;
+    private static bool _onlineOrderLeftGripPressed;
+    private static bool _onlineOrderRightGripPressed;
+    private static float _onlineOrderYPressedAt;
+    private static OnlineOrderInteraction _onlineOrderThrowTarget;
+    private static OnlineOrderInteraction _onlineOrderCancelTarget;
     private static bool _openXrPausePressed;
     private static bool _openXrPauseLogged;
     private static bool _openXrPauseFailureLogged;
@@ -893,7 +902,9 @@ public sealed class GameplayVrBinding : MonoBehaviour
     {
         if (!available)
         {
-            _openXrPausePressed = false;
+            // Preserve the physical edge while another context owns B. If the
+            // bag disappears before release, this held press must not pause.
+            _openXrPausePressed = pressed;
             return;
         }
 
@@ -1815,6 +1826,123 @@ public sealed class GameplayVrBinding : MonoBehaviour
             Plugin.Logger.LogError($"[OnlineOrderVR] trigger action failed: {exception}");
         }
         return true;
+    }
+
+    internal static bool IsOpenXrOnlineOrderButtonContext =>
+        _onlineOrderButtonOwnership ||
+        _localInteraction?.PlayerInstance?.PlayerObjectHolder?.CurrentObject?
+            .GetComponent<OrderPaperBag>() != null;
+
+    internal static bool SetOpenXrOnlineOrderButtons(
+        bool xPressed, bool yPressed, bool bPressed,
+        float leftGrip, float rightGrip, bool available)
+    {
+        PlayerInstance player = _localInteraction?.PlayerInstance;
+        bool holdingBag = player?.PlayerObjectHolder?.CurrentObject?
+            .GetComponent<OrderPaperBag>() != null;
+        OnlineOrderInteraction order = holdingBag
+            ? player.OnlineOrderInteraction : null;
+        bool canAct = available && order != null && order.Enable;
+        bool leftPressed = _onlineOrderLeftGripPressed
+            ? leftGrip > 0.25f : leftGrip >= 0.75f;
+        bool rightPressed = _onlineOrderRightGripPressed
+            ? rightGrip > 0.25f : rightGrip >= 0.75f;
+        bool xRising = xPressed && !_onlineOrderXPressed;
+        bool yRising = yPressed && !_onlineOrderYPressed;
+        bool leftRising = leftPressed && !_onlineOrderLeftGripPressed;
+        bool rightRising = rightPressed && !_onlineOrderRightGripPressed;
+        bool bRising = bPressed && !_onlineOrderBPressed;
+        bool yFalling = !yPressed && _onlineOrderYPressed;
+
+        try
+        {
+            if (_onlineOrderThrowTarget != null &&
+                (yFalling || !canAct ||
+                 _onlineOrderThrowTarget.Pointer != order.Pointer))
+            {
+                OnlineOrderInteraction target = _onlineOrderThrowTarget;
+                _onlineOrderThrowTarget = null;
+                target.OnThrow(false);
+                float heldSeconds = Time.unscaledTime - _onlineOrderYPressedAt;
+                float holdThreshold = OnlineOrderInteraction.m_HoldingInteractionTime;
+                float boundaryGuard = Mathf.Max(Time.unscaledDeltaTime, 0.05f);
+                if (yFalling && canAct && target.Pointer == order.Pointer &&
+                    holdThreshold > boundaryGuard &&
+                    heldSeconds < holdThreshold - boundaryGuard)
+                {
+                    // A short Y press becomes Drop only after release. A held
+                    // press can therefore never send Drop on its way to Throw All.
+                    order.OnDrop(true);
+                    order.OnDrop(false);
+                    Plugin.Logger.LogInfo(
+                        $"[OnlineOrderVR] Y short press drop; held={heldSeconds:F2}s; " +
+                        $"threshold={holdThreshold:F2}s.");
+                }
+                else if (yFalling)
+                {
+                    Plugin.Logger.LogInfo(
+                        $"[OnlineOrderVR] Y hold released; held={heldSeconds:F2}s; " +
+                        $"threshold={holdThreshold:F2}s; dropSuppressed=true.");
+                }
+            }
+
+            if (_onlineOrderCancelTarget != null &&
+                (!bPressed || !canAct ||
+                 _onlineOrderCancelTarget.Pointer != order.Pointer))
+            {
+                OnlineOrderInteraction target = _onlineOrderCancelTarget;
+                _onlineOrderCancelTarget = null;
+                target.OnSell(false);
+            }
+
+            if (canAct)
+            {
+                if (xRising)
+                {
+                    order.OnClose();
+                    Plugin.Logger.LogInfo("[OnlineOrderVR] X close/tag.");
+                }
+                if (leftRising && !rightPressed)
+                {
+                    order.OnSwap(false);
+                    Plugin.Logger.LogInfo("[OnlineOrderVR] left grip swap previous.");
+                }
+                if (rightRising && !leftPressed)
+                {
+                    order.OnSwap(true);
+                    Plugin.Logger.LogInfo("[OnlineOrderVR] right grip swap next.");
+                }
+                if (bRising)
+                {
+                    order.OnSell(true);
+                    _onlineOrderCancelTarget = order;
+                    Plugin.Logger.LogInfo("[OnlineOrderVR] B cancel hold started.");
+                }
+                if (yRising)
+                {
+                    _onlineOrderYPressedAt = Time.unscaledTime;
+                    order.OnThrow(true);
+                    _onlineOrderThrowTarget = order;
+                    Plugin.Logger.LogInfo(
+                        $"[OnlineOrderVR] Y throw-all hold started; " +
+                        $"threshold={OnlineOrderInteraction.m_HoldingInteractionTime:F2}s.");
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError($"[OnlineOrderVR] button action failed: {exception}");
+        }
+
+        _onlineOrderXPressed = xPressed;
+        _onlineOrderYPressed = yPressed;
+        _onlineOrderBPressed = bPressed;
+        _onlineOrderLeftGripPressed = leftPressed;
+        _onlineOrderRightGripPressed = rightPressed;
+        _onlineOrderButtonOwnership = holdingBag ||
+            (_onlineOrderButtonOwnership &&
+             (xPressed || yPressed || bPressed || leftPressed || rightPressed));
+        return _onlineOrderButtonOwnership;
     }
 
     internal static void LogNativeOnlineOrderAction(

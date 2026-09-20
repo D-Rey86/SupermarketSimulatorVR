@@ -8,6 +8,20 @@ or regression history behind a system is needed.
 
 ## Online-order paper and bag
 
+The accepted headset-tested build maps the held online-order
+bag controls to X close/tag, left/right grip swap previous/next, B hold cancel,
+short Y drop, and held Y throw all. Release build passed with zero warnings/errors and
+installed SHA-256 is
+`B7B840173E759924B4749E11546C7A2E27A8235EF059F22952445513C4F40889`.
+The user reports all mapped actions seem to work. The exact DLL and run log
+are saved at `Builds/Checkpoints/OnlineOrderBagButtonsAccepted-20260920`.
+The user then found that a bag placed on the floor shows the native Take hint
+but right trigger cannot pick it up. The run log shows
+`OnlineOrderInteraction.Enable=False` after placement while
+`PlayerObjectHolder.CurrentObject` still reports an `OrderPaperBag`; the mod's
+trigger ownership suppresses the normal click. Pickup is the current issue.
+See `DiagnosticFindings.md` for the routing and timing rationale.
+
 On `codex/final-prerelease-polishing`, a managed-only change keeps the
 online-order paper on the left controller and moves
 `PlayerObjectHolder.m_ObjectHolder` to the right controller only while its

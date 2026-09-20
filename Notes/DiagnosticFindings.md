@@ -1,5 +1,35 @@
 # Runtime diagnostic findings
 
+## Online-order bag button mapping candidate (2026-09-20)
+
+The user accepted the corrected trigger mapping, then requested X to close/tag,
+left/right grip to swap backward/forward, B to cancel by holding, short Y to
+drop, and held Y to throw all. The game's `OnlineOrderInteraction` interop
+exposes `OnClose`, `OnSwap(bool)`, `OnSell(bool)`, `OnThrow(bool)`, `OnDrop(bool)`,
+and the static `m_HoldingInteractionTime`. The screenshot shows cancel and
+throw-all as hold actions. The managed controller router formerly assigned X
+to generic drop, Y to the tool wheel (or checkout), B to back/pause, and grips
+to generic take/throw or placement rotation.
+
+The accepted build gives those buttons to the native online-order interaction only
+while the local held object is an `OrderPaperBag`. Native throw and cancel
+receive paired press/release calls. Short Y invokes Drop only after releasing
+before the native hold duration, with a frame-boundary margin; an elapsed hold
+cannot invoke Drop. Button ownership remains until physical release if the
+bag disappears during a hold. Gameplay menus and pose-calibration grabs still
+suppress the online-order actions. The user tested the build and reported all
+mapped actions seem to work. The exact build and log are at
+`Builds/Checkpoints/OnlineOrderBagButtonsAccepted-20260920` (SHA-256
+`B7B840173E759924B4749E11546C7A2E27A8235EF059F22952445513C4F40889`).
+
+The same run exposed a placed-bag pickup failure. A screenshot shows the bag
+on the floor with the native Take prompt under the controller ray. After
+placement, the log records `OnlineOrderInteraction.Enable=False` and repeated
+right-trigger presses that the mod classifies as online-order triggers because
+`PlayerObjectHolder.CurrentObject` still points to an `OrderPaperBag`. The
+normal `PlayerInteraction.ClickSimulate` path is therefore suppressed. This
+distinguishes a stale ownership decision from a missing physical trigger edge.
+
 ## Online-order bag add/remove input (2026-09-20)
 
 The accepted paper rendering and calibrated-pose run, log, and managed DLL
