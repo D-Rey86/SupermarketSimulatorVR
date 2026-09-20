@@ -1,10 +1,41 @@
 # Supermarket Simulator VR — Current Status
 
-Last updated: September 19, 2026
+Last updated: September 20, 2026
 
 This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
 or regression history behind a system is needed.
+
+## Compatibility audit final state
+
+The installed and packaged compatibility build uses managed DLL SHA-256
+`A5C6CEF8CFC58D1F652303D81301E7AB9511A217584927F8DB403DA97BE5C4C1`,
+native DLL SHA-256
+`C87FED9C67FB4ADA160FB86A962F0B36647BC0962891BE7256AF62E937E06797`,
+and loader SHA-256
+`66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`.
+`Builds` and the installed plugin directory match these hashes. Managed and
+native Release builds pass; the exact managed DLL retained for distribution is
+the headset-tested build. The temporary orientation probe and earlier
+performance diagnostics are absent from source and distributed DLLs. The
+requested lightweight compatibility log remains embedded in the DLL.
+
+Runtime-relative eye sizing, D3D11/adapter and swapchain-format guards, concise
+compatibility logging, and transient OpenXR startup retry are implemented.
+Galaxy XR, Quest 3, and PSVR2 passed the physical tests recorded below; PSVR2
+frame pacing improved when SteamVR resolution was lowered. Quest 3 passed
+Meta Link, VDXR, and SteamVR runs by user report. A SteamVR cold-start issue
+through Virtual Desktop remains: if the game auto-starts SteamVR, the world can
+appear upside down on Quest 3 or Galaxy XR. Starting SteamVR first is the
+verified workaround, documented in `README.md`. The OpenXR view pose itself
+was inverted in the failing run; a fixed mod-side rotation was not applied
+because it could regress valid poses.
+
+Open items require new evidence: AMD and mixed-GPU hardware, other controller
+profiles/tool grips, lower-end performance, real native runtime exit/restart,
+and later game versions. The findings and evidence are in
+`Notes/CompatibilityAudit.md`; the paragraphs below retain the individual
+development checkpoints and rollback hashes.
 
 ## Current baseline
 
@@ -25,8 +56,13 @@ or regression history behind a system is needed.
   `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`
 - Runtime: VirtualDesktopXR through Virtual Desktop and SteamVR/OpenXR have
   both been used; verify the active runtime before comparing measurements.
+- Physical headsets tested so far: Galaxy XR, PSVR2, and Quest 3, per the user. VDXR logs
+  identify the OpenXR system as `Meta Quest 3` and expose Oculus Touch
+  controller profiles while the user was using Galaxy XR; those runtime labels
+  do not identify the physical headset. Quest 3 later worked through Meta Link,
+  VDXR, and SteamVR through Virtual Desktop, per the user.
 
-The accepted, headset-verified installed binaries are:
+The accepted, headset-verified rollback binaries are:
 
 - Managed `SupermarketSimulatorVR.dll`:
   `8052D471C9692B0A63EF7864716CE3184BFD78AD613A7CAB47B13355383B5F7E`
@@ -34,6 +70,141 @@ The accepted, headset-verified installed binaries are:
   `122E3543253A001924F6DC89B785A6285D97C7BA978BDF15BDE7C0E64AEDE84C`
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
+
+A runtime-relative eye-resolution change was headset-verified on
+`codex/compatibility-audit`. Managed DLL SHA-256 is
+`74330884FAC516FC20970E75E940A0AC2574771731307D8AF89F8454A44A846A`;
+native DLL SHA-256 is
+`45F3102C678637EADB0D08D5EC97092DB920C4E221DFCE9776339522774B6492`.
+The loader is unchanged. Exact rollback DLLs, the prior game log, and VR config
+are preserved in `Builds/Checkpoints/CompatibilityResolutionBaseline-20260919`.
+The game was closed for deployment and built/installed hashes match. The
+candidate passed Release builds and standalone SteamVR/VDXR size probes. In a
+SteamVR headset run, the user checked equipment and different settings and
+reported that everything looked good. The log confirms successful stereo
+submission at the original 175% size, then a restart at the user-selected
+150% size. The user also headset-tested VDXR at 150% and reported that it
+looks good with far better performance. The VDXR log confirms `3225x3428`
+eye textures and matching swapchains, projection, input, and equipment panels.
+Because runtime and eye size both changed, the cause of the perceived speedup
+was not isolated. See `Notes/CompatibilityAudit.md`.
+
+A native swapchain-format validation change was also headset-verified on the same branch.
+It selects an advertised format compatible with both Unity eye sources and
+checks D3D11 rendering/sampling support before creating swapchains. If none is
+available, startup reports `status=swapchain-format-incompatible`. The native
+Release build passed. The user tested SteamVR and VDXR at default and adjusted
+brightness and reported that both look good. The retained VDXR log confirms
+Unity format `27`, selected swapchain format `29`, successful projection and
+brightness pipeline creation, and live brightness changes. Its log is saved in
+`Builds/Checkpoints/CompatibilityFormatCandidateVDXR-20260919`; the SteamVR
+candidate log was overwritten by the later VDXR launch. The previous verified
+DLL pair, loader, game log, and config remain in
+`Builds/Checkpoints/CompatibilityFormatBaseline-20260919`.
+
+A lightweight compatibility-diagnostics change was installed as an intermediate
+milestone and headset-verified with VirtualDesktopXR. Its managed and native Release builds
+passed with zero warnings, and the installed
+hashes match the builds: managed
+`B80EC1478A4D60F6282D6A40A8914B27FBBCC84DA5206A60A0D205333A7F79B7`
+and native
+`5D4A7CB52BAD20507E445E3425E17A6ECA234E594D0FDF249E26D464144704DA`.
+The loader is unchanged. It adds one-time game, Unity, OS, CPU, GPU, and
+graphics-API details, native adapter and texture details, format rejection
+reasons on failure, and a sampled controller profile/input-availability
+snapshot. It also reports non-D3D11 graphics API use and incomplete native
+startup clearly. It uses the existing BepInEx `LogOutput.log` rather than a
+second log or per-frame writes. The previous headset-verified DLL pair, loader,
+log, and config are preserved in
+`Builds/Checkpoints/CompatibilityLoggingBaseline-20260919`. The user confirmed
+normal headset image and controls. The retained VDXR run logged
+`systemName=Meta Quest 3` while the user was using Galaxy XR,
+Direct3D 11, Ryzen 7 7800X3D, RTX 5070 Ti, both active Touch profiles,
+`27` Unity source textures, `29` OpenXR swapchains, successful projection,
+and gameplay input without a new mod error. Its 222-line, 24,325-byte log is
+saved in `Builds/Checkpoints/CompatibilityLoggingCandidateVDXR-20260919`.
+The preceding baseline log was 213 lines and 23,242 bytes, although the two
+runs contain different gameplay activity. SteamVR had not yet been tested at
+that milestone; later SteamVR headset runs are recorded below. AMD GPU hardware
+remains untested.
+
+The accepted startup/reconnect recovery build was installed on
+`codex/compatibility-audit`. Managed SHA-256 is
+`A5C6CEF8CFC58D1F652303D81301E7AB9511A217584927F8DB403DA97BE5C4C1`;
+native SHA-256 is
+`C87FED9C67FB4ADA160FB86A962F0B36647BC0962891BE7256AF62E937E06797`.
+The loader is unchanged. Both Release builds passed, and built/installed hashes
+match. It retries transient startup/runtime failures with capped backoff and
+cleans up the native session and managed rendering resources before each retry.
+The prior headset-verified DLL pair, log, and config are in
+`Builds/Checkpoints/CompatibilityStartupBaseline-20260919`. A normal VDXR
+headset run looked good to the user and logged successful projection, active
+Touch profiles, controller clicks, and equipment panels. That log is in
+`Builds/Checkpoints/CompatibilityStartupCandidateNormalVDXR-20260919`.
+Delayed VDXR startup also recovered without a game restart after five
+`hmd-unavailable` retries; the user confirmed normal image and controls, and
+the log shows successful projection and gameplay input. That log is in
+`Builds/Checkpoints/CompatibilityStartupCandidateDelayedVDXR-20260919`.
+An active-session VDXR disconnect/reconnect also restored both eyes, tracking,
+and a tested in-game controller action without restarting the game. Its log is
+in `Builds/Checkpoints/CompatibilityStartupCandidateReconnectVDXR-20260919`.
+The log shows both controller profiles disappear and return without a recorded
+native session restart; the runtime appears to have handled the temporary
+disconnect within the existing session.
+A normal SteamVR launch passed the user's checks of both eyes, controls,
+settings menu, and an equipment screen. Its log shows successful projection,
+active Touch profiles, and equipment panel creation. The log is in
+`Builds/Checkpoints/CompatibilityStartupCandidateNormalSteamVR-20260919`.
+A SteamVR active-session disconnect/reconnect also restored the headset image,
+tracking, and an in-game action after the user refocused the game's desktop
+window. Its log shows no native session error or restart and is saved in
+`Builds/Checkpoints/CompatibilityStartupCandidateReconnectSteamVR-20260919`.
+Delayed SteamVR headset connection also passed: the game launched while
+Virtual Desktop was disconnected, then the headset image and an in-game action
+worked after connection without restarting the game. SteamVR supplied a
+session from launch, so this run did not exercise the retry path. The log is in
+`Builds/Checkpoints/CompatibilityStartupCandidateDelayedSteamVR-20260919`.
+Native runtime exit/restart remains untested on physical hardware.
+
+The user also tested PSVR2 with the current candidate and reported that the
+mod worked, though the frame rate fluctuated more. SteamVR identified
+`playstation_vr2`; the log records `3675x3747` per-eye textures at the selected
+150% scale, active controller profiles, gameplay input, equipment panels, and
+live settings changes without a mod error. Continuous frame timing was not
+recorded, so the source of the fluctuation is unknown. The log is saved in
+`Builds/Checkpoints/CompatibilityHeadsetPSVR2-20260919`.
+After the user lowered SteamVR's PSVR2 resolution to roughly match Galaxy XR,
+they reported steadier frame rate. The later log shows the runtime recommendation
+changed from `3500x3568` to `3188x3252` and the mod's 150% allocation from
+`3675x3747` to `3348x3414` per eye, about 17% fewer eye pixels. This supports
+resolution load as a contributor but does not isolate it without frame times.
+The follow-up log is in
+`Builds/Checkpoints/CompatibilityHeadsetPSVR2AdjustedSteamVR-20260920`.
+
+The user reported that Quest 3 works with Meta Link, VDXR, and SteamVR through
+Virtual Desktop. However, launching the game while Virtual Desktop is in
+SteamVR mode and SteamVR is closed automatically starts SteamVR with the game
+world upside down. This reproduces on Quest 3 and Galaxy XR. Main/pause menus,
+controller models, and SteamVR dashboard stay upright; the world behind the
+pause menu stays inverted. Starting SteamVR before the game avoids it. The
+failing log is in
+`Builds/Checkpoints/CompatibilitySteamVRColdLaunchUpsideDown-20260920`.
+The previous DLLs and config are in
+`Builds/Checkpoints/CompatibilityColdStartBaseline-20260920`. A managed-only,
+bounded orientation diagnostic build (SHA-256
+`D86B03B7614146B175CA8E3B120E442C511FEA51094C77C1386FA659F0335A15`)
+measured raw OpenXR view and eye-camera `up.y` near `-0.97` in the inverted
+cold launch and near `+0.96` in an upright launch with SteamVR already open.
+The projection value and source camera up were unchanged. The user also saw
+the world self-correct after unfocusing the game and removing/reseating the
+headset, although that transition occurred after the bounded log samples.
+The comparison logs are in
+`Builds/Checkpoints/CompatibilitySteamVRColdLaunchOrientationDiagnostic-20260920`
+and `Builds/Checkpoints/CompatibilitySteamVRWarmLaunchOrientationDiagnostic-20260920`.
+The reason for SteamVR/Virtual Desktop's inverted cold-start view pose is not
+established. No rotation correction was added because it could alter valid
+poses on other headsets. The temporary diagnostic was removed and the previous
+headset-tested DLL restored byte for byte.
 
 The September 19 performance audit is complete. The final managed DLL contains
 the headset-accepted tablet screen alignment and root-only overlay-layer

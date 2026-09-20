@@ -12,9 +12,11 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace
@@ -78,6 +80,7 @@ constexpr XrStructureType XR_TYPE_ACTION_CREATE_INFO = 29;
 constexpr XrStructureType XR_TYPE_ACTION_SPACE_CREATE_INFO = 38;
 constexpr XrStructureType XR_TYPE_SPACE_LOCATION = 42;
 constexpr XrStructureType XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING = 51;
+constexpr XrStructureType XR_TYPE_INTERACTION_PROFILE_STATE = 53;
 constexpr XrStructureType XR_TYPE_ACTION_STATE_GET_INFO = 58;
 constexpr XrStructureType XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO = 60;
 constexpr XrStructureType XR_TYPE_ACTIONS_SYNC_INFO = 61;
@@ -361,6 +364,13 @@ struct XrInteractionProfileSuggestedBinding
     const XrActionSuggestedBinding* suggestedBindings;
 };
 
+struct XrInteractionProfileState
+{
+    XrStructureType type;
+    void* next;
+    XrPath interactionProfile;
+};
+
 struct XrSessionActionSetsAttachInfo
 {
     XrStructureType type;
@@ -600,6 +610,10 @@ using PFN_xrEnumerateViewConfigurationViews =
     XrResult(__stdcall*)(XrInstance, XrSystemId, XrViewConfigurationType, std::uint32_t,
                          std::uint32_t*, XrViewConfigurationView*);
 using PFN_xrStringToPath = XrResult(__stdcall*)(XrInstance, const char*, XrPath*);
+using PFN_xrPathToString =
+    XrResult(__stdcall*)(XrInstance, XrPath, std::uint32_t, std::uint32_t*, char*);
+using PFN_xrGetCurrentInteractionProfile =
+    XrResult(__stdcall*)(XrSession, XrPath, XrInteractionProfileState*);
 using PFN_xrCreateActionSet =
     XrResult(__stdcall*)(XrInstance, const XrActionSetCreateInfo*, XrActionSet*);
 using PFN_xrDestroyActionSet = XrResult(__stdcall*)(XrActionSet);
@@ -876,8 +890,36 @@ int CopyReport(const std::string& report, char* output, std::uint32_t capacity)
     return static_cast<int>(report.size() + 1);
 }
 
-std::string Probe()
+const char* DxgiFormatName(DXGI_FORMAT format)
 {
+    switch (format)
+    {
+        case DXGI_FORMAT_R8G8B8A8_TYPELESS: return "R8G8B8A8_TYPELESS";
+        case DXGI_FORMAT_R8G8B8A8_UNORM: return "R8G8B8A8_UNORM";
+        case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: return "R8G8B8A8_UNORM_SRGB";
+        case DXGI_FORMAT_B8G8R8A8_TYPELESS: return "B8G8R8A8_TYPELESS";
+        case DXGI_FORMAT_B8G8R8A8_UNORM: return "B8G8R8A8_UNORM";
+        case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: return "B8G8R8A8_UNORM_SRGB";
+        case DXGI_FORMAT_R16G16B16A16_FLOAT: return "R16G16B16A16_FLOAT";
+        case DXGI_FORMAT_R10G10B10A2_UNORM: return "R10G10B10A2_UNORM";
+        default: return "other";
+    }
+}
+
+struct StereoViewSizeLimits
+{
+    std::uint32_t recommendedWidth;
+    std::uint32_t recommendedHeight;
+    std::uint32_t maxWidth;
+    std::uint32_t maxHeight;
+};
+
+std::string Probe(StereoViewSizeLimits* sizeLimits = nullptr)
+{
+    if (sizeLimits != nullptr)
+    {
+        *sizeLimits = {};
+    }
     std::string report;
     const std::wstring activeRuntime = ReadActiveRuntime();
     const std::wstring runtimeOverride = ReadEnvironmentVariable(L"XR_RUNTIME_JSON");
@@ -975,11 +1017,15 @@ std::string Probe()
         return report;
     }
 
+    std::uint32_t systemMaxWidth = 0;
+    std::uint32_t systemMaxHeight = 0;
     XrSystemProperties systemProperties{};
     systemProperties.type = XR_TYPE_SYSTEM_PROPERTIES;
     result = getSystemProperties(instance, systemId, &systemProperties);
     if (result >= XR_SUCCESS)
     {
+        systemMaxWidth = systemProperties.graphicsProperties.maxSwapchainImageWidth;
+        systemMaxHeight = systemProperties.graphicsProperties.maxSwapchainImageHeight;
         AppendLine(report, "hmdAvailable=true");
         AppendLine(report, "systemName=" + std::string(systemProperties.systemName));
         AppendLine(report, "vendorId=" + std::to_string(systemProperties.vendorId));
@@ -1036,6 +1082,49 @@ std::string Probe()
                     std::to_string(view.recommendedImageRectHeight) + ", samples=" +
                     std::to_string(view.recommendedSwapchainSampleCount));
             }
+            if (sizeLimits != nullptr && viewCount == 2 &&
+                systemMaxWidth != 0 && systemMaxHeight != 0)
+            {
+                const auto& left = views[0];
+                const auto& right = views[1];
+                const std::uint32_t recommendedWidth =
+                    left.recommendedImageRectWidth > right.recommendedImageRectWidth
+                        ? left.recommendedImageRectWidth : right.recommendedImageRectWidth;
+                const std::uint32_t recommendedHeight =
+                    left.recommendedImageRectHeight > right.recommendedImageRectHeight
+                        ? left.recommendedImageRectHeight : right.recommendedImageRectHeight;
+                std::uint32_t maxWidth =
+                    left.maxImageRectWidth < right.maxImageRectWidth
+                        ? left.maxImageRectWidth : right.maxImageRectWidth;
+                std::uint32_t maxHeight =
+                    left.maxImageRectHeight < right.maxImageRectHeight
+                        ? left.maxImageRectHeight : right.maxImageRectHeight;
+                if (systemMaxWidth != 0 && systemMaxWidth < maxWidth)
+                {
+                    maxWidth = systemMaxWidth;
+                }
+                if (systemMaxHeight != 0 && systemMaxHeight < maxHeight)
+                {
+                    maxHeight = systemMaxHeight;
+                }
+                if (recommendedWidth != 0 && recommendedHeight != 0 &&
+                    maxWidth != 0 && maxHeight != 0)
+                {
+                    *sizeLimits = {
+                        recommendedWidth, recommendedHeight, maxWidth, maxHeight
+                    };
+                    AppendLine(
+                        report,
+                        "sharedEyeSizeRecommendation=" +
+                            std::to_string(recommendedWidth) + "x" +
+                            std::to_string(recommendedHeight));
+                    AppendLine(
+                        report,
+                        "sharedEyeSizeMaximum=" +
+                            std::to_string(maxWidth) + "x" +
+                            std::to_string(maxHeight));
+                }
+            }
         }
     }
     else
@@ -1043,7 +1132,10 @@ std::string Probe()
         AppendLine(report, "xrEnumerateViewConfigurationViews(count)=" + std::to_string(result));
     }
 
-    AppendLine(report, "status=ready");
+    AppendLine(
+        report,
+        sizeLimits != nullptr && sizeLimits->maxWidth == 0
+            ? "status=stereo-view-limits-unavailable" : "status=ready");
     destroyInstance(instance);
     FreeLibrary(loader);
     return report;
@@ -1262,6 +1354,7 @@ std::string ProbeD3D11Session(void* nativeTexture)
 
 std::mutex g_sessionMutex;
 std::thread g_frameThread;
+std::mutex g_renderCallbackMutex;
 std::atomic<bool> g_stopRequested{false};
 std::atomic<bool> g_firstFrameCompleted{false};
 std::atomic<bool> g_firstProjectionSubmitted{false};
@@ -1340,6 +1433,9 @@ PFN_xrWaitFrame g_waitFrame = nullptr;
 PFN_xrBeginFrame g_beginFrame = nullptr;
 PFN_xrEndFrame g_endFrame = nullptr;
 PFN_xrStringToPath g_stringToPath = nullptr;
+PFN_xrPathToString g_pathToString = nullptr;
+PFN_xrGetCurrentInteractionProfile g_getCurrentInteractionProfile = nullptr;
+std::string g_controllerCompatibilityReport;
 PFN_xrCreateActionSet g_createActionSet = nullptr;
 PFN_xrDestroyActionSet g_destroyActionSet = nullptr;
 PFN_xrCreateAction g_createAction = nullptr;
@@ -1719,10 +1815,77 @@ void UpdateControllerState(XrTime displayTime)
         values[23] = static_cast<float>(activeFlags);
     }
 
-    std::lock_guard<std::mutex> lock(g_controllerMutex);
-    std::copy(std::begin(snapshot), std::end(snapshot), g_latestControllerState);
-    ++g_latestControllerSequence;
-    g_latestControllerStateValid = true;
+    {
+        std::lock_guard<std::mutex> lock(g_controllerMutex);
+        std::copy(std::begin(snapshot), std::end(snapshot), g_latestControllerState);
+        ++g_latestControllerSequence;
+        g_latestControllerStateValid = true;
+    }
+
+    // Sample diagnostic state roughly once per second; the render path above
+    // continues using the same action data without extra per-frame work.
+    if (g_openXRFrameCount.load() % 90 != 0)
+    {
+        return;
+    }
+    std::string compatibility;
+    constexpr const char* actionNames[] = {
+        "gripPose", "aimPose", "thumbstick", "trigger", "squeeze",
+        "primary", "secondary", "menu", "thumbstickClick"
+    };
+    for (std::size_t hand = 0; hand < 2; ++hand)
+    {
+        std::string profile = "unavailable";
+        if (g_getCurrentInteractionProfile != nullptr && g_pathToString != nullptr)
+        {
+            XrInteractionProfileState profileState{};
+            profileState.type = XR_TYPE_INTERACTION_PROFILE_STATE;
+            const XrResult result = g_getCurrentInteractionProfile(
+                g_session, g_handPaths[hand], &profileState);
+            if (result < XR_SUCCESS)
+            {
+                profile = "query-error(" + std::to_string(result) + ")";
+            }
+            else if (profileState.interactionProfile == 0)
+            {
+                profile = "none";
+            }
+            else
+            {
+                char path[256]{};
+                std::uint32_t required = 0;
+                const XrResult pathResult = g_pathToString(
+                    g_instance, profileState.interactionProfile,
+                    static_cast<std::uint32_t>(sizeof(path)), &required, path);
+                profile = pathResult >= XR_SUCCESS
+                    ? std::string(path)
+                    : "path-error(" + std::to_string(pathResult) + ")";
+            }
+        }
+        AppendLine(compatibility,
+            "controllerProfile[" + std::to_string(hand) + "]=" + profile);
+        const std::uint32_t mask =
+            static_cast<std::uint32_t>(snapshot[hand * ControllerHandStride + 23]);
+        std::string active;
+        for (std::size_t bit = 0; bit < std::size(actionNames); ++bit)
+        {
+            if ((mask & (1u << bit)) != 0)
+            {
+                if (!active.empty())
+                {
+                    active += ',';
+                }
+                active += actionNames[bit];
+            }
+        }
+        AppendLine(compatibility,
+            "controllerAvailableInputs[" + std::to_string(hand) + "]=" +
+                (active.empty() ? "none" : active));
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_sessionMutex);
+        g_controllerCompatibilityReport = std::move(compatibility);
+    }
 }
 
 bool CreateBrightnessPipeline(std::int64_t textureFormat, std::string& report)
@@ -1953,6 +2116,13 @@ void FrameThreadMain()
                     const XrResult result = g_beginSession(g_session, &beginInfo);
                     status += "xrBeginSession=" + std::to_string(result) + "\n";
                     g_renderThreadSessionRunning = result >= XR_SUCCESS;
+                    if (result < XR_SUCCESS)
+                    {
+                        status += "status=session-begin-error\n";
+                        SetSessionStatus(status);
+                        g_stopRequested.store(true);
+                        break;
+                    }
                 }
                 else if (changed->state == XR_SESSION_STATE_STOPPING &&
                          g_renderThreadSessionRunning)
@@ -1960,6 +2130,13 @@ void FrameThreadMain()
                     const XrResult result = g_endSession(g_session);
                     status += "xrEndSession=" + std::to_string(result) + "\n";
                     g_renderThreadSessionRunning = false;
+                    if (result < XR_SUCCESS)
+                    {
+                        status += "status=session-end-error\n";
+                        SetSessionStatus(status);
+                        g_stopRequested.store(true);
+                        break;
+                    }
                 }
                 else if (changed->state == XR_SESSION_STATE_EXITING ||
                          changed->state == XR_SESSION_STATE_LOSS_PENDING)
@@ -2279,6 +2456,10 @@ void StopPersistentSession()
     g_brightnessScale.store(1.0f);
     g_stereoSeparationScale.store(1.0f);
     g_stopRequested.store(true);
+    // Stop can run on Unity's main thread while a previously queued plugin
+    // event is executing on the render thread. Wait before releasing textures,
+    // swapchains, or the OpenXR instance that callback may still be using.
+    std::lock_guard<std::mutex> renderLock(g_renderCallbackMutex);
     if (g_frameThread.joinable())
     {
         g_frameThread.join();
@@ -2403,6 +2584,12 @@ void StopPersistentSession()
     g_beginFrame = nullptr;
     g_endFrame = nullptr;
     g_stringToPath = nullptr;
+    g_pathToString = nullptr;
+    g_getCurrentInteractionProfile = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_sessionMutex);
+        g_controllerCompatibilityReport.clear();
+    }
     g_createActionSet = nullptr;
     g_destroyActionSet = nullptr;
     g_createAction = nullptr;
@@ -2478,6 +2665,14 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
             report,
             "unitySourceFormat[" + std::to_string(index) + "]=" +
                 std::to_string(static_cast<unsigned>(sourceDescriptions[index].Format)));
+        AppendLine(
+            report,
+            "unitySourceDetails[" + std::to_string(index) + "]=" +
+                std::string(DxgiFormatName(sourceDescriptions[index].Format)) +
+                ", samples=" + std::to_string(sourceDescriptions[index].SampleDesc.Count) +
+                ", mipLevels=" + std::to_string(sourceDescriptions[index].MipLevels) +
+                ", arraySize=" + std::to_string(sourceDescriptions[index].ArraySize) +
+                ", bindFlags=" + std::to_string(sourceDescriptions[index].BindFlags));
     }
 
     AppendLine(report, "d3d11FrameScheduling=unity-render-thread");
@@ -2504,6 +2699,17 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
         unityAdapterIdentified = true;
         AppendLine(report, "unityAdapter=" + WideToUtf8(adapterDescription.Description));
         AppendLine(report, "unityAdapterLuid=" + LuidString(unityAdapterLuid));
+        AppendLine(report, "unityAdapterIds=vendor:" +
+            std::to_string(adapterDescription.VendorId) + ", device:" +
+            std::to_string(adapterDescription.DeviceId) + ", subsystem:" +
+            std::to_string(adapterDescription.SubSysId) + ", revision:" +
+            std::to_string(adapterDescription.Revision));
+        AppendLine(report, "unityAdapterMemoryMiB=dedicatedVideo:" +
+            std::to_string(adapterDescription.DedicatedVideoMemory / (1024 * 1024)) +
+            ", dedicatedSystem:" +
+            std::to_string(adapterDescription.DedicatedSystemMemory / (1024 * 1024)) +
+            ", sharedSystem:" +
+            std::to_string(adapterDescription.SharedSystemMemory / (1024 * 1024)));
     }
     else
     {
@@ -2552,6 +2758,8 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
     const auto getInstanceProcAddr =
         LoadFunction<PFN_xrGetInstanceProcAddr>(g_loader, "xrGetInstanceProcAddr");
     const auto getSystem = LoadFunction<PFN_xrGetSystem>(g_loader, "xrGetSystem");
+    const auto getSystemProperties =
+        LoadFunction<PFN_xrGetSystemProperties>(g_loader, "xrGetSystemProperties");
     const auto createSession = LoadFunction<PFN_xrCreateSession>(g_loader, "xrCreateSession");
     g_destroySession = LoadFunction<PFN_xrDestroySession>(g_loader, "xrDestroySession");
     const auto enumerateViews =
@@ -2584,6 +2792,10 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
     g_beginFrame = LoadFunction<PFN_xrBeginFrame>(g_loader, "xrBeginFrame");
     g_endFrame = LoadFunction<PFN_xrEndFrame>(g_loader, "xrEndFrame");
     g_stringToPath = LoadFunction<PFN_xrStringToPath>(g_loader, "xrStringToPath");
+    g_pathToString = LoadFunction<PFN_xrPathToString>(g_loader, "xrPathToString");
+    g_getCurrentInteractionProfile =
+        LoadFunction<PFN_xrGetCurrentInteractionProfile>(
+            g_loader, "xrGetCurrentInteractionProfile");
     g_createActionSet = LoadFunction<PFN_xrCreateActionSet>(g_loader, "xrCreateActionSet");
     g_destroyActionSet = LoadFunction<PFN_xrDestroyActionSet>(g_loader, "xrDestroyActionSet");
     g_createAction = LoadFunction<PFN_xrCreateAction>(g_loader, "xrCreateAction");
@@ -2605,7 +2817,8 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
 
     if (createInstance == nullptr || g_destroyInstance == nullptr ||
         getInstanceProperties == nullptr ||
-        getInstanceProcAddr == nullptr || getSystem == nullptr || createSession == nullptr ||
+        getInstanceProcAddr == nullptr || getSystem == nullptr ||
+        getSystemProperties == nullptr || createSession == nullptr ||
         g_destroySession == nullptr || enumerateViews == nullptr || enumerateFormats == nullptr ||
         createSwapchain == nullptr || g_destroySwapchain == nullptr ||
         enumerateSwapchainImages == nullptr || g_acquireSwapchainImage == nullptr ||
@@ -2742,10 +2955,37 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
     result = enumerateViews(
         g_instance, systemId, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
         viewCount, &viewCount, views.data());
-    if (result < XR_SUCCESS)
+    if (result < XR_SUCCESS || viewCount != 2)
     {
         StopPersistentSession();
         return report + "status=stereo-views-unavailable\n";
+    }
+
+    XrSystemProperties systemProperties{};
+    systemProperties.type = XR_TYPE_SYSTEM_PROPERTIES;
+    result = getSystemProperties(g_instance, systemId, &systemProperties);
+    if (result < XR_SUCCESS)
+    {
+        StopPersistentSession();
+        return report + "status=system-properties-unavailable\n";
+    }
+    for (std::uint32_t index = 0; index < 2; ++index)
+    {
+        const auto& source = sourceDescriptions[index];
+        const auto& view = views[index];
+        if (source.Width == 0 || source.Height == 0 ||
+            source.Width > view.maxImageRectWidth ||
+            source.Height > view.maxImageRectHeight ||
+            source.Width > systemProperties.graphicsProperties.maxSwapchainImageWidth ||
+            source.Height > systemProperties.graphicsProperties.maxSwapchainImageHeight)
+        {
+            AppendLine(report, "eyeSourceExceedsRuntimeMaximum[" +
+                std::to_string(index) + "]=" +
+                std::to_string(source.Width) + "x" +
+                std::to_string(source.Height));
+            StopPersistentSession();
+            return report + "status=eye-size-out-of-range\n";
+        }
     }
 
     std::uint32_t formatCount = 0;
@@ -2773,22 +3013,92 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
     }
     AppendLine(report, "swapchainFormats=" + availableFormats);
 
+    // A typeless Unity eye texture can be viewed as either color encoding in
+    // its own 8-bit family. For a typed source, keep the exact format: the
+    // brightness SRV must be valid for that same texture as well as the copy.
+    const auto sourceSupportsFormat = [](DXGI_FORMAT source, DXGI_FORMAT candidate)
+    {
+        return (source == candidate && source != DXGI_FORMAT_UNKNOWN) ||
+            (source == DXGI_FORMAT_R8G8B8A8_TYPELESS &&
+                (candidate == DXGI_FORMAT_R8G8B8A8_UNORM ||
+                 candidate == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)) ||
+            (source == DXGI_FORMAT_B8G8R8A8_TYPELESS &&
+                (candidate == DXGI_FORMAT_B8G8R8A8_UNORM ||
+                 candidate == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB));
+    };
+    const auto usableFormat = [&](std::int64_t format)
+    {
+        const DXGI_FORMAT candidate = static_cast<DXGI_FORMAT>(format);
+        if (!sourceSupportsFormat(sourceDescriptions[0].Format, candidate) ||
+            !sourceSupportsFormat(sourceDescriptions[1].Format, candidate))
+        {
+            return false;
+        }
+        UINT support = 0;
+        const HRESULT supportResult = g_device->CheckFormatSupport(candidate, &support);
+        return SUCCEEDED(supportResult) &&
+            (support & (D3D11_FORMAT_SUPPORT_RENDER_TARGET |
+                        D3D11_FORMAT_SUPPORT_SHADER_SAMPLE)) ==
+                (D3D11_FORMAT_SUPPORT_RENDER_TARGET |
+                 D3D11_FORMAT_SUPPORT_SHADER_SAMPLE);
+    };
     const std::int64_t preferredFormats[] = {
         DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
         DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
         DXGI_FORMAT_R8G8B8A8_UNORM,
         DXGI_FORMAT_B8G8R8A8_UNORM
     };
-    std::int64_t selectedFormat = formats.front();
+    std::int64_t selectedFormat = -1;
     for (const std::int64_t preferred : preferredFormats)
     {
-        if (std::find(formats.begin(), formats.end(), preferred) != formats.end())
+        if (std::find(formats.begin(), formats.end(), preferred) != formats.end() &&
+            usableFormat(preferred))
         {
             selectedFormat = preferred;
             break;
         }
     }
+    if (selectedFormat < 0)
+    {
+        for (const std::int64_t advertised : formats)
+        {
+            if (usableFormat(advertised))
+            {
+                selectedFormat = advertised;
+                break;
+            }
+        }
+    }
+    if (selectedFormat < 0)
+    {
+        AppendLine(report, "noCompatibleSwapchainFormatForUnitySources=true");
+        const std::size_t diagnosticCount = std::min<std::size_t>(formats.size(), 64);
+        for (std::size_t index = 0; index < diagnosticCount; ++index)
+        {
+            const DXGI_FORMAT candidate = static_cast<DXGI_FORMAT>(formats[index]);
+            UINT support = 0;
+            const HRESULT supportResult = g_device->CheckFormatSupport(candidate, &support);
+            AppendLine(report,
+                "formatCandidate[" + std::to_string(formats[index]) + "]=" +
+                DxgiFormatName(candidate) +
+                ", source0ViewCompatible=" +
+                (sourceSupportsFormat(sourceDescriptions[0].Format, candidate) ? "true" : "false") +
+                ", source1ViewCompatible=" +
+                (sourceSupportsFormat(sourceDescriptions[1].Format, candidate) ? "true" : "false") +
+                ", checkFormatSupportHresult=" + std::to_string(supportResult) +
+                ", supportFlags=" + std::to_string(support));
+        }
+        if (formats.size() > diagnosticCount)
+        {
+            AppendLine(report, "formatCandidateDiagnosticsTruncated=" +
+                std::to_string(formats.size() - diagnosticCount));
+        }
+        StopPersistentSession();
+        return report + "status=swapchain-format-incompatible\n";
+    }
     AppendLine(report, "swapchainFormat=" + std::to_string(selectedFormat));
+    AppendLine(report, "swapchainFormatName=" +
+        std::string(DxgiFormatName(static_cast<DXGI_FORMAT>(selectedFormat))));
     AppendLine(report, "stereoViewCount=" + std::to_string(viewCount));
 
     for (std::uint32_t index = 0; index < viewCount; ++index)
@@ -2955,6 +3265,7 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
 
 void __stdcall UnityRenderThreadOpenXRFrame(int)
 {
+    std::lock_guard<std::mutex> renderLock(g_renderCallbackMutex);
     if (!g_stopRequested.load() &&
         g_instance != nullptr &&
         g_session != nullptr)
@@ -2972,6 +3283,26 @@ extern "C" __declspec(dllexport) int __cdecl SSVR_ProbeOpenXR(char* output, std:
     }
     catch (...)
     {
+        return CopyReport("status=native-exception\n", output, capacity);
+    }
+}
+
+extern "C" __declspec(dllexport) int __cdecl SSVR_QueryStereoViewSizeLimits(
+    StereoViewSizeLimits* sizeLimits,
+    char* output,
+    std::uint32_t capacity)
+{
+    if (sizeLimits == nullptr)
+    {
+        return CopyReport("status=output-unavailable\n", output, capacity);
+    }
+    try
+    {
+        return CopyReport(Probe(sizeLimits), output, capacity);
+    }
+    catch (...)
+    {
+        *sizeLimits = {};
         return CopyReport("status=native-exception\n", output, capacity);
     }
 }
@@ -3072,6 +3403,7 @@ extern "C" __declspec(dllexport) int __cdecl SSVR_GetD3D11FrameLoopStatus(
     std::lock_guard<std::mutex> lock(g_sessionMutex);
     return CopyReport(
         g_sessionStatus +
+            g_controllerCompatibilityReport +
             "firstFrame=" +
             std::string(g_firstFrameCompleted.load() ? "success\n" : "pending\n") +
             "firstProjection=" +
