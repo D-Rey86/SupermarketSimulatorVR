@@ -120,6 +120,13 @@ public sealed class VrSettingsMenu : MonoBehaviour
     private const float CanvasHeight = 1000f;
     private const int BaseEyeWidth = 2212;
     private const int BaseEyeHeight = 2352;
+    // The headset-verified baseline is 70% of SteamVR's 3160x3360 recommendation.
+    // Preserve that pixel workload while adapting to each runtime's view size.
+    internal const int RuntimeRecommendedBaselinePercent = 70;
+    private static int _runtimeEyeWidth = BaseEyeWidth;
+    private static int _runtimeEyeHeight = BaseEyeHeight;
+    private static int _runtimeEyeMaxWidth = int.MaxValue;
+    private static int _runtimeEyeMaxHeight = int.MaxValue;
     private const int BaseUiWidth = 1920;
     private const int BaseUiHeight = 1080;
     private static readonly int[] ResolutionPresetScales = { 65, 80, 100, 150, 200 };
@@ -201,10 +208,10 @@ public sealed class VrSettingsMenu : MonoBehaviour
     internal static bool IsOpen => Active != null && Active._isOpen;
     internal MeshRenderer PanelRenderer => _panelRenderer;
     internal static int ConfiguredResolutionScalePercent { get; private set; } = 100;
-    internal static int ConfiguredEyeWidth => ScaleDimension(
-        BaseEyeWidth, ConfiguredResolutionScalePercent);
-    internal static int ConfiguredEyeHeight => ScaleDimension(
-        BaseEyeHeight, ConfiguredResolutionScalePercent);
+    internal static int ConfiguredEyeWidth => ScaleEyeDimension(
+        _runtimeEyeWidth, _runtimeEyeMaxWidth, ConfiguredResolutionScalePercent);
+    internal static int ConfiguredEyeHeight => ScaleEyeDimension(
+        _runtimeEyeHeight, _runtimeEyeMaxHeight, ConfiguredResolutionScalePercent);
     internal static int ConfiguredUiResolutionScalePercent { get; private set; } = 100;
     internal static int ConfiguredUiSizePercent { get; private set; } = 100;
     internal static int ConfiguredUiHorizontalPositionCentimeters { get; private set; }
@@ -227,6 +234,47 @@ public sealed class VrSettingsMenu : MonoBehaviour
         VrDominantHand.Right;
     internal static VrAntiAliasingMode ConfiguredAntiAliasing { get; private set; } =
         VrAntiAliasingMode.Off;
+
+    internal static void SetRuntimeEyeSizeLimits(
+        int recommendedWidth, int recommendedHeight, int maxWidth, int maxHeight)
+    {
+        if (recommendedWidth <= 0 || recommendedHeight <= 0 ||
+            maxWidth <= 0 || maxHeight <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(recommendedWidth));
+        }
+        _runtimeEyeWidth = ScaleEyeDimension(
+            recommendedWidth, int.MaxValue, RuntimeRecommendedBaselinePercent);
+        _runtimeEyeHeight = ScaleEyeDimension(
+            recommendedHeight, int.MaxValue, RuntimeRecommendedBaselinePercent);
+        _runtimeEyeMaxWidth = maxWidth;
+        _runtimeEyeMaxHeight = maxHeight;
+        Active?.UpdateRuntimeResolutionPresentation();
+    }
+
+    private void UpdateRuntimeResolutionPresentation()
+    {
+        if (_resolutionPresetOption != null)
+        {
+            string[] names = { "Low", "Medium", "High", "Ultra", "Max" };
+            for (int index = 0; index < ResolutionPresetScales.Length; ++index)
+            {
+                int scale = ResolutionPresetScales[index];
+                int width = ScaleEyeDimension(_runtimeEyeWidth, _runtimeEyeMaxWidth, scale);
+                int height = ScaleEyeDimension(_runtimeEyeHeight, _runtimeEyeMaxHeight, scale);
+                _resolutionPresetOption.Choices[index] =
+                    $"{names[index]}\n{width} × {height} per eye";
+                if (index < _resolutionPresetOption.PresetTexts.Length &&
+                    _resolutionPresetOption.PresetTexts[index] != null)
+                {
+                    _resolutionPresetOption.PresetTexts[index].text =
+                        _resolutionPresetOption.Choices[index];
+                }
+            }
+        }
+        UpdateResolutionPresentation();
+        _captureDirty = true;
+    }
 
     public void Awake()
     {
@@ -1694,9 +1742,14 @@ public sealed class VrSettingsMenu : MonoBehaviour
         bool restartRequired =
             _activeEyeWidth != ConfiguredEyeWidth ||
             _activeEyeHeight != ConfiguredEyeHeight;
+        bool runtimeLimited =
+            (double)_runtimeEyeWidth * ConfiguredResolutionScalePercent / 100d >
+                _runtimeEyeMaxWidth ||
+            (double)_runtimeEyeHeight * ConfiguredResolutionScalePercent / 100d >
+                _runtimeEyeMaxHeight;
         _resolutionScaleOption.Suffix = restartRequired
             ? "%   • RESTART REQUIRED"
-            : "%";
+            : runtimeLimited ? "%   • SIZE LIMIT" : "%";
     }
 
     private void UpdateAntiAliasingPresentation()
@@ -1817,6 +1870,12 @@ public sealed class VrSettingsMenu : MonoBehaviour
     private static int ScaleDimension(int baseDimension, int scalePercent)
     {
         return Mathf.Max(1, Mathf.RoundToInt(baseDimension * scalePercent / 100f));
+    }
+
+    private static int ScaleEyeDimension(int baseDimension, int maxDimension, int scalePercent)
+    {
+        double scaled = Math.Round((double)baseDimension * scalePercent / 100d);
+        return (int)Math.Max(1d, Math.Min(maxDimension, scaled));
     }
 
     private static Image CreateImage(string name, Transform parent, Color color)
