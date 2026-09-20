@@ -193,8 +193,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private readonly List<Canvas> _worldSpaceCanvasPanelCandidates = new();
     private readonly HashSet<int> _worldSpaceCanvasPanelSeenIds = new();
     private readonly List<int> _worldSpaceCanvasPanelStaleIds = new();
-    private float _nextTabletPanelGeometryAt;
-    private int _tabletPanelGeometrySamples;
     private GameObject _gameplayUiCaptureCameraObject;
     private Camera _gameplayUiCaptureCamera;
     private RenderTexture _gameplayUiTexture;
@@ -818,7 +816,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     public void Update()
     {
         EnforceFullRateRendering();
-        PerformanceAuditTiming.ReportIfDue();
 
         if (!_started)
         {
@@ -2288,8 +2285,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _controllerPointerData.delta = pointerPosition - previousPosition;
         _controllerPointerData.position = pointerPosition;
         var results = new Il2CppSystem.Collections.Generic.List<RaycastResult>();
-        long pointerStarted = PerformanceAuditTiming.Start();
-        long pointerPrepareStarted = PerformanceAuditTiming.Start();
         bool preparedCapturedOverlay =
             _controllerUiHitEquipmentRoot == null &&
             _gameplayUiPanelObject != null &&
@@ -2298,30 +2293,17 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         {
             PrepareCapturedOverlayForPointerRaycast();
         }
-        PerformanceAuditTiming.Record(
-            PerformanceAuditTiming.Phase.PointerPrepare,
-            pointerPrepareStarted);
         try
         {
-            long raycastStarted = PerformanceAuditTiming.Start();
             eventSystem.RaycastAll(_controllerPointerData, results);
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.PointerEventRaycast,
-                raycastStarted);
         }
         finally
         {
-            long pointerRestoreStarted = PerformanceAuditTiming.Start();
             if (preparedCapturedOverlay)
             {
                 RestoreOverlayCanvases();
                 Canvas.ForceUpdateCanvases();
             }
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.PointerRestore,
-                pointerRestoreStarted);
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.PointerRaycast, pointerStarted);
         }
 
         GameObject hoverTarget = null;
@@ -3790,7 +3772,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _renderingScheduledEyes = true;
         _pipelineEyesReady = false;
         _lastEyeRenderFrame = Time.frameCount;
-        long stereoStarted = PerformanceAuditTiming.Start();
         try
         {
             for (int eye = 0; eye < 2; ++eye)
@@ -3806,29 +3787,17 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     InstancedRenderer instancedRenderer = InstancedRenderer.Instance;
                     if (instancedRenderer != null)
                     {
-                        long instancedStarted = PerformanceAuditTiming.Start();
                         instancedRenderer.Render(context, _sourceCameras[eye]);
-                        PerformanceAuditTiming.Record(
-                            PerformanceAuditTiming.Phase.StereoInstancedRender,
-                            instancedStarted);
                     }
-                    long cameraStarted = PerformanceAuditTiming.Start();
                     UniversalRenderPipeline.RenderSingleCamera(
                         context,
                         _sourceCameras[eye]);
-                    PerformanceAuditTiming.Record(
-                        PerformanceAuditTiming.Phase.StereoCameraRender,
-                        cameraStarted);
                     RestorePostTaaUiRenderers();
-                    long compositeStarted = PerformanceAuditTiming.Start();
                     CompositePostTaaUi(
                         _sourceCameras[eye],
                         postTaaUiRendererCount,
                         context,
                         true);
-                    PerformanceAuditTiming.Record(
-                        PerformanceAuditTiming.Phase.StereoUiComposite,
-                        compositeStarted);
                     if (!_instancedRendererLogged)
                     {
                         _instancedRendererLogged = true;
@@ -3868,8 +3837,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             // Unity continues with its normal desktop-camera render.
             DeactivateWorldSpaceCanvasPanels();
             _renderingScheduledEyes = false;
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.StereoEyePair, stereoStarted);
         }
     }
 
@@ -3889,16 +3856,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             return;
         }
 
-        long overlayStarted = PerformanceAuditTiming.Start();
-        long refreshStarted = PerformanceAuditTiming.Start();
         RefreshOverlayCanvases();
-        PerformanceAuditTiming.Record(
-            PerformanceAuditTiming.Phase.OverlayRefresh, refreshStarted);
         if (_overlayCanvases.Length == 0)
         {
             _gameplayUiPanelObject.SetActive(false);
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.OverlayCapture, overlayStarted);
             return;
         }
 
@@ -3911,10 +3872,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         uiCamera.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         uiCamera.ResetProjectionMatrix();
 
-        long layerStarted = PerformanceAuditTiming.Start();
         ApplyVrUiLayer();
-        PerformanceAuditTiming.Record(
-            PerformanceAuditTiming.Phase.OverlayLayerChange, layerStarted);
         try
         {
             foreach (Canvas canvas in _overlayCanvases)
@@ -3928,20 +3886,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 canvas.worldCamera = uiCamera;
                 canvas.planeDistance = 1f;
             }
-            long canvasUpdateStarted = PerformanceAuditTiming.Start();
             Canvas.ForceUpdateCanvases();
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.OverlayCanvasUpdate,
-                canvasUpdateStarted);
 
             _suppressPipelineHooks = true;
             try
             {
-                long renderStarted = PerformanceAuditTiming.Start();
                 uiCamera.Render();
-                PerformanceAuditTiming.Record(
-                    PerformanceAuditTiming.Phase.OverlayCameraRender,
-                    renderStarted);
             }
             finally
             {
@@ -3992,19 +3942,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
         finally
         {
-            long restoreStarted = PerformanceAuditTiming.Start();
             RestoreOverlayCanvases();
             RestoreOverlayLayers();
-            long canvasUpdateStarted = PerformanceAuditTiming.Start();
             Canvas.ForceUpdateCanvases();
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.OverlayCanvasUpdate,
-                canvasUpdateStarted);
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.OverlayRestore,
-                restoreStarted);
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.OverlayCapture, overlayStarted);
         }
     }
 
@@ -5009,45 +4949,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             new Vector3(worldWidth, worldHeight, 1f);
         panel.GameObject.SetActive(true);
 
-        if (tabletPanel && _tabletPanelGeometrySamples < 40 &&
-            Time.unscaledTime >= _nextTabletPanelGeometryAt)
-        {
-            _nextTabletPanelGeometryAt = Time.unscaledTime + 0.5f;
-            ++_tabletPanelGeometrySamples;
-            RectTransform tabletScreen = canvas.transform.Find("Tablet Screen")
-                ?.GetComponent<RectTransform>();
-            if (tabletScreen == null)
-            {
-                Plugin.Logger.LogWarning(
-                    "[TabletPanelGeometry] tabletScreenFound=false.");
-            }
-            else
-            {
-                Rect rect = tabletScreen.rect;
-                Vector3 screenCenter = tabletScreen.TransformPoint(
-                    new Vector3(rect.center.x, rect.center.y, 0f));
-                float screenWidth = Vector3.Distance(
-                    tabletScreen.TransformPoint(new Vector3(rect.xMin, rect.center.y, 0f)),
-                    tabletScreen.TransformPoint(new Vector3(rect.xMax, rect.center.y, 0f)));
-                float screenHeight = Vector3.Distance(
-                    tabletScreen.TransformPoint(new Vector3(rect.center.x, rect.yMin, 0f)),
-                    tabletScreen.TransformPoint(new Vector3(rect.center.x, rect.yMax, 0f)));
-                Vector3 delta = panel.GameObject.transform.position - screenCenter;
-                float planeAlignment = Mathf.Abs(Vector3.Dot(
-                    panel.GameObject.transform.forward, tabletScreen.forward));
-                Plugin.Logger.LogInfo(
-                    $"[TabletPanelGeometry] sample={_tabletPanelGeometrySamples} " +
-                    $"screenLocalDeltaMeters=({Vector3.Dot(delta, tabletScreen.right):F4}," +
-                    $"{Vector3.Dot(delta, tabletScreen.up):F4}," +
-                    $"{Vector3.Dot(delta, tabletScreen.forward):F4}) " +
-                    $"panelMeters=({worldWidth:F4},{worldHeight:F4}) " +
-                    $"screenMeters=({screenWidth:F4},{screenHeight:F4}) " +
-                    $"planeAlignment={planeAlignment:F4} " +
-                    $"cachedLocalCenter={panel.LocalCenter} " +
-                    $"cachedLocalSize=({panel.LocalWidth:F4},{panel.LocalHeight:F4}).");
-            }
-        }
-
         if (Time.unscaledTime < panel.NextCaptureAt)
         {
             return;
@@ -5055,8 +4956,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool computerPanel = canvas.name == "Desktop Canvas";
         panel.NextCaptureAt = Time.unscaledTime +
             1f / (computerPanel ? 6f : 4f);
-        long equipmentStarted = PerformanceAuditTiming.Start();
-        long hierarchyStarted = PerformanceAuditTiming.Start();
 
         Transform captureRoot = computerPanel && canvas.transform.parent != null
             ? canvas.transform.parent
@@ -5066,9 +4965,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Canvas[] captureCanvases = captureRoot.GetComponentsInChildren<Canvas>(true);
         Camera[] originalCameras = new Camera[captureCanvases.Length];
         float[] originalPlaneDistances = new float[captureCanvases.Length];
-        PerformanceAuditTiming.Record(
-            PerformanceAuditTiming.Phase.EquipmentHierarchy,
-            hierarchyStarted);
         Camera captureCamera = _gameplayUiCaptureCamera;
         RenderTexture previousActiveTexture = RenderTexture.active;
         bool previousSuppressPipelineHooks = _suppressPipelineHooks;
@@ -5100,11 +4996,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 panelRotation);
             Canvas.ForceUpdateCanvases();
             _suppressPipelineHooks = true;
-            long equipmentRenderStarted = PerformanceAuditTiming.Start();
             captureCamera.Render();
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.EquipmentCameraRender,
-                equipmentRenderStarted);
         }
         catch (Exception exception)
         {
@@ -5133,9 +5025,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 }
             }
             Canvas.ForceUpdateCanvases();
-            PerformanceAuditTiming.Record(
-                PerformanceAuditTiming.Phase.EquipmentCapture,
-                equipmentStarted);
         }
     }
 

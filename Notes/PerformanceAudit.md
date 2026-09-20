@@ -634,6 +634,27 @@ References: [Unity stereo rendering](https://docs.unity3d.com/2023.2/Documentati
 
 ## Measurement sequence
 
+### September 19 diagnostic cleanup
+
+The last headset-verified managed build (`259CFA0A...19AABFD48`) still included
+the temporary `PerformanceAuditTiming` hooks around pointer raycasts, stereo
+eye rendering, UI capture, equipment capture, and physical tool gestures. It
+sampled timestamps during normal play and wrote 217 `[PerformanceAudit]` lines
+in the saved run. A bounded tablet geometry diagnostic also logged 15 lines.
+Those were inadvertently left in the working build. They have been removed
+without changing the wrapped rendering, input, equipment placement, or tool
+logic. The earlier camera/light census hooks were already source-reverted.
+
+Release build passed with zero warnings/errors. Managed SHA-256
+`8052D471C9692B0A63EF7864716CE3184BFD78AD613A7CAB47B13355383B5F7E`
+is installed for headset validation; the exact prior DLLs and log are saved at
+`Builds/Checkpoints/PerformanceAuditCleanupBaseline-20260919`. Runtime
+validation is pending. The once-per-second native status poll remains for
+operational health; it logs the full status only at startup or on failure. The
+native timing-stat export is not called by the managed plugin. No native DLL,
+OpenXR loader, resolution, or quality setting was changed. There is no measured
+FPS claim for this cleanup.
+
 1. Preserve the current DLL/config/log baseline and record the exact headset
    runtime, refresh rate, eye/UI scales, AA, brightness, and desktop size.
 2. Capture repeatable 2–3 minute segments in normal store movement, computer

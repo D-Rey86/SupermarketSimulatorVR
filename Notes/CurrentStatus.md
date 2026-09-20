@@ -35,6 +35,16 @@ The accepted baseline binaries are:
 - Khronos `openxr_loader.dll`:
   `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
 
+September 19 diagnostic cleanup candidate: the managed DLL currently installed
+for headset validation is SHA-256
+`8052D471C9692B0A63EF7864716CE3184BFD78AD613A7CAB47B13355383B5F7E`.
+It removes the per-frame `PerformanceAuditTiming` calls and ten-second audit
+reports, plus the bounded tablet-panel geometry logger. The exact preceding
+headset-verified managed/native/loader DLLs and log are preserved at
+`Builds/Checkpoints/PerformanceAuditCleanupBaseline-20260919`. The source diff
+only removes diagnostic code; Release build passed with zero warnings/errors.
+Runtime visual and control validation of this cleanup candidate is pending.
+
 Performance-audit note (September 19): the latest headset-verified managed
 DLL is the root-only overlay-layer candidate, SHA-256
 `259CFA0AD4589AF65D70CF409EFCE416469E70B018AAA8A36A15B0A19AABFD48`.
@@ -55,7 +65,7 @@ log and extracted video frames are at
 `Builds/Checkpoints/PerformanceAuditLightsHigh-20260919`. The evidence points
 to CPU-side work or waiting associated with the lights, but these instrumented
 sections do not explain the full frame-time increase. The actual runtime store
-light count and the responsible CPU phase remain unmeasured.
+light count was later measured; the responsible CPU phase remains unmeasured.
 That verified DLL is staged at
 `Builds/Checkpoints/PerformanceAuditRootOnlyOverlayCandidate-20260919`.
 The read-only store-light census diagnostic candidate, SHA-256
