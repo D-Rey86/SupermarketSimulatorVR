@@ -31,6 +31,17 @@ The next reported issue is that menus and the tool wheel remain unavailable
 after putting the bag on the floor. The button router still treats the stale
 `CurrentObject` bag reference as button ownership even after
 `OnlineOrderInteraction.Enable=False`.
+The accepted headset-tested build now uses the enabled online-order
+interaction to own X/Y/B/grips and keeps an already-held button owned through
+release. Its Release build passed with zero warnings/errors; installed SHA-256
+is `6CB9FAD2A78956FB979B9412882740AF864F39A3C183FC1FE4BD30A8C2ED0937`.
+The user confirmed that B menu and Y tool wheel work after placement. The
+exact DLL and log are saved at
+`Builds/Checkpoints/OnlineOrderBagMenusAccepted-20260920`.
+The next request is to use right trigger, rather than left trigger, to confirm
+online-order placement mode. The latest log proves that native
+`OnlineOrderInteraction.OnUse(true)` on left trigger places the bag when
+`m_PlacingMode=True`; the current right trigger invokes `OnTake` in that state.
 See `DiagnosticFindings.md` for the routing and timing rationale.
 
 On `codex/final-prerelease-polishing`, a managed-only change keeps the

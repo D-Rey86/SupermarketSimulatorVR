@@ -45,6 +45,24 @@ after placing the bag. Source inspection shows the button router also claims
 X/Y/B/grips whenever `CurrentObject` still points to an `OrderPaperBag`,
 regardless of the now-disabled online-order interaction.
 
+The menu/tool-wheel candidate treats bag buttons as owned only while both the
+bag is referenced and `OnlineOrderInteraction.Enable=True`. It also retains
+ownership for a button that was already down at the transition, until that
+same physical button is released. A new B or Y press after placement is thus
+routed to back/pause or the tool wheel, while no held press can leak into a
+different action. Trigger routing and the confirmed native Take exception are
+unchanged. Headset validation of menu, tool wheel, pickup, and re-equipped
+bag controls is pending.
+
+The user confirmed the menu/tool-wheel fix works. The exact accepted DLL and
+run log are saved at `Builds/Checkpoints/OnlineOrderBagMenusAccepted-20260920`
+(SHA-256 `6CB9FAD2A78956FB979B9412882740AF864F39A3C183FC1FE4BD30A8C2ED0937`).
+The user next requested right trigger for placing the online-order bag. In
+the accepted log, right trigger invokes `OnTake` while
+`OnlineOrderInteraction.m_PlacingMode=True` and does not place. Left trigger
+invokes `OnUse(true)` in that state, followed by `Enable=False` and
+`m_PlacingMode=False`, establishing native `OnUse` as the placement action.
+
 ## Online-order bag add/remove input (2026-09-20)
 
 The accepted paper rendering and calibrated-pose run, log, and managed DLL

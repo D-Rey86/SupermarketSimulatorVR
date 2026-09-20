@@ -1854,21 +1854,34 @@ public sealed class GameplayVrBinding : MonoBehaviour
     internal static bool IsOpenXrOnlineOrderPickupTarget =>
         _onlineOrderPickupTarget;
 
-    internal static bool IsOpenXrOnlineOrderButtonContext =>
-        _onlineOrderButtonOwnership ||
-        _localInteraction?.PlayerInstance?.PlayerObjectHolder?.CurrentObject?
-            .GetComponent<OrderPaperBag>() != null;
+    internal static bool IsOpenXrOnlineOrderButtonContext
+    {
+        get
+        {
+            PlayerInstance player = _localInteraction?.PlayerInstance;
+            bool bagActive = player?.PlayerObjectHolder?.CurrentObject?
+                .GetComponent<OrderPaperBag>() != null &&
+                player.OnlineOrderInteraction != null &&
+                player.OnlineOrderInteraction.Enable;
+            bool heldButtonOwned = _onlineOrderButtonOwnership &&
+                (_onlineOrderXPressed || _onlineOrderYPressed ||
+                 _onlineOrderBPressed || _onlineOrderLeftGripPressed ||
+                 _onlineOrderRightGripPressed);
+            return bagActive || heldButtonOwned;
+        }
+    }
 
     internal static bool SetOpenXrOnlineOrderButtons(
         bool xPressed, bool yPressed, bool bPressed,
         float leftGrip, float rightGrip, bool available)
     {
         PlayerInstance player = _localInteraction?.PlayerInstance;
-        bool holdingBag = player?.PlayerObjectHolder?.CurrentObject?
+        bool bagReferenced = player?.PlayerObjectHolder?.CurrentObject?
             .GetComponent<OrderPaperBag>() != null;
-        OnlineOrderInteraction order = holdingBag
+        OnlineOrderInteraction order = bagReferenced
             ? player.OnlineOrderInteraction : null;
-        bool canAct = available && order != null && order.Enable;
+        bool bagActive = bagReferenced && order != null && order.Enable;
+        bool canAct = available && bagActive;
         bool leftPressed = _onlineOrderLeftGripPressed
             ? leftGrip > 0.25f : leftGrip >= 0.75f;
         bool rightPressed = _onlineOrderRightGripPressed
@@ -1879,6 +1892,12 @@ public sealed class GameplayVrBinding : MonoBehaviour
         bool rightRising = rightPressed && !_onlineOrderRightGripPressed;
         bool bRising = bPressed && !_onlineOrderBPressed;
         bool yFalling = !yPressed && _onlineOrderYPressed;
+        bool continuingOwnedPress = _onlineOrderButtonOwnership &&
+            ((xPressed && _onlineOrderXPressed) ||
+             (yPressed && _onlineOrderYPressed) ||
+             (bPressed && _onlineOrderBPressed) ||
+             (leftPressed && _onlineOrderLeftGripPressed) ||
+             (rightPressed && _onlineOrderRightGripPressed));
 
         try
         {
@@ -1965,9 +1984,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
         _onlineOrderBPressed = bPressed;
         _onlineOrderLeftGripPressed = leftPressed;
         _onlineOrderRightGripPressed = rightPressed;
-        _onlineOrderButtonOwnership = holdingBag ||
-            (_onlineOrderButtonOwnership &&
-             (xPressed || yPressed || bPressed || leftPressed || rightPressed));
+        _onlineOrderButtonOwnership = bagActive || continuingOwnedPress;
         return _onlineOrderButtonOwnership;
     }
 
