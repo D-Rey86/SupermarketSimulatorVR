@@ -90,6 +90,18 @@ The preceding baseline log was 213 lines and 23,242 bytes, although the two
 runs contain different gameplay activity. SteamVR with this diagnostics build
 and AMD GPU hardware remain untested.
 
+A startup/reconnect recovery candidate is now installed on
+`codex/compatibility-audit`. Managed SHA-256 is
+`A5C6CEF8CFC58D1F652303D81301E7AB9511A217584927F8DB403DA97BE5C4C1`;
+native SHA-256 is
+`C87FED9C67FB4ADA160FB86A962F0B36647BC0962891BE7256AF62E937E06797`.
+The loader is unchanged. Both Release builds passed, and built/installed hashes
+match. It retries transient startup/runtime failures with capped backoff and
+cleans up the native session and managed rendering resources before each retry.
+The prior headset-verified DLL pair, log, and config are in
+`Builds/Checkpoints/CompatibilityStartupBaseline-20260919`. Normal launch,
+delayed headset startup, and disconnect/reconnect headset tests are pending.
+
 The September 19 performance audit is complete. The final managed DLL contains
 the headset-accepted tablet screen alignment and root-only overlay-layer
 capture change. Temporary CPU timing, camera/light census, tablet geometry,

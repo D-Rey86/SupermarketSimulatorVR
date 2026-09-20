@@ -1354,6 +1354,7 @@ std::string ProbeD3D11Session(void* nativeTexture)
 
 std::mutex g_sessionMutex;
 std::thread g_frameThread;
+std::mutex g_renderCallbackMutex;
 std::atomic<bool> g_stopRequested{false};
 std::atomic<bool> g_firstFrameCompleted{false};
 std::atomic<bool> g_firstProjectionSubmitted{false};
@@ -2115,6 +2116,13 @@ void FrameThreadMain()
                     const XrResult result = g_beginSession(g_session, &beginInfo);
                     status += "xrBeginSession=" + std::to_string(result) + "\n";
                     g_renderThreadSessionRunning = result >= XR_SUCCESS;
+                    if (result < XR_SUCCESS)
+                    {
+                        status += "status=session-begin-error\n";
+                        SetSessionStatus(status);
+                        g_stopRequested.store(true);
+                        break;
+                    }
                 }
                 else if (changed->state == XR_SESSION_STATE_STOPPING &&
                          g_renderThreadSessionRunning)
@@ -2122,6 +2130,13 @@ void FrameThreadMain()
                     const XrResult result = g_endSession(g_session);
                     status += "xrEndSession=" + std::to_string(result) + "\n";
                     g_renderThreadSessionRunning = false;
+                    if (result < XR_SUCCESS)
+                    {
+                        status += "status=session-end-error\n";
+                        SetSessionStatus(status);
+                        g_stopRequested.store(true);
+                        break;
+                    }
                 }
                 else if (changed->state == XR_SESSION_STATE_EXITING ||
                          changed->state == XR_SESSION_STATE_LOSS_PENDING)
@@ -2441,6 +2456,10 @@ void StopPersistentSession()
     g_brightnessScale.store(1.0f);
     g_stereoSeparationScale.store(1.0f);
     g_stopRequested.store(true);
+    // Stop can run on Unity's main thread while a previously queued plugin
+    // event is executing on the render thread. Wait before releasing textures,
+    // swapchains, or the OpenXR instance that callback may still be using.
+    std::lock_guard<std::mutex> renderLock(g_renderCallbackMutex);
     if (g_frameThread.joinable())
     {
         g_frameThread.join();
@@ -3246,6 +3265,7 @@ std::string StartPersistentSession(void* leftNativeTexture, void* rightNativeTex
 
 void __stdcall UnityRenderThreadOpenXRFrame(int)
 {
+    std::lock_guard<std::mutex> renderLock(g_renderCallbackMutex);
     if (!g_stopRequested.load() &&
         g_instance != nullptr &&
         g_session != nullptr)

@@ -101,17 +101,27 @@ The log provides both LUIDs; deployment guidance should explain how to collect
 them and select the intended graphics adapter without claiming cross-adapter
 copy support.
 
-### 5. Startup and runtime loss have no recovery path (medium)
+### 5. Startup and runtime loss recovery (medium; candidate installed)
 
-`D3D11OpenXRBridgeProbe.cs:532` sets `_started` before native startup, and no
-later assignment resets it. A native failure report is logged at `:673-677`,
-while `Update()` retries only when `_started` is false (`:818-827`). Native
-runtime exit and frame errors stop the callback (`OpenXRProbe.cpp:1961-2019,
-2230-2269`) without a managed restart. A headset/runtime that is not ready
-three seconds after plugin load, or that disconnects and reconnects, therefore
-requires a game restart in the current design. Recovery must stop/release all
-native and Unity resources in the correct thread order and be tested with
-deliberate startup delay and disconnect scenarios.
+The prior bridge set `_started` before native startup and never reset it. A
+failed headset probe or native session startup could leave the bridge idle
+until game restart. Runtime exit and frame errors similarly stopped native
+callbacks without a managed restart.
+
+The candidate treats native startup status as authoritative. It retries
+transient headset/runtime failures after 2, 4, 8, 16, then 30 seconds while
+leaving unsupported graphics configurations stopped with a clear error. On
+runtime loss it stops native work, releases managed textures, cameras, UI and
+controller resources, clears session state, then probes and starts again. The
+native stop path waits for any active Unity render callback before releasing
+resources. The native module stays loaded so a queued callback still has a
+valid function pointer and no-ops after stop. Native and managed Release builds
+passed, built/installed hashes match, and the previously verified DLLs and log
+are in `Builds/Checkpoints/CompatibilityStartupBaseline-20260919`.
+
+Physical validation remains required: normal launches, delayed headset
+availability, disconnect/reconnect, and repeated attempts in SteamVR and VDXR.
+Check stereo image, controls, settings menu, and equipment panels after recovery.
 
 ### 6. Tool poses were calibrated for the current controllers (medium)
 

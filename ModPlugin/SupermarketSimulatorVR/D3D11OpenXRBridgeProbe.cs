@@ -63,6 +63,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private const int ControllerHandStride = 25;
     private const float StatusPollIntervalSeconds = 1f;
     private const float StartupDelaySeconds = 3f;
+    private const float MaximumRetryDelaySeconds = 30f;
     private const int BaseEyeTextureWidth = 2212;
     private const int BaseEyeTextureHeight = 2352;
     private const float EyeRenderScale = 0.70f;
@@ -179,6 +180,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private float _nextStatusPoll;
     private float _startAt;
     private bool _started;
+    private bool _startupDisabled;
+    private int _retryAttempt;
     private bool _trackingOriginCaptured;
     private bool _firstStereoRenderLogged;
     private ulong _scheduledViewSequence;
@@ -285,6 +288,17 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private string _lastStatus = string.Empty;
     private string _lastControllerCompatibility = string.Empty;
     private string _lastLoggedFailureStatus = string.Empty;
+
+    private sealed class OpenXrStartupException : Exception
+    {
+        internal string Status { get; }
+
+        internal OpenXrStartupException(string status, string message)
+            : base(message)
+        {
+            Status = status;
+        }
+    }
     private VrSettingsMenu.VrAntiAliasingMode _activeAntiAliasing =
         VrSettingsMenu.VrAntiAliasingMode.Off;
     private int _msaaSamples = 1;
@@ -546,10 +560,15 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private void StartPersistentSession()
     {
-        _started = true;
-
         try
         {
+            if (_postTaaUiCommandBuffer == null)
+            {
+                _postTaaUiCommandBuffer = new CommandBuffer
+                {
+                    name = "SSVR Post-TAA UI Composite"
+                };
+            }
             LogCompatibilityEnvironment();
             if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11)
             {
@@ -604,9 +623,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 };
                 if (!_cameraRenderTextures[eye].Create())
                 {
-                    Plugin.Logger.LogError($"[D3D11Bridge] Unity failed to create eye {eye} texture.");
-                    Shutdown();
-                    return;
+                    throw new InvalidOperationException(
+                        $"Unity failed to create eye {eye} texture.");
                 }
 
                 _sourceCameraObjects[eye] =
@@ -636,10 +654,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     };
                     if (!_submissionRenderTextures[eye].Create())
                     {
-                        Plugin.Logger.LogError(
-                            $"[VRAA] Unity failed to create eye {eye} resolve texture.");
-                        Shutdown();
-                        return;
+                        throw new InvalidOperationException(
+                            $"Unity failed to create eye {eye} resolve texture.");
                     }
                 }
             }
@@ -655,9 +671,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             IntPtr rightTexture = rightSubmission.GetNativeTexturePtr();
             if (leftTexture == IntPtr.Zero || rightTexture == IntPtr.Zero)
             {
-                Plugin.Logger.LogError("[D3D11Bridge] An eye texture has no native pointer.");
-                Shutdown();
-                return;
+                throw new InvalidOperationException(
+                    "An eye texture has no native pointer.");
             }
 
             var start = Marshal.GetDelegateForFunctionPointer<StartFrameLoopDelegate>(
@@ -691,10 +706,16 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _viewBuffer = Marshal.AllocHGlobal(sizeof(float) * StereoViewFloatCount);
             _controllerBuffer = Marshal.AllocHGlobal(sizeof(float) * ControllerStateFloatCount);
 
-            LogNativeReport(
+            string startupReport = LogNativeReport(
                 "[D3D11Bridge]",
                 (buffer, capacity) =>
                     start(leftTexture, rightTexture, buffer, capacity));
+            string startupStatus = FinalReportStatus(startupReport);
+            if (startupStatus != "started")
+            {
+                throw new OpenXrStartupException(
+                    startupStatus, "Native OpenXR session did not start.");
+            }
             VrSettingsMenu.Active?.SetActiveResolution(
                 _eyeTextureWidth, _eyeTextureHeight);
             VrSettingsMenu.Active?.SetActiveAntiAliasing(_activeAntiAliasing);
@@ -704,12 +725,22 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             Plugin.Logger.LogInfo(
                 $"[VRAA] mode={_activeAntiAliasing}; msaaSamples={_msaaSamples}; " +
                 $"resolveTarget={(_msaaSamples > 1 ? "single-sample-intermediate" : "direct")}.");
+            _started = true;
+            _retryAttempt = 0;
             _nextStatusPoll = Time.unscaledTime + StatusPollIntervalSeconds;
+        }
+        catch (OpenXrStartupException exception)
+        {
+            Plugin.Logger.LogWarning(
+                $"[D3D11Bridge] Startup status={exception.Status}; {exception.Message}");
+            Shutdown();
+            ScheduleRetry(exception.Status);
         }
         catch (Exception exception)
         {
             Plugin.Logger.LogError($"[D3D11Bridge] Persistent session startup failed: {exception}");
             Shutdown();
+            _startupDisabled = true;
         }
     }
 
@@ -730,11 +761,66 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             $"maxTextureSize={SystemInfo.maxTextureSize}.");
     }
 
+    private static string FinalReportStatus(string report)
+    {
+        string status = string.Empty;
+        foreach (string line in report.Split(new[] { '\r', '\n' },
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.StartsWith("status=", StringComparison.Ordinal))
+            {
+                status = line.Substring("status=".Length);
+            }
+        }
+        return status;
+    }
+
+    private static bool IsTransientOpenXrFailure(string status)
+    {
+        return status == "instance-unavailable" ||
+            status == "hmd-unavailable" ||
+            status == "stereo-view-limits-unavailable" ||
+            status == "session-unavailable" ||
+            status == "reference-space-unavailable" ||
+            status == "stereo-views-unavailable" ||
+            status == "system-properties-unavailable" ||
+            status == "swapchain-formats-unavailable" ||
+            status == "swapchain-unavailable" ||
+            status == "swapchain-images-unavailable" ||
+            status == "runtime-exit" ||
+            status == "session-begin-error" ||
+            status == "session-end-error" ||
+            status == "frame-error" ||
+            status == "event-error";
+    }
+
+    private void ScheduleRetry(string status)
+    {
+        if (!IsTransientOpenXrFailure(status))
+        {
+            _startupDisabled = true;
+            Plugin.Logger.LogError(
+                $"[D3D11Bridge] OpenXR status={status}; automatic retry disabled for this failure.");
+            return;
+        }
+
+        float delaySeconds = Mathf.Min(
+            MaximumRetryDelaySeconds,
+            2f * Mathf.Pow(2f, Mathf.Min(_retryAttempt, 4)));
+        _retryAttempt = Math.Min(_retryAttempt + 1, 32);
+        _startAt = Time.unscaledTime + delaySeconds;
+        Plugin.Logger.LogWarning(
+            $"[D3D11Bridge] OpenXR status={status}; retry {_retryAttempt} in {delaySeconds:0}s.");
+    }
+
     private void QueryRuntimeEyeSize()
     {
-        string pluginDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)
-            ?? AppContext.BaseDirectory;
-        _library = NativeLibrary.Load(Path.Combine(pluginDirectory, NativeLibraryName));
+        if (_library == IntPtr.Zero)
+        {
+            string pluginDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)
+                ?? AppContext.BaseDirectory;
+            _library = NativeLibrary.Load(Path.Combine(pluginDirectory, NativeLibraryName));
+        }
         var query = Marshal.GetDelegateForFunctionPointer<QueryStereoViewSizeLimitsDelegate>(
             NativeLibrary.GetExport(_library, "SSVR_QueryStereoViewSizeLimits"));
 
@@ -750,13 +836,15 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             }
             string report = Marshal.PtrToStringUTF8(buffer) ?? string.Empty;
             LogReportLines("[OpenXRProbe]", report);
+            string status = FinalReportStatus(report);
             if (limits.RecommendedWidth == 0 || limits.RecommendedHeight == 0 ||
                 limits.MaxWidth == 0 || limits.MaxHeight == 0 ||
                 limits.RecommendedWidth > int.MaxValue ||
                 limits.RecommendedHeight > int.MaxValue ||
                 limits.MaxWidth > int.MaxValue || limits.MaxHeight > int.MaxValue)
             {
-                throw new InvalidOperationException(
+                throw new OpenXrStartupException(
+                    status == "ready" ? "invalid-eye-size-limits" : status,
                     "OpenXR did not provide usable primary-stereo eye-size limits.");
             }
             int deviceMaxTextureSize = SystemInfo.maxTextureSize;
@@ -913,7 +1001,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
         if (!_started)
         {
-            if (Time.unscaledTime >= _startAt)
+            if (!_startupDisabled && Time.unscaledTime >= _startAt)
             {
                 StartPersistentSession();
             }
@@ -968,6 +1056,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 {
                     _lastLoggedFailureStatus = failureStatus ?? string.Empty;
                     LogReportLines("[D3D11Frame]", status);
+                }
+                if (!string.IsNullOrEmpty(failureStatus))
+                {
+                    string failure = failureStatus.Substring("status=".Length);
+                    Plugin.Logger.LogWarning(
+                        $"[D3D11Bridge] OpenXR session stopped: {failure}.");
+                    Shutdown();
+                    ScheduleRetry(failure);
                 }
             }
         }
@@ -4322,6 +4418,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     public void OnDestroy()
     {
+        _startupDisabled = true;
         if (Active == this)
         {
             Active = null;
@@ -4331,6 +4428,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private void Shutdown()
     {
+        _started = false;
         GameplayVrBinding.SetOpenXrLocomotion(
             Vector2.zero,
             Quaternion.identity,
@@ -4392,17 +4490,16 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _controllerBuffer = IntPtr.Zero;
         }
 
-        if (_library != IntPtr.Zero)
-        {
-            NativeLibrary.Free(_library);
-            _library = IntPtr.Zero;
-        }
+        // Unity may still have a plugin event queued with a function pointer
+        // into this module. Keep it loaded for the process lifetime; the native
+        // stop function makes those late callbacks no-ops.
 
         if (_gameplayUiPanelObject != null)
         {
             Destroy(_gameplayUiPanelObject);
             _gameplayUiPanelObject = null;
         }
+        _gameplayUiPanelRenderer = null;
         if (_controllerUiOverlayCursorObject != null)
         {
             Destroy(_controllerUiOverlayCursorObject);
@@ -4457,7 +4554,50 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 Destroy(_submissionRenderTextures[eye]);
                 _submissionRenderTextures[eye] = null;
             }
+            _lastConfiguredEyeAntiAliasing[eye] = null;
+            _postTaaUiRenderers[eye] = null;
+            _postTaaUiRendererWasEnabled[eye] = false;
         }
+
+        _scheduledViewSequence = 0;
+        _timingMainCamera = null;
+        _scheduledSceneHandle = -1;
+        _renderingScheduledEyes = false;
+        _suppressPipelineHooks = false;
+        _pipelineEyesReady = false;
+        _lastEyeRenderFrame = -1;
+        _lastQueuedOpenXRFrame = -1;
+        _lastResolvedFrame = -1;
+        _lastViewSequence = 0;
+        _lastControllerSequence = 0;
+        _trackingOriginCaptured = false;
+        _latestTrackingCenterValid = false;
+        _firstStereoRenderLogged = false;
+        _controllerTrackingLogged = false;
+        _controllerVisualsLogged = false;
+        _lastControllerInputMask = -1;
+        _lastBindingVersion = -1;
+        _lastStatus = string.Empty;
+        _lastControllerCompatibility = string.Empty;
+        _lastLoggedFailureStatus = string.Empty;
+        _overlaySceneHandle = -1;
+        _nextOverlayRefreshAt = 0f;
+        _overlayCanvases = Array.Empty<Canvas>();
+        _overlayOriginalRootLayers = Array.Empty<int>();
+        _overlayOriginalModes = Array.Empty<RenderMode>();
+        _overlayOriginalCameras = Array.Empty<Camera>();
+        _overlayOriginalPlaneDistances = Array.Empty<float>();
+        _worldSpaceCanvases = Array.Empty<Canvas>();
+        _lastUiPassLoggedSceneHandle = -1;
+        _controllerPointerData = null;
+        _controllerPointerEventSystem = null;
+        _controllerUiFirstRaycastLogged = false;
+        _controllerUiFirstHoverLogged = false;
+        _controllerUiFirstClickLogged = false;
+        _controllerUiFaulted = false;
+        _gameplayUiCaptureFailureLogged = false;
+        _msaaResolveFailureLogged = false;
+        _lastLoggedEyeAntiAliasing = null;
     }
 
     private void ApplyVrUiLayer()
@@ -5339,7 +5479,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         return string.Join("/", names);
     }
 
-    private static void LogNativeReport(
+    private static string LogNativeReport(
         string prefix,
         Func<IntPtr, uint, int> nativeCall)
     {
@@ -5349,9 +5489,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             int requiredCapacity = nativeCall(buffer, (uint)ReportBufferCapacity);
             if (requiredCapacity <= 1 || requiredCapacity > ReportBufferCapacity)
             {
-                Plugin.Logger.LogError(
+                throw new InvalidOperationException(
                     $"{prefix} Native call returned invalid report size {requiredCapacity}.");
-                return;
             }
 
             string report = Marshal.PtrToStringUTF8(buffer) ?? "<empty report>";
@@ -5361,6 +5500,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 Plugin.Logger.LogError(
                     $"{prefix} OpenXR startup did not complete; see the status and compatibility lines above.");
             }
+            return report;
         }
         finally
         {
