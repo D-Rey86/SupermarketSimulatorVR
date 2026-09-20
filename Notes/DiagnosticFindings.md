@@ -1,5 +1,33 @@
 # Runtime diagnostic findings
 
+## Blank online-order notebook investigation (2026-09-20)
+
+The user reports a blank online-order paper when new orders arrive and suspects
+it predates the hand split. A desktop-view check is pending. The accepted
+tracked-controller pose-grab run was saved at
+`Builds/Checkpoints/OnlineOrderPoseAcceptedBlankPaper-20260920`. Its final
+locked paper offset was position `(0.3313, 0.2329, 0.0822)` and quaternion
+`(0.759766, -0.124318, -0.163415, 0.616926)`; the bag offset was position
+`(-0.2885, 0.0178, -0.1015)` and quaternion
+`(0.499756, -0.018204, 0.034608, 0.865283)`. These were baked as initial
+offsets without removing the pose-grab controls. Release build passed with zero
+warnings/errors, and built/installed SHA-256 both equal
+`52A6C50B5D328A3FBE184B9C6D80C65F6D7590FBD24C4AB2A7FE2A730063E4E9`.
+Restart persistence has not yet been headset checked.
+
+Static inspection of the game's `sharedassets2.assets` found the
+`OrderNotebook` prefab. Its `SM_Notebookpaper` MeshRenderer and its separate
+world-space `Canvas` subtree start on game layer 31. That canvas contains
+`OrderName`, `Entries`, prices, and time UI children. The mod's
+`RegisterToolRenderers` moves only `Renderer` descendants to layer 29, leaving
+the canvas subtree on layer 31. Serialized `level3` main and tool camera masks
+both include layer 31; the runtime mask and actual order data have not been
+measured. The generated interop API shows that `OrderNotebookContainer` owns
+`CurrentInstance`/`CurrentOrder`, and `OrderNotebookDisplay` owns the order
+name TMP text and entry dictionary. These are the next runtime observables if
+the desktop check does not isolate the issue. No notebook rendering or data
+change has been made yet.
+
 ## Paper bag and online-order paper split (2026-09-20)
 
 The accepted build moves the entire `Camera Pivot/OnlineOrderToolsContainer`
@@ -48,6 +76,48 @@ gameplay behavior was not explicitly tested. This build, log, and config are
 preserved at `Builds/Checkpoints/PaperBagSplitAccepted-20260920` as the next
 pose-calibration rollback. The user requested position and rotation tuning
 for the online-order paper and bag; their current hand assignment is accepted.
+
+A temporary, scoped pose-calibration candidate is installed. It activates only
+while the live `OrderPaperBag` is held, and applies changes only to
+`OnlineOrderToolsContainer` (paper) or `PlayerObjectHolder.m_ObjectHolder`
+(bag). The existing general tool-calibration path remains disabled. A one-second
+hold of L3 cycles the paper through position, rotation, and locked modes;
+R3 does the same for the bag. In position mode, the matching stick moves
+left/right and up/down; holding that hand's trigger converts vertical stick
+movement to depth. In rotation mode, the stick changes yaw/pitch; holding that
+hand's grip converts horizontal stick movement to roll. Only one object is in
+calibration mode at a time. Gameplay input is suppressed while a mode is active,
+and each pose change and lock is logged as `[OnlineOrderCalibration]`. Runtime
+offsets are temporary until baked into source after headset validation.
+The managed Release build passed with zero warnings/errors and built/deployed
+SHA-256 both equal
+`A445B8B78C029398FDC00A5BF68215954BB1DBFEF5A98D73092409B01DA923C6`.
+The accepted hand-split DLL, config, and log remain at
+`Builds/Checkpoints/PaperBagSplitAccepted-20260920`. The user found these
+controls too limited to place the objects precisely. The saved run log shows
+many stick adjustments to the paper, including position and rotation changes,
+but its depth offset stayed at zero. The bag was not adjusted in that run.
+This candidate was rejected, its log and DLL were saved at
+`Builds/Checkpoints/OnlineOrderCalibrationLimited-20260920`, and the accepted
+hand-split DLL was restored with matching SHA-256 before another source edit.
+
+The replacement candidate uses tracked-controller movement to set all three
+position axes and wrist rotation directly. While the live bag is held, right
+stick click plus right grip moves/rotates the paper, and left stick click plus
+left grip moves/rotates the bag. Press the stick click before the grip so the
+calibration chord owns the grip press. The initial object pose is captured at
+grab start without a snap; translation follows the free controller's translation
+and rotation follows its orientation change independently. Releasing both
+controls locks the current pose and logs position to four decimal places and
+quaternion rotation to six. Re-grabbing permits further travel without the
+previous one-meter clamp. Gameplay input is suppressed during the grab and
+until both chord controls are released. The offsets are cached separately for
+paper and bag; non-bag objects on the shared `Object Holder` keep zero pose
+adjustment. The prior general tool-calibration path remains disabled.
+Managed Release build passed with zero warnings/errors and built/deployed
+SHA-256 both equal
+`EE761338FE0D77E0BD8F634729DB5E83BB0F7F9EAB10F8E122FAD4A952EE2F8B`.
+Headset behavior and unrelated held-object regression checks are pending.
 
 Captured from Supermarket Simulator on Unity `6000.3.6f1` with the
 `SupermarketSimulatorVR` BepInEx IL2CPP diagnostic probe.

@@ -152,6 +152,18 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private readonly bool[] _rotationHoldLatched = new bool[2];
     private readonly bool[] _rotationMode = new bool[2];
     private readonly float[] _nextRotationLogAt = new float[2];
+    private int _onlineOrderPoseGrabTarget = -1;
+    private HeldToolAttachment _onlineOrderPoseGrabAttachment;
+    private Vector3 _onlineOrderPoseGrabHandPosition;
+    private Quaternion _onlineOrderPoseGrabHandRotation;
+    private Vector3 _onlineOrderPoseGrabTargetPosition;
+    private Quaternion _onlineOrderPoseGrabTargetRotation;
+    private readonly bool[] _onlineOrderPoseSuppressUntilRelease = new bool[2];
+    private int _lastOnlineOrderPoseGrabFrame = -1;
+    private Vector3 _onlinePaperPosePosition = new(0.3313f, 0.2329f, 0.0822f);
+    private Quaternion _onlinePaperPoseRotation = new(0.759766f, -0.124318f, -0.163415f, 0.616926f);
+    private Vector3 _onlineBagPosePosition = new(-0.2885f, 0.0178f, -0.1015f);
+    private Quaternion _onlineBagPoseRotation = new(0.499756f, -0.018204f, 0.034608f, 0.865283f);
     private bool _mopGroundConstraintLogged;
     private int _lastCalibrationProcessFrame = -1;
     private readonly LineRenderer[] _controllerAimLines = new LineRenderer[2];
@@ -1620,6 +1632,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             ? null
             : objectHolder.m_ObjectHolder;
         bool hasHeldObject = currentObject != null || hasHeldCrate;
+        Vector3 onlinePaperOffset = new(0f, 0f, 0.20f);
+        Vector3 heldObjectOffset = new(0f, 0f, 0.35f);
 
         ApplyHeldToolAttachment(
             bat,
@@ -1659,8 +1673,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             onlineTools,
             leftGrip,
             onlineTools != null && onlineTools.gameObject.activeInHierarchy,
-            new Vector3(0f, 0f, 0.20f),
-            Quaternion.identity);
+            onlinePaperOffset,
+            Quaternion.identity,
+            userPositionOverride: _onlinePaperPosePosition,
+            userRotationOverride: _onlinePaperPoseRotation);
         ApplyHeldToolAttachment(
             crate,
             leftGrip,
@@ -1671,10 +1687,22 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             heldObjectCarrier,
             holdingOrderPaperBag ? rightGrip : leftGrip,
             heldObjectCarrier != null && hasHeldObject,
-            new Vector3(0f, 0f, 0.35f),
-            Quaternion.identity);
+            heldObjectOffset,
+            Quaternion.identity,
+            userPositionOverride: holdingOrderPaperBag
+                ? _onlineBagPosePosition
+                : Vector3.zero,
+            userRotationOverride: holdingOrderPaperBag
+                ? _onlineBagPoseRotation
+                : Quaternion.identity);
 
-        ProcessAttachmentCalibration();
+        if (EnableRuntimeToolCalibration)
+        {
+            ProcessAttachmentCalibration();
+        }
+        ProcessOnlineOrderPoseGrab(
+            onlineTools, heldObjectCarrier, holdingOrderPaperBag,
+            leftGrip, rightGrip, onlinePaperOffset, heldObjectOffset);
         PhysicalToolGestures.Process(player, bat, mop, sponge);
     }
 
@@ -1801,12 +1829,155 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
     }
 
+    private void ProcessOnlineOrderPoseGrab(
+        Transform paper, Transform bagCarrier, bool holdingOrderPaperBag,
+        Transform leftGrip, Transform rightGrip,
+        Vector3 onlinePaperOffset, Vector3 heldObjectOffset)
+    {
+        // Attachments are applied in LateUpdate and again before eye rendering.
+        // Consume controller movement only once, after both tracked grips move.
+        if (_lastOnlineOrderPoseGrabFrame == Time.frameCount)
+        {
+            return;
+        }
+        _lastOnlineOrderPoseGrabFrame = Time.frameCount;
+
+        bool available = holdingOrderPaperBag && paper != null &&
+            bagCarrier != null && leftGrip != null && rightGrip != null &&
+            paper.gameObject.activeInHierarchy &&
+            bagCarrier.gameObject.activeInHierarchy &&
+            leftGrip.gameObject.activeInHierarchy &&
+            rightGrip.gameObject.activeInHierarchy &&
+            !VrSettingsMenu.IsOpen;
+        bool leftClick = _controllerValues[24] > 0.5f;
+        bool rightClick = _controllerValues[ControllerHandStride + 24] > 0.5f;
+        bool leftGripPressed = _controllerValues[19] > 0.5f;
+        bool rightGripPressed =
+            _controllerValues[ControllerHandStride + 19] > 0.5f;
+        // The opposite controller acts as a six-degree-of-freedom handle.
+        // A simultaneous L3+R3 press remains reserved for the VR menu.
+        int requestedTarget = !available || (leftClick && rightClick)
+            ? -1
+            : rightClick && rightGripPressed
+                ? 0 // Right hand adjusts paper attached to the left hand.
+                : leftClick && leftGripPressed
+                    ? 1 // Left hand adjusts bag attached to the right hand.
+                    : -1;
+
+        if (_onlineOrderPoseGrabTarget >= 0 &&
+            requestedTarget != _onlineOrderPoseGrabTarget)
+        {
+            LogOnlineOrderPoseGrab("locked");
+            _onlineOrderPoseGrabTarget = -1;
+            _onlineOrderPoseGrabAttachment = null;
+        }
+
+        if (_onlineOrderPoseGrabTarget < 0 && requestedTarget >= 0)
+        {
+            Transform target = requestedTarget == 0 ? paper : bagCarrier;
+            HeldToolAttachment state = null;
+            foreach (HeldToolAttachment candidate in _heldToolAttachments)
+            {
+                if (candidate.Attached && candidate.Target == target)
+                {
+                    state = candidate;
+                    break;
+                }
+            }
+            if (state != null)
+            {
+                Transform handle = requestedTarget == 0 ? rightGrip : leftGrip;
+                _onlineOrderPoseGrabTarget = requestedTarget;
+                _onlineOrderPoseGrabAttachment = state;
+                _onlineOrderPoseGrabHandPosition = handle.position;
+                _onlineOrderPoseGrabHandRotation = handle.rotation;
+                _onlineOrderPoseGrabTargetPosition = target.position;
+                _onlineOrderPoseGrabTargetRotation = target.rotation;
+                _onlineOrderPoseSuppressUntilRelease[requestedTarget == 0 ? 1 : 0] = true;
+                LogOnlineOrderPoseGrab("grabbed");
+            }
+        }
+
+        if (_onlineOrderPoseGrabTarget >= 0)
+        {
+            bool paperGrab = _onlineOrderPoseGrabTarget == 0;
+            Transform handle = paperGrab ? rightGrip : leftGrip;
+            Transform owner = paperGrab ? leftGrip : rightGrip;
+            Transform target = paperGrab ? paper : bagCarrier;
+            Vector3 baseOffset = paperGrab
+                ? onlinePaperOffset
+                : heldObjectOffset;
+
+            Quaternion deltaRotation = handle.rotation *
+                Quaternion.Inverse(_onlineOrderPoseGrabHandRotation);
+            // Translation and rotation are independent so turning the free
+            // controller does not orbit the paper or bag around that hand.
+            Vector3 desiredPosition = _onlineOrderPoseGrabTargetPosition +
+                (handle.position - _onlineOrderPoseGrabHandPosition);
+            Quaternion desiredRotation = deltaRotation *
+                _onlineOrderPoseGrabTargetRotation;
+            _onlineOrderPoseGrabAttachment.UserPosition =
+                Quaternion.Inverse(owner.rotation) *
+                (desiredPosition - owner.TransformPoint(baseOffset));
+            _onlineOrderPoseGrabAttachment.UserRotation =
+                Quaternion.Inverse(owner.rotation) * desiredRotation;
+            if (paperGrab)
+            {
+                _onlinePaperPosePosition =
+                    _onlineOrderPoseGrabAttachment.UserPosition;
+                _onlinePaperPoseRotation =
+                    _onlineOrderPoseGrabAttachment.UserRotation;
+            }
+            else
+            {
+                _onlineBagPosePosition =
+                    _onlineOrderPoseGrabAttachment.UserPosition;
+                _onlineBagPoseRotation =
+                    _onlineOrderPoseGrabAttachment.UserRotation;
+            }
+            target.SetPositionAndRotation(desiredPosition, desiredRotation);
+        }
+
+        if (!leftClick && !leftGripPressed)
+        {
+            _onlineOrderPoseSuppressUntilRelease[0] = false;
+        }
+        if (!rightClick && !rightGripPressed)
+        {
+            _onlineOrderPoseSuppressUntilRelease[1] = false;
+        }
+        bool suppressGameplay = _onlineOrderPoseGrabTarget >= 0 ||
+            _onlineOrderPoseSuppressUntilRelease[0] ||
+            _onlineOrderPoseSuppressUntilRelease[1];
+        _rotationMode[0] = suppressGameplay;
+        _rotationMode[1] = suppressGameplay;
+    }
+
+    private void LogOnlineOrderPoseGrab(string mode)
+    {
+        if (_onlineOrderPoseGrabAttachment == null)
+        {
+            return;
+        }
+        Vector3 position = _onlineOrderPoseGrabAttachment.UserPosition;
+        Quaternion rotation = _onlineOrderPoseGrabAttachment.UserRotation;
+        Plugin.Logger.LogInfo(
+            $"[OnlineOrderPoseGrab] target={(_onlineOrderPoseGrabTarget == 0 ? "paper" : "bag")}; " +
+            $"mode={mode}; " +
+            $"position=({position.x:F4},{position.y:F4},{position.z:F4}); " +
+            $"rotationQuaternion=({rotation.x:F6},{rotation.y:F6}," +
+            $"{rotation.z:F6},{rotation.w:F6}); " +
+            $"rotationEuler={rotation.eulerAngles}.");
+    }
+
     private void ApplyHeldToolAttachment(
         Transform target,
         Transform grip,
         bool shouldAttach,
         Vector3 localPosition,
-        Quaternion localRotation)
+        Quaternion localRotation,
+        Vector3? userPositionOverride = null,
+        Quaternion? userRotationOverride = null)
     {
         HeldToolAttachment state = null;
         for (int i = 0; i < _heldToolAttachments.Count; i++)
@@ -1835,8 +2006,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             {
                 Target = target,
                 Hand = grip == _controllerGripObjects[0]?.transform ? 0 : 1,
-                UserRotation = GetBakedToolRotation(target),
-                UserPosition = GetBakedToolPosition(target),
+                UserRotation = userRotationOverride ?? GetBakedToolRotation(target),
+                UserPosition = userPositionOverride ?? GetBakedToolPosition(target),
                 OriginalParent = target.parent,
                 OriginalLocalPosition = target.localPosition,
                 OriginalLocalRotation = target.localRotation,
@@ -1844,6 +2015,15 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 MopGroundContactRenderer = ResolveMopGroundContactRenderer(target)
             };
             _heldToolAttachments.Add(state);
+        }
+
+        if (userPositionOverride.HasValue)
+        {
+            state.UserPosition = userPositionOverride.Value;
+        }
+        if (userRotationOverride.HasValue)
+        {
+            state.UserRotation = userRotationOverride.Value;
         }
 
         if (!state.Attached)
@@ -2015,6 +2195,16 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private void RestoreHeldToolAttachments()
     {
+        if (_onlineOrderPoseGrabTarget >= 0)
+        {
+            LogOnlineOrderPoseGrab("locked-tracking-lost");
+            _onlineOrderPoseGrabTarget = -1;
+            _onlineOrderPoseGrabAttachment = null;
+        }
+        _onlineOrderPoseSuppressUntilRelease[0] = false;
+        _onlineOrderPoseSuppressUntilRelease[1] = false;
+        _rotationMode[0] = false;
+        _rotationMode[1] = false;
         foreach (HeldToolAttachment state in _heldToolAttachments)
         {
             RestoreHeldToolAttachment(state);

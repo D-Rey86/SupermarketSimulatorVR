@@ -6,25 +6,53 @@ This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
 or regression history behind a system is needed.
 
-## Paper bag split accepted for positioning
+## Online-order paper and bag
 
 On `codex/final-prerelease-polishing`, a managed-only change keeps the
 online-order paper on the left controller and moves
 `PlayerObjectHolder.m_ObjectHolder` to the right controller only while its
-current object is an `OrderPaperBag`. Built and installed managed SHA-256 is
-`B83EABB82FE4D65480D194DDC74BB35C35B127609C11412EFA5AD827C6472CFD`.
-Its Release build passed. The user confirmed both objects now follow the
-requested hands; their positions and rotations still need calibration. The
+current object is an `OrderPaperBag`. The accepted hand-split managed SHA-256
+is `B83EABB82FE4D65480D194DDC74BB35C35B127609C11412EFA5AD827C6472CFD`.
+Its Release build passed. The user confirmed both objects follow the
+requested hands and positioned both with tracked-controller pose grabs. The
 run log confirms `CurrentObject` is `OrderPaperBag` and `Object Holder` is
 attached to the right grip. Order-product placement and delivery were not
 specifically reported in this validation. The exact working DLLs, config, and
 log are preserved at `Builds/Checkpoints/PaperBagSplitAccepted-20260920` for
-pose-calibration rollback. The older compatibility baseline is at
+pose-calibration rollback. The managed-only pose-calibration build was
+headset tested with built/deployed SHA-256
+`EE761338FE0D77E0BD8F634729DB5E83BB0F7F9EAB10F8E122FAD4A952EE2F8B`.
+The user accepted the paper and bag positions. Their locked offsets were
+preserved from the run log at
+`Builds/Checkpoints/OnlineOrderPoseAcceptedBlankPaper-20260920` and baked into
+the installed build (SHA-256
+`52A6C50B5D328A3FBE184B9C6D80C65F6D7590FBD24C4AB2A7FE2A730063E4E9`).
+Its Release build passed with zero warnings/errors; persistence across a new
+headset run still needs confirmation. The previous stick-based
+calibration candidate (`A445B8...DA923C6`) was rejected because its controls
+were too limited; the run log, DLL, and rollback are preserved at
+`Builds/Checkpoints/OnlineOrderCalibrationLimited-20260920`. The new candidate
+uses the free controller as a tracked pose handle. While the bag is held,
+press R3 then hold right grip to adjust the paper, or press L3 then hold left
+grip to adjust the bag. Move and rotate that controller; release both controls
+to lock the pose. The change is limited to the online-order objects, and the
+bag pose is stored separately from boxes and other objects carried by the
+shared holder. The older compatibility baseline is at
 `Builds/Checkpoints/PaperBagSplitBaseline-20260920`. The
 first candidate failed the headset test; its log and DLL are preserved at
 `Builds/Checkpoints/PaperBagSplitFailed-20260920`, and the verified installed
 DLL was restored before this second change. See the top of
 `Notes/DiagnosticFindings.md` for the evidence and test scope.
+
+The user reports that the online-order paper is blank when orders arrive and
+suspects this predates the hand split. A new run should check whether the
+desktop view also lacks text. Static asset inspection found the notebook page
+mesh and its world-space order canvas are separate: both start on game layer
+31, while the mod currently moves only `Renderer` descendants to VR tool
+layer 29. The game main and tool cameras include layer 31 in serialized
+culling masks, so runtime order data and eye-render behavior still need to be
+measured before a fix. The accepted paper/bag pose checkpoint remains the
+rollback baseline for this investigation.
 
 ## Compatibility audit final state
 
