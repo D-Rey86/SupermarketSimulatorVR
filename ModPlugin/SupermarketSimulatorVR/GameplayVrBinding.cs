@@ -119,6 +119,11 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _openXrCrateAimLogged;
     private static bool _openXrWholesaleRightStickPressed;
     private static bool _openXrWholesaleSoloCandidate;
+    private static float _openXrRightStickPressedAt;
+    private static bool _openXrMapHoldConsumed;
+    private static bool _openXrMapHeldOpen;
+    private static MiniMap _openXrHeldMap;
+    internal static bool IsOpenXrHeldMapActive => _openXrMapHeldOpen;
     private static bool _openXrWholesaleLogged;
     private static bool _openXrWholesaleFailureLogged;
     private static bool _openXrBoxAimLogged;
@@ -1097,7 +1102,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
     }
 
-    internal static void SetOpenXrWholesaleButton(
+    internal static void SetOpenXrRightStickButton(
         bool rightStickPressed,
         bool leftStickPressed,
         bool available)
@@ -1108,31 +1113,69 @@ public sealed class GameplayVrBinding : MonoBehaviour
             !rightStickPressed && _openXrWholesaleRightStickPressed;
         _openXrWholesaleRightStickPressed = rightStickPressed;
 
-        if (!available)
-        {
-            // Keep tracking the physical button while the L3+R3 chord owns
-            // input. This prevents the still-held R3 half of a released chord
-            // from being mistaken for a new standalone press.
-            _openXrWholesaleSoloCandidate = false;
-            return;
-        }
-
         if (risingEdge)
         {
-            _openXrWholesaleSoloCandidate = !leftStickPressed;
+            _openXrRightStickPressedAt = Time.unscaledTime;
+            _openXrWholesaleSoloCandidate = available && !leftStickPressed;
+            _openXrMapHoldConsumed = false;
         }
-        if (leftStickPressed)
+
+        if (leftStickPressed || !available)
         {
+            // The L3+R3 menu chord and gameplay menus take priority even when
+            // the map was opened earlier in this same physical press.
             _openXrWholesaleSoloCandidate = false;
+            if (_openXrMapHeldOpen)
+            {
+                CloseOpenXrHeldMap();
+            }
         }
+
+        if (rightStickPressed && available && !leftStickPressed &&
+            _openXrWholesaleSoloCandidate && !_openXrMapHoldConsumed &&
+            Time.unscaledTime - _openXrRightStickPressedAt >= 0.70f)
+        {
+            _openXrMapHoldConsumed = true;
+            try
+            {
+                if (_openXrHeldMap == null)
+                {
+                    _openXrHeldMap = FindObjectOfType<MiniMap>(true);
+                }
+                if (_openXrHeldMap != null &&
+                    _openXrHeldMap.GlobalMapUI != null &&
+                    !_openXrHeldMap.GlobalMapUI.activeSelf)
+                {
+                    _openXrHeldMap.OnMapButtonPressed();
+                    _openXrMapHeldOpen =
+                        _openXrHeldMap.GlobalMapUI.activeSelf;
+                }
+                Plugin.Logger.LogInfo(
+                    $"[MapVR] R3 hold; mapFound={_openXrHeldMap != null}; " +
+                    $"allowed={MiniMap.AllowMapButton}; " +
+                    $"opened={_openXrMapHeldOpen}; " +
+                    $"visible={_openXrHeldMap?.GlobalMapUI?.activeInHierarchy}.");
+            }
+            catch (Exception exception)
+            {
+                Plugin.Logger.LogError($"[MapVR] R3 map hold failed: {exception}");
+            }
+        }
+
         if (!fallingEdge)
         {
             return;
         }
 
-        bool invoke = _openXrWholesaleSoloCandidate;
+        if (_openXrMapHeldOpen)
+        {
+            CloseOpenXrHeldMap();
+        }
+        bool invokeWholesale = available &&
+            _openXrWholesaleSoloCandidate && !_openXrMapHoldConsumed;
         _openXrWholesaleSoloCandidate = false;
-        if (!invoke || _localInteraction == null ||
+        _openXrMapHoldConsumed = false;
+        if (!invokeWholesale || _localInteraction == null ||
             _localInteraction.onWholesaleOffer == null)
         {
             return;
@@ -1895,6 +1938,23 @@ public sealed class GameplayVrBinding : MonoBehaviour
                  _onlineOrderBPressed || _onlineOrderLeftGripPressed ||
                  _onlineOrderRightGripPressed);
             return bagActive || heldButtonOwned;
+        }
+    }
+
+    private static void CloseOpenXrHeldMap()
+    {
+        _openXrMapHeldOpen = false;
+        try
+        {
+            if (_openXrHeldMap != null)
+            {
+                _openXrHeldMap.ShowGlobalMap(false);
+                Plugin.Logger.LogInfo("[MapVR] R3 release closed the map.");
+            }
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError($"[MapVR] Closing held map failed: {exception}");
         }
     }
 

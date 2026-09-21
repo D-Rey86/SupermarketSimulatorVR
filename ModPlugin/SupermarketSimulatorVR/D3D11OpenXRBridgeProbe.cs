@@ -77,9 +77,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private const float GameplayUiAimRayLength = 6.0f;
     private const float ControllerAimRayWidth = 0.004f;
     private const float TeleportAimRayLength = 12.0f;
-    // Runtime tool calibration is intentionally disabled during normal play.
-    // Re-enable when a new calibration session is needed.
-    private static readonly bool EnableRuntimeToolCalibration = false;
 
     private int _eyeTextureWidth = BaseEyeTextureWidth;
     private int _eyeTextureHeight = BaseEyeTextureHeight;
@@ -148,31 +145,11 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private readonly List<HeldToolAttachment> _heldToolAttachments = new();
     private int _lastHeldObjectId;
     private bool _lastHeldObjectIsOrderPaperBag;
-    private readonly float[] _rotationHoldStartedAt = { -1f, -1f };
-    private readonly bool[] _rotationHoldLatched = new bool[2];
-    private readonly bool[] _rotationMode = new bool[2];
-    private readonly float[] _nextRotationLogAt = new float[2];
-    private int _onlineOrderPoseGrabTarget = -1;
-    private HeldToolAttachment _onlineOrderPoseGrabAttachment;
-    private Vector3 _onlineOrderPoseGrabHandPosition;
-    private Quaternion _onlineOrderPoseGrabHandRotation;
-    private Vector3 _onlineOrderPoseGrabTargetPosition;
-    private Quaternion _onlineOrderPoseGrabTargetRotation;
-    private readonly bool[] _onlineOrderPoseSuppressUntilRelease = new bool[2];
-    private int _lastOnlineOrderPoseGrabFrame = -1;
-    private HeldToolAttachment _batPoseGrabAttachment;
-    private bool _batPoseSuppressUntilRelease;
-    private int _lastBatPoseGrabFrame = -1;
-    private Vector3 _batPoseGrabHandPosition;
-    private Quaternion _batPoseGrabHandRotation;
-    private Vector3 _batPoseGrabTargetPosition;
-    private Quaternion _batPoseGrabTargetRotation;
-    private Vector3 _onlinePaperPosePosition = new(0.3313f, 0.2329f, 0.0822f);
-    private Quaternion _onlinePaperPoseRotation = new(0.759766f, -0.124318f, -0.163415f, 0.616926f);
-    private Vector3 _onlineBagPosePosition = new(-0.2885f, 0.0178f, -0.1015f);
-    private Quaternion _onlineBagPoseRotation = new(0.499756f, -0.018204f, 0.034608f, 0.865283f);
+    private static readonly Vector3 OnlinePaperPosePosition = new(0.3313f, 0.2329f, 0.0822f);
+    private static readonly Quaternion OnlinePaperPoseRotation = new(0.759766f, -0.124318f, -0.163415f, 0.616926f);
+    private static readonly Vector3 OnlineBagPosePosition = new(-0.2885f, 0.0178f, -0.1015f);
+    private static readonly Quaternion OnlineBagPoseRotation = new(0.499756f, -0.018204f, 0.034608f, 0.865283f);
     private bool _mopGroundConstraintLogged;
-    private int _lastCalibrationProcessFrame = -1;
     private readonly LineRenderer[] _controllerAimLines = new LineRenderer[2];
     private readonly Material[] _controllerMaterials = new Material[2];
     private Mesh _controllerGripMesh;
@@ -1663,9 +1640,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             bat,
             rightGrip,
             bat != null && bat.gameObject.activeInHierarchy,
-            // Persist the last confirmed bat position calibration from the
-            // previous session; runtime calibration is otherwise reset on
-            // restart.
+            // Keep the confirmed bat base offset with its baked pose.
             new Vector3(-0.04f, -0.05f, 0.22f),
             Quaternion.identity);
         ApplyHeldToolAttachment(
@@ -1699,8 +1674,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             onlineTools != null && onlineTools.gameObject.activeInHierarchy,
             onlinePaperOffset,
             Quaternion.identity,
-            userPositionOverride: _onlinePaperPosePosition,
-            userRotationOverride: _onlinePaperPoseRotation);
+            userPositionOverride: OnlinePaperPosePosition,
+            userRotationOverride: OnlinePaperPoseRotation);
         ApplyHeldToolAttachment(
             crate,
             leftGrip,
@@ -1714,375 +1689,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             heldObjectOffset,
             Quaternion.identity,
             userPositionOverride: holdingOrderPaperBag
-                ? _onlineBagPosePosition
+                ? OnlineBagPosePosition
                 : Vector3.zero,
             userRotationOverride: holdingOrderPaperBag
-                ? _onlineBagPoseRotation
+                ? OnlineBagPoseRotation
                 : Quaternion.identity);
-
-        if (EnableRuntimeToolCalibration)
-        {
-            ProcessAttachmentCalibration();
-        }
-        ProcessOnlineOrderPoseGrab(
-            onlineTools, heldObjectCarrier, holdingOrderPaperBag,
-            leftGrip, rightGrip, onlinePaperOffset, heldObjectOffset);
-        ProcessBatPoseGrab(
-            bat, leftGrip, rightGrip, holdingOrderPaperBag,
-            new Vector3(-0.04f, -0.05f, 0.22f));
         PhysicalToolGestures.Process(player, bat, mop, sponge);
-    }
-
-    private void ProcessAttachmentCalibration()
-    {
-        if (!EnableRuntimeToolCalibration)
-        {
-            _rotationMode[0] = false;
-            _rotationMode[1] = false;
-            _rotationHoldStartedAt[0] = -1f;
-            _rotationHoldStartedAt[1] = -1f;
-            _rotationHoldLatched[0] = false;
-            _rotationHoldLatched[1] = false;
-            return;
-        }
-
-        if (_lastCalibrationProcessFrame == Time.frameCount)
-        {
-            return;
-        }
-        _lastCalibrationProcessFrame = Time.frameCount;
-
-        // Both thumbstick clicks together are reserved for the end-day chord.
-        // Do not treat that deliberate chord as two independent calibration
-        // holds.
-        if (_controllerValues[24] > 0.5f &&
-            _controllerValues[ControllerHandStride + 24] > 0.5f)
-        {
-            _rotationHoldStartedAt[0] = -1f;
-            _rotationHoldStartedAt[1] = -1f;
-            _rotationHoldLatched[0] = false;
-            _rotationHoldLatched[1] = false;
-            return;
-        }
-
-        for (int hand = 0; hand < 2; hand++)
-        {
-            int offset = hand * ControllerHandStride;
-            bool clicked = _controllerValues[offset + 24] > 0.5f;
-            if (!clicked)
-            {
-                _rotationHoldStartedAt[hand] = -1f;
-                _rotationHoldLatched[hand] = false;
-            }
-            else if (_rotationHoldStartedAt[hand] < 0f)
-            {
-                _rotationHoldStartedAt[hand] = Time.unscaledTime;
-            }
-
-            if (clicked && !_rotationHoldLatched[hand] &&
-                Time.unscaledTime - _rotationHoldStartedAt[hand] >= 1f)
-            {
-                _rotationHoldLatched[hand] = true;
-                _rotationMode[hand] = !_rotationMode[hand];
-                Plugin.Logger.LogInfo(
-                    $"[ControllerCalibration] hand={(hand == 0 ? "left" : "right")}; " +
-                    $"mode={(_rotationMode[hand]
-                        ? (hand == 0 ? "rotate-right-tools" : "position-right-tools")
-                        : "locked")}; " +
-                    "hold-thumbstick-click=1s.");
-            }
-
-            if (!_rotationMode[hand])
-            {
-                continue;
-            }
-
-            Vector2 stick = new Vector2(
-                _controllerValues[offset + 16],
-                _controllerValues[offset + 17]);
-            if (stick.sqrMagnitude < 0.01f)
-            {
-                continue;
-            }
-
-            bool positionMode = hand == 1;
-            bool depthMode = positionMode &&
-                _controllerValues[offset + 18] > 0.5f;
-            float movementPerSecond = 0.25f;
-            Vector3 positionDelta = positionMode
-                ? new Vector3(
-                    stick.x * movementPerSecond * Time.unscaledDeltaTime,
-                    depthMode ? 0f : stick.y * movementPerSecond * Time.unscaledDeltaTime,
-                    depthMode ? stick.y * movementPerSecond * Time.unscaledDeltaTime : 0f)
-                : Vector3.zero;
-            float degreesPerSecond = 120f;
-            Quaternion delta = positionMode
-                ? Quaternion.identity
-                : Quaternion.Euler(
-                    -stick.y * degreesPerSecond * Time.unscaledDeltaTime,
-                    stick.x * degreesPerSecond * Time.unscaledDeltaTime,
-                    0f);
-            for (int index = 0; index < _heldToolAttachments.Count; index++)
-            {
-                HeldToolAttachment state = _heldToolAttachments[index];
-                if (state.Attached && state.Hand == 1)
-                {
-                    if (positionMode)
-                    {
-                        state.UserPosition += positionDelta;
-                        // Runtime calibration uses real controller-local meters.
-                        // Five meters per axis is a generous safety bound for long
-                        // tools while preventing an accidental unbounded offset.
-                        state.UserPosition = new Vector3(
-                            Mathf.Clamp(state.UserPosition.x, -5f, 5f),
-                            Mathf.Clamp(state.UserPosition.y, -5f, 5f),
-                            Mathf.Clamp(state.UserPosition.z, -5f, 5f));
-                    }
-                    else
-                    {
-                        state.UserRotation = delta * state.UserRotation;
-                    }
-                    if (Time.unscaledTime >= _nextRotationLogAt[hand])
-                    {
-                        _nextRotationLogAt[hand] = Time.unscaledTime + 0.5f;
-                        Plugin.Logger.LogInfo(
-                            $"[ControllerCalibration] hand={(hand == 0 ? "left" : "right")}; " +
-                            $"target='{GetTransformPath(state.Target)}'; " +
-                            $"rotation={state.UserRotation.eulerAngles}; " +
-                            $"position={state.UserPosition}.");
-                    }
-                }
-            }
-        }
-    }
-
-    private void ProcessOnlineOrderPoseGrab(
-        Transform paper, Transform bagCarrier, bool holdingOrderPaperBag,
-        Transform leftGrip, Transform rightGrip,
-        Vector3 onlinePaperOffset, Vector3 heldObjectOffset)
-    {
-        // Attachments are applied in LateUpdate and again before eye rendering.
-        // Consume controller movement only once, after both tracked grips move.
-        if (_lastOnlineOrderPoseGrabFrame == Time.frameCount)
-        {
-            return;
-        }
-        _lastOnlineOrderPoseGrabFrame = Time.frameCount;
-
-        bool available = holdingOrderPaperBag && paper != null &&
-            bagCarrier != null && leftGrip != null && rightGrip != null &&
-            paper.gameObject.activeInHierarchy &&
-            bagCarrier.gameObject.activeInHierarchy &&
-            leftGrip.gameObject.activeInHierarchy &&
-            rightGrip.gameObject.activeInHierarchy &&
-            !VrSettingsMenu.IsOpen;
-        bool leftClick = _controllerValues[24] > 0.5f;
-        bool rightClick = _controllerValues[ControllerHandStride + 24] > 0.5f;
-        bool leftGripPressed = _controllerValues[19] > 0.5f;
-        bool rightGripPressed =
-            _controllerValues[ControllerHandStride + 19] > 0.5f;
-        // The opposite controller acts as a six-degree-of-freedom handle.
-        // A simultaneous L3+R3 press remains reserved for the VR menu.
-        int requestedTarget = !available || (leftClick && rightClick)
-            ? -1
-            : rightClick && rightGripPressed
-                ? 0 // Right hand adjusts paper attached to the left hand.
-                : leftClick && leftGripPressed
-                    ? 1 // Left hand adjusts bag attached to the right hand.
-                    : -1;
-
-        if (_onlineOrderPoseGrabTarget >= 0 &&
-            requestedTarget != _onlineOrderPoseGrabTarget)
-        {
-            LogOnlineOrderPoseGrab("locked");
-            _onlineOrderPoseGrabTarget = -1;
-            _onlineOrderPoseGrabAttachment = null;
-        }
-
-        if (_onlineOrderPoseGrabTarget < 0 && requestedTarget >= 0)
-        {
-            Transform target = requestedTarget == 0 ? paper : bagCarrier;
-            HeldToolAttachment state = null;
-            foreach (HeldToolAttachment candidate in _heldToolAttachments)
-            {
-                if (candidate.Attached && candidate.Target == target)
-                {
-                    state = candidate;
-                    break;
-                }
-            }
-            if (state != null)
-            {
-                Transform handle = requestedTarget == 0 ? rightGrip : leftGrip;
-                _onlineOrderPoseGrabTarget = requestedTarget;
-                _onlineOrderPoseGrabAttachment = state;
-                _onlineOrderPoseGrabHandPosition = handle.position;
-                _onlineOrderPoseGrabHandRotation = handle.rotation;
-                _onlineOrderPoseGrabTargetPosition = target.position;
-                _onlineOrderPoseGrabTargetRotation = target.rotation;
-                _onlineOrderPoseSuppressUntilRelease[requestedTarget == 0 ? 1 : 0] = true;
-                LogOnlineOrderPoseGrab("grabbed");
-            }
-        }
-
-        if (_onlineOrderPoseGrabTarget >= 0)
-        {
-            bool paperGrab = _onlineOrderPoseGrabTarget == 0;
-            Transform handle = paperGrab ? rightGrip : leftGrip;
-            Transform owner = paperGrab ? leftGrip : rightGrip;
-            Transform target = paperGrab ? paper : bagCarrier;
-            Vector3 baseOffset = paperGrab
-                ? onlinePaperOffset
-                : heldObjectOffset;
-
-            Quaternion deltaRotation = handle.rotation *
-                Quaternion.Inverse(_onlineOrderPoseGrabHandRotation);
-            // Translation and rotation are independent so turning the free
-            // controller does not orbit the paper or bag around that hand.
-            Vector3 desiredPosition = _onlineOrderPoseGrabTargetPosition +
-                (handle.position - _onlineOrderPoseGrabHandPosition);
-            Quaternion desiredRotation = deltaRotation *
-                _onlineOrderPoseGrabTargetRotation;
-            _onlineOrderPoseGrabAttachment.UserPosition =
-                Quaternion.Inverse(owner.rotation) *
-                (desiredPosition - owner.TransformPoint(baseOffset));
-            _onlineOrderPoseGrabAttachment.UserRotation =
-                Quaternion.Inverse(owner.rotation) * desiredRotation;
-            if (paperGrab)
-            {
-                _onlinePaperPosePosition =
-                    _onlineOrderPoseGrabAttachment.UserPosition;
-                _onlinePaperPoseRotation =
-                    _onlineOrderPoseGrabAttachment.UserRotation;
-            }
-            else
-            {
-                _onlineBagPosePosition =
-                    _onlineOrderPoseGrabAttachment.UserPosition;
-                _onlineBagPoseRotation =
-                    _onlineOrderPoseGrabAttachment.UserRotation;
-            }
-            target.SetPositionAndRotation(desiredPosition, desiredRotation);
-        }
-
-        if (!leftClick && !leftGripPressed)
-        {
-            _onlineOrderPoseSuppressUntilRelease[0] = false;
-        }
-        if (!rightClick && !rightGripPressed)
-        {
-            _onlineOrderPoseSuppressUntilRelease[1] = false;
-        }
-        bool suppressGameplay = _onlineOrderPoseGrabTarget >= 0 ||
-            _onlineOrderPoseSuppressUntilRelease[0] ||
-            _onlineOrderPoseSuppressUntilRelease[1];
-        _rotationMode[0] = suppressGameplay;
-        _rotationMode[1] = suppressGameplay;
-    }
-
-    private void LogOnlineOrderPoseGrab(string mode)
-    {
-        if (_onlineOrderPoseGrabAttachment == null)
-        {
-            return;
-        }
-        Vector3 position = _onlineOrderPoseGrabAttachment.UserPosition;
-        Quaternion rotation = _onlineOrderPoseGrabAttachment.UserRotation;
-        Plugin.Logger.LogInfo(
-            $"[OnlineOrderPoseGrab] target={(_onlineOrderPoseGrabTarget == 0 ? "paper" : "bag")}; " +
-            $"mode={mode}; " +
-            $"position=({position.x:F4},{position.y:F4},{position.z:F4}); " +
-            $"rotationQuaternion=({rotation.x:F6},{rotation.y:F6}," +
-            $"{rotation.z:F6},{rotation.w:F6}); " +
-            $"rotationEuler={rotation.eulerAngles}.");
-    }
-
-    private void ProcessBatPoseGrab(
-        Transform bat, Transform leftGrip, Transform rightGrip,
-        bool holdingOrderPaperBag, Vector3 batBaseOffset)
-    {
-        if (_lastBatPoseGrabFrame == Time.frameCount)
-        {
-            return;
-        }
-        _lastBatPoseGrabFrame = Time.frameCount;
-
-        bool available = !holdingOrderPaperBag && bat != null &&
-            bat.gameObject.activeInHierarchy && leftGrip != null &&
-            rightGrip != null && leftGrip.gameObject.activeInHierarchy &&
-            rightGrip.gameObject.activeInHierarchy && !VrSettingsMenu.IsOpen;
-        bool leftClick = _controllerValues[24] > 0.5f;
-        bool rightClick = _controllerValues[ControllerHandStride + 24] > 0.5f;
-        bool leftGripPressed = _controllerValues[19] > 0.5f;
-        bool grabRequested = available && leftClick && leftGripPressed &&
-            !rightClick;
-
-        if (_batPoseGrabAttachment != null && !grabRequested)
-        {
-            LogBatPoseGrab(available ? "locked" : "locked-tracking-lost");
-            _batPoseGrabAttachment = null;
-        }
-
-        if (_batPoseGrabAttachment == null && grabRequested &&
-            !_batPoseSuppressUntilRelease)
-        {
-            foreach (HeldToolAttachment candidate in _heldToolAttachments)
-            {
-                if (candidate.Attached && candidate.Target == bat &&
-                    candidate.Hand == 1)
-                {
-                    _batPoseGrabAttachment = candidate;
-                    _batPoseGrabHandPosition = leftGrip.position;
-                    _batPoseGrabHandRotation = leftGrip.rotation;
-                    _batPoseGrabTargetPosition = bat.position;
-                    _batPoseGrabTargetRotation = bat.rotation;
-                    _batPoseSuppressUntilRelease = true;
-                    LogBatPoseGrab("grabbed");
-                    break;
-                }
-            }
-        }
-
-        if (_batPoseGrabAttachment != null)
-        {
-            Quaternion deltaRotation = leftGrip.rotation *
-                Quaternion.Inverse(_batPoseGrabHandRotation);
-            Vector3 desiredPosition = _batPoseGrabTargetPosition +
-                (leftGrip.position - _batPoseGrabHandPosition);
-            Quaternion desiredRotation = deltaRotation *
-                _batPoseGrabTargetRotation;
-            _batPoseGrabAttachment.UserPosition =
-                Quaternion.Inverse(rightGrip.rotation) *
-                (desiredPosition - rightGrip.TransformPoint(batBaseOffset));
-            _batPoseGrabAttachment.UserRotation =
-                Quaternion.Inverse(rightGrip.rotation) * desiredRotation;
-            bat.SetPositionAndRotation(desiredPosition, desiredRotation);
-        }
-
-        if (!leftClick && !leftGripPressed)
-        {
-            _batPoseSuppressUntilRelease = false;
-        }
-        bool suppressGameplay = _batPoseGrabAttachment != null ||
-            _batPoseSuppressUntilRelease;
-        _rotationMode[0] |= suppressGameplay;
-        _rotationMode[1] |= suppressGameplay;
-    }
-
-    private void LogBatPoseGrab(string mode)
-    {
-        if (_batPoseGrabAttachment == null)
-        {
-            return;
-        }
-        Vector3 position = _batPoseGrabAttachment.UserPosition;
-        Quaternion rotation = _batPoseGrabAttachment.UserRotation;
-        Plugin.Logger.LogInfo(
-            $"[BatPoseGrab] mode={mode}; " +
-            $"position=({position.x:F4},{position.y:F4},{position.z:F4}); " +
-            $"rotationQuaternion=({rotation.x:F6},{rotation.y:F6}," +
-            $"{rotation.z:F6},{rotation.w:F6}); " +
-            $"rotationEuler={rotation.eulerAngles}.");
     }
 
     private void ApplyHeldToolAttachment(
@@ -2154,10 +1766,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         // in world space gives the same controller attachment without breaking
         // those assumptions.
         target.SetPositionAndRotation(
-            // Preserve the validated baked offsets in the scaled visual-grip
-            // coordinate system. Apply only the temporary calibration delta as
-            // unscaled controller-local meters; TransformPoint previously
-            // shrank it by the visible grip mesh scale.
+            // Preserve the validated base offsets in the scaled visual-grip
+            // coordinate system. Apply baked pose offsets as unscaled
+            // controller-local meters.
             grip.TransformPoint(localPosition) +
                 grip.rotation * state.UserPosition,
             grip.rotation * localRotation * state.UserRotation);
@@ -2273,7 +1884,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
         if (path.IndexOf("BaseballBat", StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            return Quaternion.Euler(75.37f, 0f, 0f);
+            return new Quaternion(0.587755f, 0.025609f, -0.011409f, 0.808554f);
         }
         if (path.IndexOf("/Tablet", StringComparison.OrdinalIgnoreCase) >= 0)
         {
@@ -2285,6 +1896,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private static Vector3 GetBakedToolPosition(Transform target)
     {
         string path = GetTransformPath(target);
+        if (path.IndexOf("BaseballBat", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return new Vector3(0.0002f, -0.0477f, -0.1655f);
+        }
         if (path.IndexOf("/Mop/", StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return new Vector3(-0.02f, -1.07f, 0.63f);
@@ -2310,22 +1925,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private void RestoreHeldToolAttachments()
     {
-        if (_batPoseGrabAttachment != null)
-        {
-            LogBatPoseGrab("locked-tracking-lost");
-            _batPoseGrabAttachment = null;
-        }
-        _batPoseSuppressUntilRelease = false;
-        if (_onlineOrderPoseGrabTarget >= 0)
-        {
-            LogOnlineOrderPoseGrab("locked-tracking-lost");
-            _onlineOrderPoseGrabTarget = -1;
-            _onlineOrderPoseGrabAttachment = null;
-        }
-        _onlineOrderPoseSuppressUntilRelease[0] = false;
-        _onlineOrderPoseSuppressUntilRelease[1] = false;
-        _rotationMode[0] = false;
-        _rotationMode[1] = false;
         foreach (HeldToolAttachment state in _heldToolAttachments)
         {
             RestoreHeldToolAttachment(state);
@@ -3921,7 +3520,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool checkoutOwnsLeftSecondary =
             GameplayVrBinding.SetOpenXrCheckoutOpenCloseButton(
                 leftSecondaryPressed,
-                gameplayInputAvailable && !onlineOrderButtonContext);
+                gameplayInputAvailable && !onlineOrderButtonContext &&
+                !GameplayVrBinding.IsOpenXrHeldMapActive);
         GameplayVrBinding.SetOpenXrToolWheel(
             leftSecondaryPressed && !checkoutOwnsLeftSecondary &&
                 !onlineOrderButtonContext,
@@ -3930,12 +3530,18 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _controllerValues[ControllerHandStride + 17]),
             (gameplayInputAvailable ||
              GameplayVrBinding.IsOpenXrToolWheelActive) &&
-            !onlineOrderButtonContext);
+            !onlineOrderButtonContext &&
+            !GameplayVrBinding.IsOpenXrHeldMapActive);
+        GameplayVrBinding.SetOpenXrRightStickButton(
+            _controllerValues[ControllerHandStride + 24] > 0.5f,
+            _controllerValues[24] > 0.5f,
+            gameplayInputAvailable &&
+            !GameplayVrBinding.IsOpenXrToolWheelActive);
         bool locomotionAvailable =
             gameplayInputAvailable &&
-            !GameplayVrBinding.IsOpenXrToolWheelActive;
-        bool calibrationActive = _rotationMode[0] || _rotationMode[1];
-        bool gameplayControlsAvailable = locomotionAvailable && !calibrationActive;
+            !GameplayVrBinding.IsOpenXrToolWheelActive &&
+            !GameplayVrBinding.IsOpenXrHeldMapActive;
+        bool gameplayControlsAvailable = locomotionAvailable;
         bool onlineOrderOwnsButtons =
             GameplayVrBinding.SetOpenXrOnlineOrderButtons(
                 _controllerValues[20] > 0.5f,
@@ -3944,12 +3550,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _controllerValues[19],
                 _controllerValues[ControllerHandStride + 19],
                 gameplayControlsAvailable);
-        GameplayVrBinding.SetOpenXrWholesaleButton(
-            _controllerValues[ControllerHandStride + 24] > 0.5f,
-            _controllerValues[24] > 0.5f,
-            gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrSprint(
-            _controllerValues[24] > 0.5f && !_rotationMode[0],
+            _controllerValues[24] > 0.5f,
             gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrJumpButton(
             _controllerValues[ControllerHandStride + 20] > 0.5f,
@@ -3987,14 +3589,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Vector2 leftStick = new(_controllerValues[16], _controllerValues[17]);
         bool teleportInputOwned = UpdateTeleportMovement(
             leftStick,
-            gameplayControlsAvailable && !_rotationMode[0],
+            gameplayControlsAvailable,
             headWorldPosition);
         bool smoothMovement = VrSettingsMenu.ConfiguredMovementMode ==
             VrSettingsMenu.VrMovementMode.Smooth;
         GameplayVrBinding.SetOpenXrLocomotion(
-            smoothMovement && !_rotationMode[0] ? leftStick : Vector2.zero,
+            smoothMovement ? leftStick : Vector2.zero,
             headWorldRotation,
-            gameplayControlsAvailable && !_rotationMode[0] && smoothMovement);
+            gameplayControlsAvailable && smoothMovement);
         bool computerDesktopOpen = IsComputerDesktopOpen();
         bool virtualKeyboardOwnsPointer = false;
         Vector3 virtualKeyboardHitPosition = default;
@@ -4044,13 +3646,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             }
         }
         GameplayVrBinding.SetOpenXrTurn(
-            _rotationMode[1] || computerDesktopOpen
+            computerDesktopOpen
                 ? Vector2.zero
                 : new Vector2(
                     _controllerValues[ControllerHandStride + 16],
                     _controllerValues[ControllerHandStride + 17]),
             gameplayControlsAvailable &&
-            !_rotationMode[1] &&
             !computerDesktopOpen &&
             !teleportInputOwned &&
             !GameplayVrBinding.IsOpenXrRotateModeActive,

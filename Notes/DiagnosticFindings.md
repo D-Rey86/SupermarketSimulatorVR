@@ -1,5 +1,31 @@
 # Runtime diagnostic findings
 
+## Baked bat pose and R3-held map accepted (2026-09-20)
+
+The accepted bat pose run ended with controller-local position
+`(0.0002,-0.0477,-0.1655)` and quaternion
+`(0.587755,0.025609,-0.011409,0.808554)`. The candidate bakes those exact
+values in `GetBakedToolPosition`/`GetBakedToolRotation` while preserving the
+bat's base grip offset `(-0.04,-0.05,0.22)`. It removes the bat pose grab,
+online-order paper/bag pose grabs, and the already-disabled generic tool
+calibration; their accepted offsets remain baked. The accepted bat run is
+archived at `Builds/Checkpoints/BatPoseAccepted-20260920`.
+
+The controller router now distinguishes R3 duration. A solo press released
+before 0.70 s retains the native wholesale-offer callback when an offer is
+shown. At 0.70 s it invokes the native `MiniMap.OnMapButtonPressed` and, if
+the global map opened, holds it until R3 release, then closes it through
+`ShowGlobalMap(false)`. A map hold consumes the wholesale release. L3+R3
+and unavailable gameplay cancel the map hold; the VR menu chord retains
+priority. While the held map is open, controller gameplay routes are
+suspended. The user confirmed the map works in the headset. The run log shows
+the native map found, allowed, opened, and visible on repeated R3 holds, with
+matching close events on release.
+Release build passed with zero warnings/errors; built and installed SHA-256
+is `00D7CBBFD71BB1B282C96AE0BEF2A76F8F94ABC368726DE3AAE28E54ED8E28AE`.
+The accepted DLL and run log are at
+`Builds/Checkpoints/BakedBatR3MapAccepted-20260920`.
+
 ## Bat-only tracked calibration candidate (2026-09-20)
 
 The user requested a bat calibration session before removing temporary

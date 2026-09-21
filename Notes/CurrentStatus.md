@@ -49,25 +49,20 @@ with zero warnings/errors; installed SHA-256 is
 `9FB09386ED79E22CCEC5CA5AD60F0ED04CEF8DBA7EDD1646A7ED35C33632A35B`.
 The user confirmed right-trigger placement works. The exact accepted DLL and
 log are saved at `Builds/Checkpoints/OnlineOrderRightPlaceAccepted-20260920`.
-The next requested feature is a way to open the global map while carrying the
-online-order bag. All face buttons, triggers, and grips already have bag
-actions. A short solo R3 click is a possible context-sensitive map binding,
-provided it fires on release so R3+right grip paper-pose calibration and the
-L3+R3 menu/end-day chord retain priority. Standalone R3 already opens a
-waiting wholesale offer when one exists. The older long-R3 bat/tool
-calibration code is currently disabled by `EnableRuntimeToolCalibration=false`;
-the requested bat recalibration uses a separate bat-only tracked pose grab.
-Equip the bat, press L3 then hold left grip, move and rotate the left
-controller, and release both to lock. The candidate logs the controller-local
-position and quaternion for baking after the user's visual check. Other
-right-hand tools and the accepted online-order poses are untouched. Release
-build passed with zero warnings/errors; built SHA-256 is
-`FF1A550D9C5D3AE6D8F49236F1AF0121871C42B9E41DB7D7BD1776A1BB821546`.
 The user adjusted the bat in the headset and accepted the final pose. The
 last locked position is `(0.0002,-0.0477,-0.1655)` and rotation quaternion is
 `(0.587755,0.025609,-0.011409,0.808554)`. The exact accepted DLL, source,
-and log are at `Builds/Checkpoints/BatPoseAccepted-20260920`. The next build
-must bake these values and remove temporary pose calibration controls.
+and log are at `Builds/Checkpoints/BatPoseAccepted-20260920`. The accepted
+headset-tested build bakes this pose and removes the temporary bat,
+online-order, and older disabled tool calibration controls. R3 held for 0.70 s
+opens the native global map for as long as it remains held; a short solo R3
+press still opens a waiting wholesale offer. L3+R3 retains the VR menu/end-day
+chord. The user confirmed the R3 map works in the headset. The run log shows
+repeated R3 holds opening the map and releases closing it.
+Release build passed with zero warnings/errors; installed SHA-256 is
+`00D7CBBFD71BB1B282C96AE0BEF2A76F8F94ABC368726DE3AAE28E54ED8E28AE`.
+The accepted DLL and run log are saved at
+`Builds/Checkpoints/BakedBatR3MapAccepted-20260920`.
 See `DiagnosticFindings.md` for the routing and timing rationale.
 
 On `codex/final-prerelease-polishing`, a managed-only change keeps the
