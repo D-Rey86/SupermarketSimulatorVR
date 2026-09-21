@@ -30,14 +30,18 @@ For trash-can disposal, generated game interop exposes
 for every target outside placement mode, which is the product grab path. After
 the native controller-ray `CheckForInteraction` finds a trash bin, the candidate
 calls native `OnUse(true)` instead and routes its release through `OnUse(false)`.
-This preserves the game's own disposal conditions and side effects. The exact
-native branch and physical bin result still need headset verification.
+This preserves the game's own disposal conditions and side effects. The user
+confirmed physical trash-can disposal works with right trigger.
 
 Release build passed with zero warnings/errors and `git diff --check` passed.
 The installed candidate SHA-256 is
 `A95D89031635AEC11BA320ABBB1FAA6B88ABBB5AC512FFCCC80A2FCEE8B69D07`.
-Candidate DLL and source are at
-`Builds/Checkpoints/OnlineOrderPostPlaceCandidate-20260920`. The exact
+The user confirmed in the headset that normal interactions work after placing
+the bag and that overlapping papers are gone while native swapping still works.
+The accepted DLL, source, and available post-test log are at
+`Builds/Checkpoints/OnlineOrderPostPlaceAccepted-20260920`. The log had been
+overwritten by a later startup and contains no retained gameplay actions, so
+the physical results are user-reported rather than log-correlated. The exact
 pre-change DLL, source, and run log are at
 `Builds/Checkpoints/OnlineOrderPostPlaceBaseline-20260920`.
 
