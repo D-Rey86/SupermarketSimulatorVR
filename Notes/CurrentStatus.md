@@ -2,6 +2,19 @@
 
 Last updated: September 20, 2026
 
+The sponge now slides along a contacted window while retaining the physical
+collision check against the window and other objects. The user confirmed in
+the headset that this fixes the sticking during wiping. The original sweep
+limited the entire motion to its first contact fraction, which also removed
+motion parallel to the glass. A sponge-only tangent sweep now applies the
+remaining parallel movement; the existing overlap correction still runs, and
+the bat retains its original path. Release build passed with zero warnings and
+errors. Installed SHA-256 is
+`9A0F94F1A626716DF519CE7D861B6079FB8009823B927DFA1968478EBB6EE6E6`.
+The accepted DLL, source, and run log are at
+`Builds/Checkpoints/SpongeSlideAccepted-20260920`. The exact pre-change DLL
+and source are at `Builds/Checkpoints/SpongeSlideBaseline-20260920`.
+
 The accepted headset-tested build depth-tests the loading-area marker, Storage
 sign, tablet screen, and scanner screen against world objects. The user
 confirmed movement works and those four surfaces no longer show through

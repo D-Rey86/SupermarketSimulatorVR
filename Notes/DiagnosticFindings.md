@@ -1,5 +1,29 @@
 # Runtime diagnostic findings
 
+## Sponge contact slide accepted (2026-09-20)
+
+The user reported that the sponge stops moving when pressed against a window,
+preventing a wiping stroke despite working physical collision. Source tracing
+found `PhysicalToolGestures.ConstrainDisplayPose` swept sponge corner samples
+from the previous pose toward the desired pose and selected one minimum contact
+fraction for the complete translation and rotation. A first contact at the
+glass therefore discarded motion parallel to the surface too. The sponge
+cleaning path measures motion of the constrained display pose, so it could not
+see a wiping stroke while the display was stuck.
+
+The accepted change retains the original contact sweep and overlap correction.
+For the sponge only, it projects the remaining translation onto the first
+contact plane and sweeps the sponge samples along that tangent. Other blocking
+surfaces can still limit this slide. The bat calls the original behavior.
+Release build passed with zero warnings/errors and `git diff --check` passed.
+The user confirmed the deployed candidate fixed the sticking in the headset.
+This confirms the reported wiping motion; individual collision edges and other
+hardware remain untested in this run. Accepted DLL SHA-256:
+`9A0F94F1A626716DF519CE7D861B6079FB8009823B927DFA1968478EBB6EE6E6`.
+The exact accepted DLL, source, and run log are saved at
+`Builds/Checkpoints/SpongeSlideAccepted-20260920`; the prior accepted baseline
+is at `Builds/Checkpoints/SpongeSlideBaseline-20260920`.
+
 ## URP panel material IL2CPP regression and accepted fix (2026-09-20)
 
 The first URP Unlit panel candidate reached gameplay, then threw repeatedly
