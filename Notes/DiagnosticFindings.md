@@ -1,5 +1,32 @@
 # Runtime diagnostic findings
 
+## Loading-area marker and storage sign accepted (2026-09-20)
+
+The user reports that the loading-area outline and the Storage sign appear in
+the headset only while paused. The run log confirms a render-path switch:
+normal gameplay uses scheduled `UniversalRenderPipeline.RenderSingleCamera`
+eyes, while pause uses synchronous `Camera.Render` eyes. The game scene asset
+identifies both as active root World Space canvases. The loading marker is
+`---MANAGERS---/SortableBoxManager/Sort Area Canvas` on layer 2 with an
+`Indicator` and `Loading Area` text. The sign is
+`---GAME---/Store/Storage &&/Walls/Showcase_Store_08/Table Canvas (2)` on
+layer 0 with a background and `Title` text serialized as `Depo` (localized
+in-game to Storage). Existing normal-gameplay canvas capture selects equipment
+canvases and the online-order notebook, so these two canvases are excluded.
+
+The candidate includes only these two exact scene canvases in the established
+world-space canvas capture, with a 16 m range for the outdoor view. Equipment
+canvases retain capture priority. It does not change the normal world eye
+rendering or pause rendering. The user confirmed both objects appear in the
+headset, and the run log records creation of the two capture panels.
+
+The user's video shows those panels and the tablet/scanner screens drawing
+through foreground world objects. All four use `UI/Default` on a world quad.
+The mod sets global `unity_GUIZTestMode=Always`, so that shader ignores world
+depth. The head-up HUD intentionally uses the same setting; depth changes must
+be scoped to the physical panels.
+
+
 ## Baked bat pose and R3-held map accepted (2026-09-20)
 
 The accepted bat pose run ended with controller-local position

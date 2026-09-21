@@ -2,6 +2,13 @@
 
 Last updated: September 20, 2026
 
+The accepted headset-tested build shows the loading-area outline and Storage
+sign during normal play. Both are World Space canvases in the game scene, so
+the mod captures those two exact canvases within 16 m. The user confirmed they
+appear, and the log records creation of both capture panels. The next reported
+issue is that these panels, plus the tablet and scanner screens, show through
+occluding world geometry. See `DiagnosticFindings.md` for the source paths.
+
 This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
 or regression history behind a system is needed.

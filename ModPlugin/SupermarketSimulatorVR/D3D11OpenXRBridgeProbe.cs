@@ -4703,18 +4703,19 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             tabletActive && _scannerDevice != null &&
             _scannerDevice.m_Scanner != null && _scannerDevice.isOpened;
         bool notebookActive = false;
+        bool landmarkCanvasActive = false;
         foreach (Canvas canvas in _worldSpaceCanvases)
         {
             if (canvas != null && canvas.isActiveAndEnabled &&
-                canvas.gameObject.activeInHierarchy &&
-                IsOnlineOrderNotebookCanvas(canvas))
+                canvas.gameObject.activeInHierarchy)
             {
-                notebookActive = true;
-                break;
+                notebookActive |= IsOnlineOrderNotebookCanvas(canvas);
+                landmarkCanvasActive |= IsWorldLandmarkCanvas(canvas);
             }
         }
         if (!computerActive && !scaleActive && !checkoutActive &&
-            !tabletActive && !scannerActive && !notebookActive)
+            !tabletActive && !scannerActive && !notebookActive &&
+            !landmarkCanvasActive)
         {
             DeactivateWorldSpaceCanvasPanels();
             return;
@@ -4733,15 +4734,19 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             {
                 continue;
             }
-            if (Vector3.Distance(headWorldPosition, canvas.transform.position) <= 4f)
+            float captureRange = IsWorldLandmarkCanvas(canvas) ? 16f : 4f;
+            if (Vector3.Distance(headWorldPosition, canvas.transform.position) <=
+                captureRange)
             {
                 candidates.Add(canvas);
             }
         }
         candidates.Sort((left, right) =>
         {
-            int leftPriority = left.name == "Desktop Canvas" ? 0 : 1;
-            int rightPriority = right.name == "Desktop Canvas" ? 0 : 1;
+            int leftPriority = left.name == "Desktop Canvas"
+                ? 0 : IsWorldLandmarkCanvas(left) ? 2 : 1;
+            int rightPriority = right.name == "Desktop Canvas"
+                ? 0 : IsWorldLandmarkCanvas(right) ? 2 : 1;
             int priorityComparison = leftPriority.CompareTo(rightPriority);
             return priorityComparison != 0
                 ? priorityComparison
@@ -4984,6 +4989,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool tabletActive,
         bool scannerActive)
     {
+        if (IsWorldLandmarkCanvas(canvas))
+        {
+            return true;
+        }
         if (IsOnlineOrderNotebookCanvas(canvas))
         {
             return true;
@@ -5019,6 +5028,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private static bool IsEquipmentCanvas(Canvas canvas)
     {
+        if (IsWorldLandmarkCanvas(canvas))
+        {
+            return true;
+        }
         if (IsOnlineOrderNotebookCanvas(canvas))
         {
             return true;
@@ -5040,6 +5053,23 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                path.IndexOf("Cash Register", StringComparison.OrdinalIgnoreCase) >= 0 ||
                path.IndexOf("Payment Screen", StringComparison.OrdinalIgnoreCase) >= 0 ||
                path.IndexOf("POS Terminal", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private static bool IsWorldLandmarkCanvas(Canvas canvas)
+    {
+        if (canvas == null)
+        {
+            return false;
+        }
+
+        string path = GetTransformPath(canvas.transform);
+        return (canvas.name == "Sort Area Canvas" &&
+                path.IndexOf("/SortableBoxManager/Sort Area Canvas",
+                    StringComparison.OrdinalIgnoreCase) >= 0) ||
+               (canvas.name == "Table Canvas (2)" &&
+                path.IndexOf(
+                    "/Storage &&/Walls/Showcase_Store_08/Table Canvas (2)",
+                    StringComparison.OrdinalIgnoreCase) >= 0);
     }
 
     private static bool IsOnlineOrderNotebookCanvas(Canvas canvas)
