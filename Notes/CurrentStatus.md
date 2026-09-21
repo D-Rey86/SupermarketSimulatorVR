@@ -2,6 +2,19 @@
 
 Last updated: September 20, 2026
 
+The accepted headset-tested build depth-tests the loading-area marker, Storage
+sign, tablet screen, and scanner screen against world objects. The user
+confirmed movement works and those four surfaces no longer show through
+objects or buildings. The run log records all four panels using
+`Universal Render Pipeline/Unlit` with `depthTested=True`, a locomotion event,
+and no panel fallback or managed exception. The prior URP candidate stopped
+movement because `Material.SetOverrideTag` threw in the game's IL2CPP interop;
+this build removes that call and catches panel material setup failures. Release
+build passed with zero warnings/errors; installed SHA-256 is
+`A81676490E9639AB9A082BBE961B34E50C27C5BE57A91AEC4E25A41924F66394`.
+The accepted DLL and run log are at
+`Builds/Checkpoints/PhysicalCanvasOcclusionAccepted-20260920`.
+
 The accepted headset-tested build shows the loading-area outline and Storage
 sign during normal play. Both are World Space canvases in the game scene, so
 the mod captures those two exact canvases within 16 m. The user confirmed they

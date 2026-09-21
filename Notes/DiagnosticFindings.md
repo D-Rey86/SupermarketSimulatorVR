@@ -1,5 +1,40 @@
 # Runtime diagnostic findings
 
+## URP panel material IL2CPP regression and accepted fix (2026-09-20)
+
+The first URP Unlit panel candidate reached gameplay, then threw repeatedly
+from `UnityEngine.Material.SetOverrideTag("RenderType", "Transparent")` in
+`CreateWorldSpaceCanvasPanel`. The exception reports missing
+`Il2CppSystem.ReadOnlySpan<T>.GetPinnableReference` from the game's interop
+binding. The user's movement stopped and the two landmark panels disappeared.
+The failed DLL, full run log, and source are preserved at
+`Builds/Checkpoints/PhysicalCanvasOcclusionUrpCandidate-20260920`. The
+accepted SHA-256 `810A6625...2849EF4E` DLL and source were restored before
+the next change.
+
+Generated `UnityEngine.Material` interop decompilation confirms that
+`SetOverrideTag` uses the span marshalling path, while the candidate's
+`EnableKeyword(string)`, `SetInt`, `SetFloat`, `SetTexture`, and `SetColor`
+methods use direct string/object bindings already used by the mod. The guarded
+candidate removes only `SetOverrideTag`. URP transparent queue and blend state
+remain explicitly configured. The new material setup has a local catch that
+falls back to the accepted visible `UI/Default` material if another interop
+call fails, allowing the gameplay update loop to continue. Release build
+passed with zero warnings/errors. Installed SHA-256 is
+`A81676490E9639AB9A082BBE961B34E50C27C5BE57A91AEC4E25A41924F66394`.
+The candidate DLL is at
+`Builds/Checkpoints/PhysicalCanvasOcclusionInteropSafeCandidate-20260920`.
+A hidden startup smoke test loaded the plugin and reached Main Menu without a
+managed exception; its OpenXR session remained waiting for the headset, so no
+eye frame or gameplay panel was rendered. The exact startup log is in that
+checkpoint. The subsequent headset run confirmed movement and that the four
+surfaces no longer show through foreground objects and buildings. Its log
+records creation of all four panels with `depthTested=True`, shader
+`Universal Render Pipeline/Unlit`, and no material fallback or managed
+exception. The accepted DLL and run log are at
+`Builds/Checkpoints/PhysicalCanvasOcclusionAccepted-20260920`.
+
+
 ## Loading-area marker and storage sign accepted (2026-09-20)
 
 The user reports that the loading-area outline and the Storage sign appear in

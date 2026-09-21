@@ -1356,7 +1356,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _teleportMarkerObject.SetActive(false);
 
             Plugin.Logger.LogInfo(
-                "[ControllerVisuals] created=true; mode=pose-only; gameplayInput=unchanged.");
+                $"[ControllerVisuals] created=true; shader='{shader.name}'; " +
+                $"surface={_controllerMaterials[0]?.HasProperty("_Surface")}; " +
+                $"baseMap={_controllerMaterials[0]?.HasProperty("_BaseMap")}; " +
+                $"srcBlend={_controllerMaterials[0]?.HasProperty("_SrcBlend")}; " +
+                $"zWrite={_controllerMaterials[0]?.HasProperty("_ZWrite")}; " +
+                "mode=pose-only; gameplayInput=unchanged.");
         }
         catch (Exception exception)
         {
@@ -5094,7 +5099,20 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private WorldSpaceCanvasPanel CreateWorldSpaceCanvasPanel(Canvas canvas)
     {
-        Shader shader = Shader.Find("UI/Default");
+        string path = GetTransformPath(canvas.transform);
+        bool depthTested = IsWorldLandmarkCanvas(canvas) ||
+            IsTabletCanvasPath(path) || IsScannerCanvasPath(path);
+        Shader shader = Shader.Find(depthTested
+            ? "Universal Render Pipeline/Unlit"
+            : "UI/Default");
+        if (shader == null && depthTested)
+        {
+            Plugin.Logger.LogWarning(
+                $"[StereoUI][EquipmentPanel] URP Unlit shader unavailable " +
+                $"for path='{path}'; preserving visible UI fallback.");
+            shader = Shader.Find("UI/Default");
+            depthTested = false;
+        }
         if (shader == null)
         {
             return null;
@@ -5122,12 +5140,79 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         MeshFilter filter = panelObject.AddComponent<MeshFilter>();
         filter.sharedMesh = _gameplayUiPanelMesh;
         MeshRenderer renderer = panelObject.AddComponent<MeshRenderer>();
-        var material = new Material(shader)
+        Material material = new(shader)
         {
             name = $"SSVR Equipment UI Panel Material {canvas.name}",
             mainTexture = texture,
             renderQueue = 4990
         };
+        if (depthTested)
+        {
+            try
+            {
+                // URP's material inspector normally configures these
+                // transparent blend properties for authored materials.
+                material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                if (material.HasProperty("_Surface"))
+                {
+                    material.SetFloat("_Surface", 1f);
+                }
+                if (material.HasProperty("_Blend"))
+                {
+                    material.SetFloat("_Blend", 0f);
+                }
+                if (material.HasProperty("_SrcBlend"))
+                {
+                    material.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                }
+                if (material.HasProperty("_DstBlend"))
+                {
+                    material.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                }
+                if (material.HasProperty("_SrcBlendAlpha"))
+                {
+                    material.SetInt("_SrcBlendAlpha", (int)BlendMode.One);
+                }
+                if (material.HasProperty("_DstBlendAlpha"))
+                {
+                    material.SetInt("_DstBlendAlpha", (int)BlendMode.OneMinusSrcAlpha);
+                }
+                if (material.HasProperty("_BaseMap"))
+                {
+                    material.SetTexture("_BaseMap", texture);
+                }
+                if (material.HasProperty("_BaseColor"))
+                {
+                    material.SetColor("_BaseColor", Color.white);
+                }
+                if (material.HasProperty("_ZTest"))
+                {
+                    material.SetInt("_ZTest", (int)CompareFunction.LessEqual);
+                }
+            }
+            catch (Exception exception)
+            {
+                Plugin.Logger.LogError(
+                    $"[StereoUI][EquipmentPanel] depth material failed " +
+                    $"for path='{path}'; restoring visible UI: {exception}");
+                Destroy(material);
+                shader = Shader.Find("UI/Default");
+                if (shader == null)
+                {
+                    Destroy(panelObject);
+                    texture.Release();
+                    Destroy(texture);
+                    return null;
+                }
+                material = new Material(shader)
+                {
+                    name = $"SSVR Equipment UI Panel Material {canvas.name}",
+                    mainTexture = texture,
+                    renderQueue = 4990
+                };
+                depthTested = false;
+            }
+        }
         if (material.HasProperty("_Cull"))
         {
             material.SetInt("_Cull", 0);
@@ -5143,7 +5228,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
         panelObject.SetActive(false);
         Plugin.Logger.LogInfo(
-            $"[StereoUI][EquipmentPanel] created path='{GetTransformPath(canvas.transform)}'.");
+            $"[StereoUI][EquipmentPanel] created path='{path}'; " +
+            $"depthTested={depthTested}; shader='{shader.name}'; " +
+            $"baseMap={material.HasProperty("_BaseMap")}; " +
+            $"surface={material.HasProperty("_Surface")}; " +
+            $"srcBlend={material.HasProperty("_SrcBlend")}; " +
+            $"zTest={material.HasProperty("_ZTest")}.");
         return new WorldSpaceCanvasPanel
         {
             Source = canvas,
