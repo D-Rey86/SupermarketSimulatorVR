@@ -2,6 +2,19 @@
 
 Last updated: September 20, 2026
 
+The user calibrated the left-held tablet and garbage bag in the headset. The
+last locked tablet pose is position `(0.0338,0.0211,-0.0147)` and quaternion
+`(0.219885,0.084026,-0.648775,0.723659)`; the garbage bag pose is position
+`(0.0020,-0.0596,-0.4430)` and quaternion
+`(0.585625,0.311538,0.213728,0.717152)`. The calibrated runtime DLL, source,
+and log are at `Builds/Checkpoints/TrashTabletCalibrationAccepted-20260920`.
+These poses are now baked into the attachment path and the temporary calibration
+controls are removed. Release build passed with zero warnings/errors; the
+installed baked candidate SHA-256 is
+`3172CC713B2284A9C1B3BCF6AB6C5C96AFA7279BB97434270EE45080265D1633`.
+It is saved at `Builds/Checkpoints/TrashTabletBakedCandidate-20260920`.
+Headset confirmation of the baked build is pending.
+
 The garbage bag model now follows the left controller while the local trash
 interaction is active. The user confirmed this in the headset. The log records
 attachment of `Camera Pivot/Trashbag/SM_Trashbag` to the left grip, a native

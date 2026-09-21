@@ -149,6 +149,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private static readonly Quaternion OnlinePaperPoseRotation = new(0.759766f, -0.124318f, -0.163415f, 0.616926f);
     private static readonly Vector3 OnlineBagPosePosition = new(-0.2885f, 0.0178f, -0.1015f);
     private static readonly Quaternion OnlineBagPoseRotation = new(0.499756f, -0.018204f, 0.034608f, 0.865283f);
+    private static readonly Vector3 TabletPosePosition = new(0.0338f, 0.0211f, -0.0147f);
+    private static readonly Quaternion TabletPoseRotation = new(0.219885f, 0.084026f, -0.648775f, 0.723659f);
+    private static readonly Vector3 TrashBagPosePosition = new(0.0020f, -0.0596f, -0.4430f);
+    private static readonly Quaternion TrashBagPoseRotation = new(0.585625f, 0.311538f, 0.213728f, 0.717152f);
     private bool _mopGroundConstraintLogged;
     private readonly LineRenderer[] _controllerAimLines = new LineRenderer[2];
     private readonly Material[] _controllerMaterials = new Material[2];
@@ -1673,7 +1677,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             leftGrip,
             tablet != null && tabletOpen,
             new Vector3(0f, 0f, 0.18f),
-            Quaternion.Euler(0f, 270f, 0f));
+            Quaternion.Euler(0f, 270f, 0f),
+            userPositionOverride: TabletPosePosition,
+            userRotationOverride: TabletPoseRotation);
         ApplyHeldToolAttachment(
             scanner,
             rightGrip,
@@ -1701,7 +1707,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             trashBagModel != null && localTrashbag.Enable &&
             activeTrashBag.IsEnabled,
             new Vector3(0f, 0f, 0.18f),
-            Quaternion.identity);
+            Quaternion.identity,
+            userPositionOverride: TrashBagPosePosition,
+            userRotationOverride: TrashBagPoseRotation);
         ApplyHeldToolAttachment(
             heldObjectCarrier,
             holdingOrderPaperBag ? rightGrip : leftGrip,

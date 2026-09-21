@@ -1,5 +1,32 @@
 # Runtime diagnostic findings
 
+## Tablet and trash bag pose bake (2026-09-20)
+
+The temporary calibration used the prior validated tracked-hand pose grab,
+scoped to either the left-held tablet or local active trash bag. L3 plus right
+grip moved and rotated the visible target with the right controller. Gameplay
+inputs were suppressed through complete chord release. Its Release build passed
+with zero warnings/errors; exact calibrated DLL, source, and headset log are at
+`Builds/Checkpoints/TrashTabletCalibrationAccepted-20260920`. The user reported
+both items calibrated. The final locked log entries are:
+
+- Tablet: position `(0.0338,0.0211,-0.0147)`, rotation quaternion
+  `(0.219885,0.084026,-0.648775,0.723659)`.
+- Trash bag: position `(0.0020,-0.0596,-0.4430)`, rotation quaternion
+  `(0.585625,0.311538,0.213728,0.717152)`.
+
+The calibrated tablet was closed and reopened, and the trash bag was disabled
+and re-equipped afterward in the same log. The source was restored to the
+accepted pre-calibration attachment baseline, then only those logged pose
+values were added as fixed overrides. The temporary gesture and input
+suppression were removed. Release build passed with zero warnings/errors and
+`git diff --check` passed. Installed baked DLL SHA-256 is
+`3172CC713B2284A9C1B3BCF6AB6C5C96AFA7279BB97434270EE45080265D1633`.
+The candidate DLL and source are saved at
+`Builds/Checkpoints/TrashTabletBakedCandidate-20260920`.
+The baked build has not yet been physically retested; the calibrated build is
+the rollback baseline for the two accepted poses.
+
 ## Left-held trash bag accepted (2026-09-20)
 
 The garbage bag uses `TrashbagInteraction.m_TrashBag.TrashBagModel`, outside
