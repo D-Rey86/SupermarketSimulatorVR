@@ -2,6 +2,16 @@
 
 Last updated: September 20, 2026
 
+The garbage bag model now follows the left controller while the local trash
+interaction is active. The user confirmed this in the headset. The log records
+attachment of `Camera Pivot/Trashbag/SM_Trashbag` to the left grip, a native
+trash-use release, B cancellation, and restoration of the original model pose.
+Accepted DLL SHA-256 is
+`B1702C299DF50140F6CC1AB4489A7E66DA3FF65AE5C49D40D4DE39CB4EE9C99B`.
+The exact DLL, source, and run log are at
+`Builds/Checkpoints/TrashBagLeftAccepted-20260920`. The user next requested
+temporary pose calibration for this bag and for the left-held tablet.
+
 The sponge now slides along a contacted window while retaining the physical
 collision check against the window and other objects. The user confirmed in
 the headset that this fixes the sticking during wiping. The original sweep

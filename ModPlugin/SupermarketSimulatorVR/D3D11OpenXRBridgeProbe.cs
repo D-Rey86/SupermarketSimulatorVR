@@ -1601,6 +1601,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Transform crate = localCrate == null || localCrate.CrateModel == null
             ? null
             : localCrate.CrateModel.transform;
+        TrashbagInteraction localTrashbag = player.TrashbagInteraction;
+        TrashBag activeTrashBag = localTrashbag == null
+            ? null
+            : localTrashbag.m_TrashBag;
+        Transform trashBagModel = activeTrashBag == null ||
+            activeTrashBag.TrashBagModel == null
+            ? null
+            : activeTrashBag.TrashBagModel.transform;
         Transform onlineTools = cameraPivot == null
             ? null
             : cameraPivot.Find("OnlineOrderToolsContainer");
@@ -1686,6 +1694,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             leftGrip,
             crate != null && localCrate != null && localCrate.IsEnabled,
             new Vector3(0f, 0f, 0.28f),
+            Quaternion.identity);
+        ApplyHeldToolAttachment(
+            trashBagModel,
+            leftGrip,
+            trashBagModel != null && localTrashbag.Enable &&
+            activeTrashBag.IsEnabled,
+            new Vector3(0f, 0f, 0.18f),
             Quaternion.identity);
         ApplyHeldToolAttachment(
             heldObjectCarrier,

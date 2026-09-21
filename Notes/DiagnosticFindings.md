@@ -1,5 +1,22 @@
 # Runtime diagnostic findings
 
+## Left-held trash bag accepted (2026-09-20)
+
+The garbage bag uses `TrashbagInteraction.m_TrashBag.TrashBagModel`, outside
+the ordinary `PlayerObjectHolder` carrier. The VR renderer already checked
+the local bag's active/enabled state for visibility, but the attachment path
+did not place its model on a controller. The change applies the existing
+world-pose attachment to only the local player's active bag model and restores
+its original pose when the bag is disabled. No native pickup/disposal route was
+modified. The Release build passed with zero warnings/errors. The user
+confirmed the bag follows the left controller. Runtime log records the model
+path `PlayerManager/Player/Camera Pivot/Trashbag/SM_Trashbag`, left-grip
+attachment, native `OnUse(false)` release, B cancellation, and pose restore.
+Accepted DLL SHA-256 is
+`B1702C299DF50140F6CC1AB4489A7E66DA3FF65AE5C49D40D4DE39CB4EE9C99B`.
+Accepted DLL, source, and run log are saved at
+`Builds/Checkpoints/TrashBagLeftAccepted-20260920`.
+
 ## Sponge contact slide accepted (2026-09-20)
 
 The user reported that the sponge stops moving when pressed against a window,
