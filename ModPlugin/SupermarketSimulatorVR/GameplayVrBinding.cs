@@ -74,6 +74,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _onlineOrderLeftTriggerPressed;
     private static OnlineOrderInteraction _onlineOrderRightTakeTarget;
     private static OnlineOrderInteraction _onlineOrderRightPlaceTarget;
+    private static bool _onlineOrderRightUseSuppressUntilRelease;
     private static OnlineOrderInteraction _onlineOrderLeftUseTarget;
     private static bool _openXrOnlineOrderAimLogged;
     private static int _onlineOrderLastBagCount = -1;
@@ -1817,6 +1818,10 @@ public sealed class GameplayVrBinding : MonoBehaviour
             : leftTrigger >= 0.75f;
         bool rightRising = rightPressed && !_onlineOrderRightTriggerPressed;
         bool leftRising = leftPressed && !_onlineOrderLeftTriggerPressed;
+        if (!rightPressed)
+        {
+            _onlineOrderRightUseSuppressUntilRelease = false;
+        }
         // A placement press can leave the same bag under the ray. Requiring a
         // fresh press prevents that held trigger from taking it back at once.
         _onlineOrderPickupTarget = pickupCandidate && rightRising;
@@ -1877,7 +1882,12 @@ public sealed class GameplayVrBinding : MonoBehaviour
                     $"gameplay={available}; interaction={order != null}; " +
                     $"enabled={order != null && order.Enable}; aim={aimValid}.");
             }
-            return ownsTriggers;
+            // Native placement disables OnlineOrderInteraction while the
+            // holder may still reference its bag. Give the ordinary world
+            // interaction path the trigger again for checkout, computers,
+            // switches, the scale, and aimed pickup of the placed bag.
+            return (ownsTriggers && order != null && order.Enable) ||
+                _onlineOrderRightUseSuppressUntilRelease;
         }
 
         try
@@ -1885,11 +1895,18 @@ public sealed class GameplayVrBinding : MonoBehaviour
             if (rightRising && _onlineOrderLeftUseTarget == null)
             {
                 order.CheckForInteraction();
-                if (order.m_PlacingMode)
+                if (order.m_PlacingMode || order.m_CurrentTrashBin != null)
                 {
+                    bool trashBinTarget = order.m_CurrentTrashBin != null;
                     order.OnUse(true);
                     _onlineOrderRightPlaceTarget = order;
-                    Plugin.Logger.LogInfo("[OnlineOrderVR] right trigger place.");
+                    // Native use may disable online-order mode immediately.
+                    // Keep this physical press owned until release so it cannot
+                    // become an ordinary Take click in the same gesture.
+                    _onlineOrderRightUseSuppressUntilRelease = true;
+                    Plugin.Logger.LogInfo(trashBinTarget
+                        ? "[OnlineOrderVR] right trigger trash-bin use."
+                        : "[OnlineOrderVR] right trigger place.");
                 }
                 else
                 {
@@ -3468,13 +3485,20 @@ public sealed class GameplayVrBinding : MonoBehaviour
         {
             Plugin.Logger.LogWarning($"[OnlineOrderVR] grab release on unbind failed: {exception.Message}");
         }
+        try { _onlineOrderRightPlaceTarget?.OnUse(false); }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogWarning($"[OnlineOrderVR] place/bin release on unbind failed: {exception.Message}");
+        }
         try { _onlineOrderLeftUseTarget?.OnUse(false); }
         catch (Exception exception)
         {
             Plugin.Logger.LogWarning($"[OnlineOrderVR] remove release on unbind failed: {exception.Message}");
         }
         _onlineOrderRightTakeTarget = null;
+        _onlineOrderRightPlaceTarget = null;
         _onlineOrderLeftUseTarget = null;
+        _onlineOrderRightUseSuppressUntilRelease = false;
         _onlineOrderRightTriggerPressed = false;
         _onlineOrderLeftTriggerPressed = false;
         _openXrOnlineOrderAimLogged = false;

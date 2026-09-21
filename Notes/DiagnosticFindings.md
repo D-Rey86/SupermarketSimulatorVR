@@ -1,5 +1,46 @@
 # Runtime diagnostic findings
 
+## Online-order post-placement interaction, bin, and page selection (2026-09-20)
+
+The user reported that ordinary register, computer, light-switch, and scale
+interactions failed after placing an online-order bag. The earlier runtime log
+records `OnlineOrderInteraction.Enable=False` immediately after native
+`OnUse(true)` placement, while `PlayerObjectHolder.CurrentObject` remains an
+`OrderPaperBag`. The same run shows repeated
+`[OnlineOrderVR] trigger unavailable` presses with `enabled=False`. In
+`SetOpenXrOnlineOrderTriggers`, that stale held-bag reference made the method
+return `ownsTriggers=True`, blocking `PlayerInteraction.ClickSimulate` for all
+world targets. The candidate returns trigger ownership only while native
+online-order mode remains enabled. A native right-trigger `OnUse` press retains
+ownership through physical release so placement does not immediately re-pick
+the bag. The placed bag can still be picked up on a new aimed press via the
+existing ordinary Take path.
+
+The user also reported that multiple order papers show through one another.
+The existing capture path treated every active `OrderNotebook` canvas as a
+candidate; the earlier run log shows multiple notebook instance IDs with
+active canvases while grip swaps change
+`OrderNotebookContainer.CurrentInstance`. The candidate captures only the
+canvas under that current instance and deactivates the prior cached panel on
+the same update. It does not alter the native notebook swap or order data.
+
+For trash-can disposal, generated game interop exposes
+`OnlineOrderInteraction.m_CurrentTrashBin` and the native
+`ThrowIntoTrashBin` method. The VR right trigger previously called `OnTake`
+for every target outside placement mode, which is the product grab path. After
+the native controller-ray `CheckForInteraction` finds a trash bin, the candidate
+calls native `OnUse(true)` instead and routes its release through `OnUse(false)`.
+This preserves the game's own disposal conditions and side effects. The exact
+native branch and physical bin result still need headset verification.
+
+Release build passed with zero warnings/errors and `git diff --check` passed.
+The installed candidate SHA-256 is
+`A95D89031635AEC11BA320ABBB1FAA6B88ABBB5AC512FFCCC80A2FCEE8B69D07`.
+Candidate DLL and source are at
+`Builds/Checkpoints/OnlineOrderPostPlaceCandidate-20260920`. The exact
+pre-change DLL, source, and run log are at
+`Builds/Checkpoints/OnlineOrderPostPlaceBaseline-20260920`.
+
 ## Tablet and trash bag pose bake (2026-09-20)
 
 The temporary calibration used the prior validated tracked-hand pose grab,

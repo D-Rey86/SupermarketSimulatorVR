@@ -4737,7 +4737,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             if (canvas != null && canvas.isActiveAndEnabled &&
                 canvas.gameObject.activeInHierarchy)
             {
-                notebookActive |= IsOnlineOrderNotebookCanvas(canvas);
+                notebookActive |= IsSelectedOnlineOrderNotebookCanvas(canvas);
                 landmarkCanvasActive |= IsWorldLandmarkCanvas(canvas);
             }
         }
@@ -5023,7 +5023,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
         if (IsOnlineOrderNotebookCanvas(canvas))
         {
-            return true;
+            return IsSelectedOnlineOrderNotebookCanvas(canvas);
         }
         if (canvas.name == "Desktop Canvas")
         {
@@ -5104,6 +5104,21 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     {
         return canvas != null &&
                canvas.GetComponentInParent<OrderNotebook>() != null;
+    }
+
+    private static bool IsSelectedOnlineOrderNotebookCanvas(Canvas canvas)
+    {
+        OrderNotebook notebook = canvas == null
+            ? null
+            : canvas.GetComponentInParent<OrderNotebook>();
+        OrderNotebookContainer container = notebook == null
+            ? null
+            : notebook.GetComponentInParent<OrderNotebookContainer>();
+        OrderNotebook current = container == null
+            ? null
+            : container.CurrentInstance;
+        return current != null &&
+            current.GetInstanceID() == notebook.GetInstanceID();
     }
 
     private static bool IsTabletCanvasPath(string path)

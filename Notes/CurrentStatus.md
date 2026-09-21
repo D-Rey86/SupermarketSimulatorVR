@@ -2,6 +2,25 @@
 
 Last updated: September 20, 2026
 
+An installed headset-test candidate addresses three online-order issues.
+After the bag is placed, the native interaction becomes disabled while
+`PlayerObjectHolder.CurrentObject` may still reference that bag. The VR trigger
+router now returns the right trigger to ordinary `PlayerInteraction` for world
+targets, while keeping the placement press owned until release. When the
+native online-order ray identifies a trash bin, right trigger calls the native
+`OnUse` action for disposal; product grabs still call `OnTake`. The stereo
+notebook capture now shows only the canvas belonging to
+`OrderNotebookContainer.CurrentInstance`, leaving the game's swap action in
+control of the selected page. Release build passed with zero warnings/errors;
+installed SHA-256 is
+`A95D89031635AEC11BA320ABBB1FAA6B88ABBB5AC512FFCCC80A2FCEE8B69D07`.
+The candidate DLL and source are at
+`Builds/Checkpoints/OnlineOrderPostPlaceCandidate-20260920`; the exact prior
+DLL, source, and run log are at
+`Builds/Checkpoints/OnlineOrderPostPlaceBaseline-20260920`. Headset validation
+of post-placement register/computer/lights/scale access, bin disposal,
+single-page visibility, and bag pickup is pending.
+
 The user calibrated the left-held tablet and garbage bag in the headset. The
 last locked tablet pose is position `(0.0338,0.0211,-0.0147)` and quaternion
 `(0.219885,0.084026,-0.648775,0.723659)`; the garbage bag pose is position
