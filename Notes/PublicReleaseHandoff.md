@@ -123,6 +123,19 @@ the established native loading design. Ship them beside the managed DLL in the
 same BepInEx plugin folder. Do not ship the developer's generated configuration;
 BepInEx creates it with the verified defaults on first launch.
 
+The headset-tested installed native baseline should be used for the first
+release unless native source changes and receives a new headset test:
+
+- `SupermarketSimulatorVR.OpenXR.dll` SHA-256:
+  `C87FED9C67FB4ADA160FB86A962F0B36647BC0962891BE7256AF62E937E06797`
+- `openxr_loader.dll` SHA-256:
+  `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`
+
+A clean native rebuild on September 23 had the same image size and source but a
+different PE timestamp and hash. It was not deployed over the verified native
+baseline. Do not treat a native rebuild as headset-tested solely because it
+compiles; either stage the verified files above or retest the rebuilt bridge.
+
 Recommended release archive layout:
 
 ```text
