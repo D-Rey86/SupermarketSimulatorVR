@@ -1,5 +1,7 @@
 # Supermarket Simulator VR
 
+(Disclaimer: This was coded with AI assistance)
+
 Supermarket Simulator VR is an unofficial VR mod for **Supermarket Simulator**.
 It adds native OpenXR stereo rendering, motion-controller interaction, physical
 tools and vehicle controls while preserving the original game's menus and save
