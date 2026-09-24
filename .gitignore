@@ -10,6 +10,7 @@ GameReferences/*.dll
 
 # Locally built deployable plugins and binary checkpoints
 Builds/
+Releases/
 
 # Local SDK/cache folders and scratch decompilation output
 .localappdata/
