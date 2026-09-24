@@ -14,6 +14,11 @@ The planned runtime-neutral OpenXR/VDXR work has its own focused handoff in
 The physical bat, sponge, and mop interaction history and accepted behavior
 are recorded in [Notes/GesturesPlan.md](Notes/GesturesPlan.md).
 
+For the first public release packaging pass, use
+[Notes/PublicReleaseHandoff.md](Notes/PublicReleaseHandoff.md). It identifies
+the verified feature baseline, required runtime files, release checklist, and
+known limitations.
+
 ## Tested compatibility
 
 The current build was tested with Supermarket Simulator `v1.6.0(223)`, BepInEx 6

@@ -1,6 +1,110 @@
 # Supermarket Simulator VR — Current Status
 
-Last updated: September 20, 2026
+Last updated: September 23, 2026
+
+## September 23 final prerelease cleanup and public-release handoff
+
+The complete headset-accepted prerelease feature set is ready to merge. Newly
+added test event logs for vehicles, online-order B timing, controller-ray proof,
+reflection-pass proof, camera-setting changes, and center-reticle suppression
+were removed together with their tracking flags. Permanent startup compatibility
+reporting and bounded failure logs remain. Source contains no temporary
+calibration hotkey, performance timer, development scanner, or per-frame test
+log stream. The managed Release build passes with zero warnings and errors.
+
+All calibrated runtime values needed for normal play are in managed source:
+online-order paper and bag poses, tablet and garbage-bag poses, bat pose, and
+vehicle camera defaults. The settings UI, controller visuals, aim suppression,
+and VR keyboard are generated or compiled into `SupermarketSimulatorVR.dll`.
+The native `SupermarketSimulatorVR.OpenXR.dll` and pinned Khronos
+`openxr_loader.dll` remain required beside it because they are native runtime
+components. The first-public-release checklist and complete feature handoff are
+in `Notes/PublicReleaseHandoff.md`.
+
+## September 23 online-order Back / Cancel split and controls guide
+
+The headset-tested online-order B mapping is accepted. A quick B press exits
+the online-order tool through the existing VR Back route. Holding B through the
+0.50-second native cancel threshold cancels the order, and releasing that hold
+does not also invoke Back. The run log records successful short presses at
+0.10-0.14 seconds and held releases at 0.96-0.97 seconds with Back suppressed.
+The user confirmed the behavior works. The installed managed DLL SHA-256 is
+`0C8641356A4D8F8265D02D8A3CB1F374E971FB28D13E573C3F8AE0C4795F21F9`.
+The accepted DLL, source patch, config, native runtime files, and headset log
+are archived at `Builds/Checkpoints/OnlineOrderShortBackCandidate-20260923`.
+
+`Docs/Supermarket Simulator VR Controls Guide.docx` now documents the verified
+quick-press/hold B split, the first-person defaults for the sedan and pickup,
+and the enabled-by-default Physical Skateboard option. The complete nine-page
+guide was rendered and visually inspected with no clipping, overlap, or broken
+tables.
+
+## September 23 prerelease performance safe pass
+
+Eight incremental managed-code performance candidates were headset-tested and
+accepted on `codex/final-prerelease-polishing`. The final installed managed DLL
+SHA-256 is
+`2EA2199EDC38F76AF6C4B20693A620169C913E4E08D34FFD9705306352EF45FD`.
+The seven-change safe-pass checkpoint is archived at
+`Builds/Checkpoints/PrereleasePerformanceSafePassAccepted-20260923`. The final
+DLL, current config, successful test log, native binaries, and working-tree
+patch are archived at
+`Builds/Checkpoints/PrereleasePerformanceCaptureArraysCandidate-20260923`.
+
+The accepted changes reuse the per-frame eye-pose arrays and controller UI
+scratch collections; cache stable held-tool roots, the bat mesh filter, and URP
+camera components with scene/binding invalidation; cache stable tablet,
+scanner, and notebook panel metadata; remove per-frame panel-selection delegate
+allocations; classify discovered world-space canvases once per one-second
+refresh; and reuse the refresh scratch lists and result arrays while their
+sizes remain stable. Dynamic controller state, carried objects, active trash
+bags, notebook selection, canvas activation, distance checks, and the global
+canvas discovery remain live. The final isolated candidate also reuses each
+panel's layer, camera, and plane-distance restoration arrays. Unity still
+returns fresh descendant-transform and child-canvas arrays for every capture,
+so live hierarchy changes cannot become stale.
+
+The user validated each candidate independently, including tools, menus,
+scene reloads, stereo/AA, checkout, scale, computer, tablet, scanner, online
+orders, and the loading-area/Storage landmark panels. The final run log has no
+managed exception or capture failure and records dynamic overlay counts plus
+the expected panels before and after a main-menu reload. No controlled frame
+time measurement was collected, so this pass proves removal of avoidable work
+and functional compatibility but does not establish an FPS gain.
+
+Caching the live per-capture descendant-transform or child-canvas results
+remains deferred. A September 19 experiment combined cached layer objects,
+skipped writes, reusable state, and changed restoration behavior and coincided
+with black checkout and scale screens; its exact failure mechanism was not
+established. The isolated restoration-array reuse accepted here does not cache
+those hierarchy results or skip layer writes.
+
+The accepted headset-tested build adds physical vehicle controls while keeping
+the analog controls as fallbacks. Holding both grips steers the sedan and
+pickup truck like a wheel and the scooter and bike like handlebars; releasing
+either grip immediately returns steering to the left stick. The sedan's
+separate steering-wheel mesh follows the measured hand rotation. The truck's
+wheel is part of a combined mesh and is intentionally left visually static.
+The Vehicles settings tab provides independent camera offsets for the sedan,
+pickup truck, and scooter, plus separate first/third-person choices for the
+sedan and pickup truck.
+
+The skateboard now accelerates from a backward stroke made while holding
+either grip. Moving that hand forward about 5 cm, or releasing and holding the
+grip again, rearms the next stroke. The left controller's pointing direction
+steers without requiring its grip; right trigger and the left stick remain
+fallback acceleration and steering, left trigger brakes/reverses, and A jumps.
+The final diagnostic headset run recorded 900 valid left-aim samples, 10 pump
+strokes, steering from -0.50 to 0.83, and a maximum native board speed of
+11.47. The user confirmed the resulting steering and pumping behavior works
+great. Temporary per-frame diagnostics were then removed, the Release build
+passed with zero warnings/errors, and the installed clean DLL SHA-256 is
+`7D651CC8B49D49860CC1C4C341DE336458304360384824FB81B49DD1C4A6C300`.
+The accepted clean DLL and source are at
+`Builds/Checkpoints/PhysicalSkateboardAccepted-20260923`; the exact
+headset-tested diagnostic build and its evidence are at
+`Builds/Checkpoints/PhysicalSkateboardAcceptedDiagnostic-20260923`. The
+controls guide was updated and all nine rendered pages were visually checked.
 
 The accepted headset-tested build addresses three online-order issues.
 After the bag is placed, the native interaction becomes disabled while

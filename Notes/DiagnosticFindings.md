@@ -1,5 +1,40 @@
 # Runtime diagnostic findings
 
+## Final prerelease diagnostic cleanup (2026-09-23)
+
+After the final headset validations, temporary positive-path logs added while
+proving the new vehicle controls, online-order B press split, paint/skateboard
+controller rays, reflection-only render deferral, vehicle camera settings, and
+native center-reticle suppression were removed. Their one-time tracking fields
+were removed as well. No input route, threshold, camera transform, render guard,
+or configuration behavior changed. Failure logging and the established startup
+compatibility report remain available for public bug reports.
+
+The source audit finds no calibration hotkey, performance timing hook,
+development-only diagnostic component, or newly added positive-path log block.
+The managed Release build completes with zero warnings and errors. The accepted
+evidence remains preserved in the ignored local checkpoints and in the earlier
+sections of this chronological record. `Notes/PublicReleaseHandoff.md` carries
+the clean-install, packaging, licensing, hash, tag, and publication checklist
+for the next chat.
+
+## Online-order short Back and held Cancel accepted (2026-09-23)
+
+The online-order tool previously sent B only to the native cancel input, so it
+had no controller path equivalent to keyboard Escape. The accepted mapping
+starts the native cancel press on B down, measures the same press, and on B up
+invokes the existing VR Back route only when the press stayed below the
+0.50-second cancel threshold. A held release suppresses Back, which prevents a
+cancel from also exiting the tool.
+
+The headset log records four short releases between 0.10 and 0.14 seconds with
+`invoked=True`, plus two held releases at 0.96 and 0.97 seconds with
+`backSuppressed=true`. It contains no managed exception for the tested run.
+The user confirmed the mapping works. The installed managed DLL SHA-256 is
+`0C8641356A4D8F8265D02D8A3CB1F374E971FB28D13E573C3F8AE0C4795F21F9`.
+The exact accepted artifacts are archived at
+`Builds/Checkpoints/OnlineOrderShortBackCandidate-20260923`.
+
 ## Online-order post-placement interaction, bin, and page selection (2026-09-20)
 
 The user reported that ordinary register, computer, light-switch, and scale
@@ -4449,3 +4484,57 @@ the user's request. The original dense foliage and its minor movement remain.
   and Khronos loader remain separate native DLLs by design and were unchanged.
 - Final managed SHA-256:
   `29EA03672FE312CC6FD9E7E598D6ACBE4E061914B82C4E4E5801773F5C6E5FAC`.
+
+## Prerelease safe performance pass (2026-09-23)
+
+The starting installed managed baseline was the accepted diagnostics-cleanup
+build, SHA-256
+`F04601774DB70B38367901280DD86486A5E18E7C9209966EE03FD5A335B1798C`.
+Eight controlled candidates were built, installed, and physically checked in
+sequence. Each Release build completed with zero warnings and errors, and each
+built/staged/installed hash matched:
+
+1. Reused eye-pose arrays, controller UI raycast results, and the hover-path
+   scratch list: `B7540BFB5D96E4B0FDE5A6EBB6359D4466CC1AEBFD88084B1C3EFAC8D931556E`.
+2. Cached stable local-player tool roots per binding and the bat mesh filter per
+   bat instance, with one-second retries for incomplete initialization:
+   `E43F0BDAE03EEBD66CC7A118A4A66679E8AF7FB8782B44F866ABC6C50F05C48B`.
+3. Cached the mod-created eye-camera URP components and the active main-camera
+   URP component, refreshing the latter when `Camera.main` changes:
+   `19B54DCA581E09C2172EB759D5B2DE27A1479B45001814CD5AEBE7B25C7244BD`.
+4. Cached stable scanner/tablet/notebook panel metadata and physical screen
+   rectangles, with one-second missing-child retries:
+   `44E38A8BE03F73C046A5480841BB739EEAC8958213005DEC9A3178D67D300A28`.
+5. Replaced per-frame panel-sort and desktop-search predicates with one cached
+   comparison delegate and a direct loop:
+   `CD05088B60C0D4E93295656F8CFC29D9F5BA0187AB13C1F1FC25550027A16C70`.
+6. Classified world-space canvases during the existing one-second discovery
+   instead of rebuilding hierarchy paths and walking notebook parents every
+   frame: `463BED4DC3F9C216E6C5B26A703B3FBF1C2C8E74228533017DB82BF2B20042AF`.
+7. Reused the overlay/world-space discovery scratch lists and reused result
+   arrays whenever their counts remained stable:
+   `3601717108467FBD4F6B11BB9AAE44EF80EC3234AF3226244AF941ACFA786AE9`.
+8. Reused only the per-panel layer, camera, and plane-distance restoration
+   arrays while continuing to obtain fresh transform and canvas hierarchy
+   arrays from Unity on every capture:
+   `2EA2199EDC38F76AF6C4B20693A620169C913E4E08D34FFD9705306352EF45FD`.
+
+The user accepted every candidate. Validation covered menu interaction,
+main-menu return and save reload, stereo presentation, AA changes, all held
+tools, physical bat and sponge behavior, online-order page selection, computer,
+checkout, scale, tablet, scanner, and both landmark panels. The final log has
+no managed exception or equipment capture failure and records the expected
+dynamic canvas counts and panel creation after a main-menu reload. The
+seven-change safe pass is archived at
+`Builds/Checkpoints/PrereleasePerformanceSafePassAccepted-20260923`; the final
+accepted DLL, source patch, config, native files, and clean test log are at
+`Builds/Checkpoints/PrereleasePerformanceCaptureArraysCandidate-20260923`.
+
+These changes statically remove avoidable searches and allocations, but no
+controlled CPU/GPU frame-time comparison was collected. Do not claim a measured
+FPS improvement. Caching Unity's live per-capture descendant-transform and
+child-canvas results remains deferred. The September 19 attempt combined that
+area with cached layer objects, skipped writes, and restoration changes and
+coincided with black checkout and scale screens; its root cause was not proven.
+The accepted eighth candidate retains fresh Unity hierarchy results and does
+not skip writes.

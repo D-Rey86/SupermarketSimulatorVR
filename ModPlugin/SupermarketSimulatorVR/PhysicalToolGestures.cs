@@ -96,6 +96,8 @@ internal static class PhysicalToolGestures
     private static int _lastProcessedFrame = -1;
     private static MopInteraction _mopInteraction;
     private static GlassInteraction _glassInteraction;
+    private static Transform _batMeshOwner;
+    private static MeshFilter _batMeshFilter;
 
     internal static MopInteraction ResolveMop(PlayerInstance player)
     {
@@ -271,13 +273,23 @@ internal static class PhysicalToolGestures
         ShoplifterInteraction interaction = player.ShoplifterInteraction;
         if (bat == null || !bat.gameObject.activeInHierarchy)
         {
+            if (bat == null)
+            {
+                _batMeshOwner = null;
+                _batMeshFilter = null;
+            }
             UpdateStreetNpcContacts(false);
             _batSampled = false;
             BatDisplayPose.Reset();
             return;
         }
 
-        MeshFilter filter = bat.GetComponentInChildren<MeshFilter>(true);
+        if (_batMeshOwner != bat || _batMeshFilter == null)
+        {
+            _batMeshOwner = bat;
+            _batMeshFilter = bat.GetComponentInChildren<MeshFilter>(true);
+        }
+        MeshFilter filter = _batMeshFilter;
         if (filter == null || filter.sharedMesh == null)
         {
             UpdateStreetNpcContacts(false);
