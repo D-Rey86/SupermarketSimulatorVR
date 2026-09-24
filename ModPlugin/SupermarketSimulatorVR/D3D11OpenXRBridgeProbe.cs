@@ -50,10 +50,34 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         internal GameObject GameObject;
         internal Material Material;
         internal float NextCaptureAt;
+        internal bool ScannerPanel;
+        internal bool TabletPanel;
+        internal bool NotebookPanel;
+        internal RectTransform PhysicalScreen;
+        internal float NextPhysicalScreenResolveAt;
+        internal int[] CaptureOriginalLayers = Array.Empty<int>();
+        internal Camera[] CaptureOriginalCameras = Array.Empty<Camera>();
+        internal float[] CaptureOriginalPlaneDistances = Array.Empty<float>();
         internal bool HasLocalBounds;
         internal Vector3 LocalCenter;
         internal float LocalWidth;
         internal float LocalHeight;
+    }
+
+    private sealed class WorldSpaceCanvasInfo
+    {
+        internal Canvas Source;
+        internal string Path;
+        internal bool Desktop;
+        internal bool Landmark;
+        internal bool Notebook;
+        internal bool Tablet;
+        internal bool Scanner;
+        internal bool Equipment;
+        internal bool ScaleInteraction;
+        internal bool CheckoutInteraction;
+        internal OrderNotebook NotebookInstance;
+        internal OrderNotebookContainer NotebookContainer;
     }
 
     private const string NativeLibraryName = "SupermarketSimulatorVR.OpenXR.dll";
@@ -77,9 +101,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private const float GameplayUiAimRayLength = 6.0f;
     private const float ControllerAimRayWidth = 0.004f;
     private const float TeleportAimRayLength = 12.0f;
-    // Runtime tool calibration is intentionally disabled during normal play.
-    // Re-enable when a new calibration session is needed.
-    private static readonly bool EnableRuntimeToolCalibration = false;
 
     private int _eyeTextureWidth = BaseEyeTextureWidth;
     private int _eyeTextureHeight = BaseEyeTextureHeight;
@@ -141,17 +162,37 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private readonly RenderTexture[] _submissionRenderTextures = new RenderTexture[2];
     private readonly GameObject[] _sourceCameraObjects = new GameObject[2];
     private readonly Camera[] _sourceCameras = new Camera[2];
+    private readonly UniversalAdditionalCameraData[] _sourceCameraData =
+        new UniversalAdditionalCameraData[2];
+    private Camera _mainCameraDataSource;
+    private UniversalAdditionalCameraData _mainCameraData;
+    private readonly Vector3[] _eyePositions = new Vector3[2];
+    private readonly Quaternion[] _eyeRotations = new Quaternion[2];
     private readonly float[] _viewValues = new float[StereoViewFloatCount];
     private readonly float[] _controllerValues = new float[ControllerStateFloatCount];
     private readonly GameObject[] _controllerGripObjects = new GameObject[2];
     private readonly GameObject[] _controllerAimObjects = new GameObject[2];
     private readonly List<HeldToolAttachment> _heldToolAttachments = new();
-    private readonly float[] _rotationHoldStartedAt = { -1f, -1f };
-    private readonly bool[] _rotationHoldLatched = new bool[2];
-    private readonly bool[] _rotationMode = new bool[2];
-    private readonly float[] _nextRotationLogAt = new float[2];
-    private bool _mopGroundConstraintLogged;
-    private int _lastCalibrationProcessFrame = -1;
+    private int _heldToolReferenceBindingVersion = -1;
+    private float _nextHeldToolReferenceResolveAt;
+    private Transform _heldToolCameraPivot;
+    private Transform _heldToolBat;
+    private Mop _heldToolMop;
+    private Sponge _heldToolSponge;
+    private Crate _heldToolCrate;
+    private Transform _heldToolOnlineTools;
+    private TrashbagInteraction _heldToolTrashbag;
+    private PlayerObjectHolder _heldToolObjectHolder;
+    private int _lastHeldObjectId;
+    private bool _lastHeldObjectIsOrderPaperBag;
+    private static readonly Vector3 OnlinePaperPosePosition = new(0.3313f, 0.2329f, 0.0822f);
+    private static readonly Quaternion OnlinePaperPoseRotation = new(0.759766f, -0.124318f, -0.163415f, 0.616926f);
+    private static readonly Vector3 OnlineBagPosePosition = new(-0.2885f, 0.0178f, -0.1015f);
+    private static readonly Quaternion OnlineBagPoseRotation = new(0.499756f, -0.018204f, 0.034608f, 0.865283f);
+    private static readonly Vector3 TabletPosePosition = new(0.0338f, 0.0211f, -0.0147f);
+    private static readonly Quaternion TabletPoseRotation = new(0.219885f, 0.084026f, -0.648775f, 0.723659f);
+    private static readonly Vector3 TrashBagPosePosition = new(0.0020f, -0.0596f, -0.4430f);
+    private static readonly Quaternion TrashBagPoseRotation = new(0.585625f, 0.311538f, 0.213728f, 0.717152f);
     private readonly LineRenderer[] _controllerAimLines = new LineRenderer[2];
     private readonly Material[] _controllerMaterials = new Material[2];
     private Mesh _controllerGripMesh;
@@ -206,9 +247,18 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private RenderMode[] _overlayOriginalModes = Array.Empty<RenderMode>();
     private Camera[] _overlayOriginalCameras = Array.Empty<Camera>();
     private float[] _overlayOriginalPlaneDistances = Array.Empty<float>();
-    private Canvas[] _worldSpaceCanvases = Array.Empty<Canvas>();
+    private readonly List<Canvas> _overlayCanvasScratch = new();
+    private readonly List<RenderMode> _overlayModeScratch = new();
+    private readonly List<Camera> _overlayCameraScratch = new();
+    private readonly List<float> _overlayPlaneDistanceScratch = new();
+    private readonly List<WorldSpaceCanvasInfo> _worldSpaceCanvasInfoScratch =
+        new();
+    private WorldSpaceCanvasInfo[] _worldSpaceCanvasInfos =
+        Array.Empty<WorldSpaceCanvasInfo>();
     private readonly Dictionary<int, WorldSpaceCanvasPanel> _worldSpaceCanvasPanels = new();
-    private readonly List<Canvas> _worldSpaceCanvasPanelCandidates = new();
+    private readonly List<WorldSpaceCanvasInfo> _worldSpaceCanvasPanelCandidates = new();
+    private Comparison<WorldSpaceCanvasInfo> _worldSpaceCanvasPanelComparison;
+    private Vector3 _worldSpaceCanvasSortHeadPosition;
     private readonly HashSet<int> _worldSpaceCanvasPanelSeenIds = new();
     private readonly List<int> _worldSpaceCanvasPanelStaleIds = new();
     private GameObject _gameplayUiCaptureCameraObject;
@@ -231,7 +281,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private ulong _lastControllerSequence;
     private bool _controllerTrackingLogged;
     private bool _controllerVisualsLogged;
-    private int _lastControllerInputMask = -1;
     private bool _dominantAimWorldValid;
     private Vector3 _dominantAimWorldPosition;
     private Quaternion _dominantAimWorldRotation;
@@ -240,6 +289,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private int _controllerPointerSceneHandle = -1;
     private GameObject _controllerHoverTarget;
     private readonly List<GameObject> _controllerHoverPath = new();
+    private readonly List<GameObject> _controllerHoverScratchPath = new();
+    private readonly Il2CppSystem.Collections.Generic.List<RaycastResult>
+        _controllerUiRaycastResults = new();
     private GameObject _controllerPressTarget;
     private bool _controllerUiTriggerPressed;
     private bool _controllerUiDirectPress;
@@ -247,16 +299,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private TMP_Dropdown _controllerUiNativeDropdown;
     private Color _controllerUiNativeDropdownCaptionColor = Color.white;
     private int _controllerUiDropdownCleanupFrames;
-    private bool _controllerUiFirstHoverLogged;
-    private bool _controllerUiFirstClickLogged;
-    private bool _controllerUiFirstRaycastLogged;
     private float _nextControllerUiScrollAt;
-    private bool _controllerUiScrollLogged;
-    private bool _controllerUiDropdownLogged;
     private bool _controllerUiFaulted;
     private bool _virtualKeyboardFailureLogged;
     private bool _controllerUiSuppressedByToolWheel;
     private bool _controllerUiHitValid;
+    private bool _controllerUiWorldBlocksUi;
     private Transform _controllerUiHitEquipmentRoot;
     private WorldSpaceCanvasPanel _controllerUiHitEquipmentPanel;
     private Vector3 _controllerUiReticleViewerPosition;
@@ -271,6 +319,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
       private CrateInteraction _crateInteraction;
     private TrashbagInteraction _trashbagInteraction;
     private int _trashBagRenderLayerMask;
+    private int _equipmentResolveSceneHandle = -1;
     private float _nextEquipmentInteractionResolveAt;
     private __Project__.Scripts.Computer.Computer[] _computers =
         Array.Empty<__Project__.Scripts.Computer.Computer>();
@@ -352,6 +401,152 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
 
         ray = default;
+        return false;
+    }
+
+    internal static bool TryGetRightAimRay(out Ray ray)
+    {
+        if (Active != null &&
+            (Mathf.RoundToInt(
+                Active._controllerValues[ControllerHandStride + 15]) & 3) == 3 &&
+            Active._controllerAimObjects[1] != null)
+        {
+            Transform aim = Active._controllerAimObjects[1].transform;
+            ray = new Ray(aim.position, aim.forward);
+            return true;
+        }
+
+        ray = default;
+        return false;
+    }
+
+    internal static bool TryGetControllerAimWorldDirection(
+        int handIndex,
+        out Vector3 direction)
+    {
+        direction = default;
+        D3D11OpenXRBridgeProbe active = Active;
+        if (active == null || handIndex < 0 || handIndex > 1)
+        {
+            return false;
+        }
+
+        int flags = Mathf.RoundToInt(
+            active._controllerValues[handIndex * ControllerHandStride + 15]);
+        GameObject aim = active._controllerAimObjects[handIndex];
+        // Both tracked aim transforms are updated every frame. Only the
+        // configured dominant hand's object is active because it owns the
+        // visible laser, so activeInHierarchy is not a tracking-validity test.
+        if (aim == null || (flags & 3) != 3)
+        {
+            return false;
+        }
+
+        direction = aim.transform.forward;
+        return true;
+    }
+
+    internal static bool TryGetControllerGripWorldPosition(
+        int handIndex,
+        out Vector3 position)
+    {
+        return TryGetControllerGripWorldPose(
+            handIndex, out position, out _);
+    }
+
+    internal static bool TryGetControllerGripWorldPose(
+        int handIndex,
+        out Vector3 position,
+        out Quaternion rotation)
+    {
+        position = default;
+        rotation = default;
+        D3D11OpenXRBridgeProbe active = Active;
+        if (active == null || handIndex < 0 || handIndex > 1)
+        {
+            return false;
+        }
+
+        GameObject grip = active._controllerGripObjects[handIndex];
+        int flags = Mathf.RoundToInt(
+            active._controllerValues[handIndex * ControllerHandStride + 7]);
+        if (grip == null || !grip.activeInHierarchy || (flags & 3) != 3)
+        {
+            return false;
+        }
+
+        position = grip.transform.position;
+        rotation = grip.transform.rotation;
+        return true;
+    }
+
+    private bool TryGetDominantAimWorldHit(
+        float requestedDistance,
+        out RaycastHit hit)
+    {
+        float distance = Mathf.Max(0.02f, requestedDistance);
+        if (!_dominantAimWorldValid)
+        {
+            hit = default;
+            return false;
+        }
+
+        return Physics.Raycast(
+                _dominantAimWorldPosition,
+                _dominantAimWorldRotation * Vector3.forward,
+                out hit,
+                distance,
+                Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore);
+    }
+
+    private float ClampDominantAimLineToWorld(float requestedDistance)
+    {
+        float distance = Mathf.Max(0.02f, requestedDistance);
+        if (TryGetDominantAimWorldHit(distance, out RaycastHit hit))
+        {
+            return Mathf.Max(0.02f, hit.distance - 0.006f);
+        }
+
+        return distance;
+    }
+
+    private bool WorldHitBelongsToControllerUiSurface(RaycastHit hit)
+    {
+        Transform uiRoot = _controllerUiHitEquipmentRoot;
+        Transform hitTransform = hit.collider == null
+            ? null
+            : hit.collider.transform;
+        if (uiRoot == null || hitTransform == null)
+        {
+            return false;
+        }
+
+        if (hitTransform == uiRoot ||
+            hitTransform.IsChildOf(uiRoot) ||
+            uiRoot.IsChildOf(hitTransform))
+        {
+            return true;
+        }
+
+        // Computer screen canvases and their physical colliders can be siblings
+        // below the same Computer root. Treat that hardware as the surface of
+        // its captured UI, while unrelated geometry remains an obstruction.
+        foreach (__Project__.Scripts.Computer.Computer computer in _computers)
+        {
+            if (computer == null)
+            {
+                continue;
+            }
+            Transform computerRoot = computer.transform;
+            if ((uiRoot == computerRoot || uiRoot.IsChildOf(computerRoot)) &&
+                (hitTransform == computerRoot ||
+                 hitTransform.IsChildOf(computerRoot)))
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 
@@ -528,6 +723,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     {
         Active = this;
         DontDestroyOnLoad(gameObject);
+        _worldSpaceCanvasPanelComparison = CompareWorldSpaceCanvasCandidates;
         _eyeTextureWidth = VrSettingsMenu.ConfiguredEyeWidth;
         _eyeTextureHeight = VrSettingsMenu.ConfiguredEyeHeight;
         _gameplayUiTextureWidth = VrSettingsMenu.ConfiguredUiWidth;
@@ -631,7 +827,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     new GameObject(eye == 0 ? "SSVR Left Eye Camera" : "SSVR Right Eye Camera");
                 DontDestroyOnLoad(_sourceCameraObjects[eye]);
                 _sourceCameras[eye] = _sourceCameraObjects[eye].AddComponent<Camera>();
-                _sourceCameraObjects[eye].AddComponent<UniversalAdditionalCameraData>();
+                _sourceCameraData[eye] = _sourceCameraObjects[eye]
+                    .AddComponent<UniversalAdditionalCameraData>();
                 _sourceCameraObjects[eye].AddComponent<InstancedRendererCamera>();
                 _sourceCameras[eye].enabled = false;
                 _sourceCameras[eye].targetTexture = _cameraRenderTextures[eye];
@@ -1042,7 +1239,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     LogReportLines("[VRCompatibility]", controllerCompatibility);
                 }
                 // Rolling counters change every poll. Log an actual session failure
-                // once per distinct status, not every second or for diagnostic
+                // once per distinct status, not every second or for transient
                 // text such as a profile query error.
                 string failureStatus = Array.Find(statusLines,
                     line => line.StartsWith("status=", StringComparison.Ordinal) &&
@@ -1341,7 +1538,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _teleportMarkerObject.SetActive(false);
 
             Plugin.Logger.LogInfo(
-                "[ControllerVisuals] created=true; mode=pose-only; gameplayInput=unchanged.");
+                $"[ControllerVisuals] created=true; shader='{shader.name}'; " +
+                $"surface={_controllerMaterials[0]?.HasProperty("_Surface")}; " +
+                $"baseMap={_controllerMaterials[0]?.HasProperty("_BaseMap")}; " +
+                $"srcBlend={_controllerMaterials[0]?.HasProperty("_SrcBlend")}; " +
+                $"zWrite={_controllerMaterials[0]?.HasProperty("_ZWrite")}; " +
+                "mode=pose-only; gameplayInput=unchanged.");
         }
         catch (Exception exception)
         {
@@ -1556,22 +1758,31 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         if (player == null)
         {
             RestoreHeldToolAttachments();
+            ClearHeldToolReferenceCache();
             return;
         }
 
-        Transform cameraPivot = player.transform.Find("Camera Pivot");
-        Transform bat = cameraPivot == null
-            ? null
-            : cameraPivot.Find("BaseballBatHolder/SM_BaseballBat");
-        Mop localMop = cameraPivot == null
-            ? null
-            : cameraPivot.Find("Mop")?.GetComponent<Mop>();
-        Sponge localSponge = cameraPivot == null
-            ? null
-            : cameraPivot.Find("Sponge")?.GetComponent<Sponge>();
-        Crate localCrate = cameraPivot == null
-            ? null
-            : cameraPivot.Find("Crate")?.GetComponent<Crate>();
+        int bindingVersion = GameplayVrBinding.BindingVersion;
+        bool referencesComplete =
+            _heldToolCameraPivot != null &&
+            _heldToolBat != null &&
+            _heldToolMop != null &&
+            _heldToolSponge != null &&
+            _heldToolCrate != null &&
+            _heldToolOnlineTools != null &&
+            _heldToolTrashbag != null &&
+            _heldToolObjectHolder != null;
+        if (_heldToolReferenceBindingVersion != bindingVersion ||
+            (!referencesComplete &&
+             Time.unscaledTime >= _nextHeldToolReferenceResolveAt))
+        {
+            ResolveHeldToolReferences(player, bindingVersion);
+        }
+
+        Transform bat = _heldToolBat;
+        Mop localMop = _heldToolMop;
+        Sponge localSponge = _heldToolSponge;
+        Crate localCrate = _heldToolCrate;
         Transform mop = localMop == null || localMop.MobModel == null
             ? null
             : localMop.MobModel.transform;
@@ -1581,16 +1792,41 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Transform crate = localCrate == null || localCrate.CrateModel == null
             ? null
             : localCrate.CrateModel.transform;
-        Transform onlineTools = cameraPivot == null
+        TrashbagInteraction localTrashbag = _heldToolTrashbag;
+        TrashBag activeTrashBag = localTrashbag == null
             ? null
-            : cameraPivot.Find("OnlineOrderToolsContainer");
+            : localTrashbag.m_TrashBag;
+        Transform trashBagModel = activeTrashBag == null ||
+            activeTrashBag.TrashBagModel == null
+            ? null
+            : activeTrashBag.TrashBagModel.transform;
+        Transform onlineTools = _heldToolOnlineTools;
         Transform tablet = _tabletDevice == null ? null : _tabletDevice.m_Tablet;
         Transform scanner = _scannerDevice == null ? null : _scannerDevice.m_Scanner;
         bool tabletOpen = _tabletDevice != null && _tabletDevice.m_IsOpen;
-        PlayerObjectHolder objectHolder = player.PlayerObjectHolder;
+        PlayerObjectHolder objectHolder = _heldToolObjectHolder;
         GameObject currentObject = objectHolder == null
             ? null
             : objectHolder.CurrentObject;
+        int currentObjectId = currentObject == null
+            ? 0
+            : currentObject.GetInstanceID();
+        if (currentObjectId != _lastHeldObjectId)
+        {
+            _lastHeldObjectId = currentObjectId;
+            _lastHeldObjectIsOrderPaperBag = currentObject != null &&
+                currentObject.GetComponent<OrderPaperBag>() != null;
+            if (currentObject != null)
+            {
+                Plugin.Logger.LogInfo(
+                    $"[ControllerAttachment] heldObject='{GetTransformPath(currentObject.transform)}'; " +
+                    $"orderPaperBag={_lastHeldObjectIsOrderPaperBag}.");
+            }
+        }
+        // The live OrderPaperBag is carried by Object Holder, not by
+        // OnlineOrderToolsContainer/PaperBagContainer. Keep other carried
+        // objects on the validated left-hand path.
+        bool holdingOrderPaperBag = _lastHeldObjectIsOrderPaperBag;
         bool hasHeldCrate = _crateInteraction != null &&
             _crateInteraction.m_PlayerInstance != null &&
             _crateInteraction.m_PlayerInstance.Pointer == player.Pointer &&
@@ -1599,14 +1835,14 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             ? null
             : objectHolder.m_ObjectHolder;
         bool hasHeldObject = currentObject != null || hasHeldCrate;
+        Vector3 onlinePaperOffset = new(0f, 0f, 0.20f);
+        Vector3 heldObjectOffset = new(0f, 0f, 0.35f);
 
         ApplyHeldToolAttachment(
             bat,
             rightGrip,
             bat != null && bat.gameObject.activeInHierarchy,
-            // Persist the last confirmed bat position calibration from the
-            // previous session; runtime calibration is otherwise reset on
-            // restart.
+            // Keep the confirmed bat base offset with its baked pose.
             new Vector3(-0.04f, -0.05f, 0.22f),
             Quaternion.identity);
         ApplyHeldToolAttachment(
@@ -1626,7 +1862,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             leftGrip,
             tablet != null && tabletOpen,
             new Vector3(0f, 0f, 0.18f),
-            Quaternion.Euler(0f, 270f, 0f));
+            Quaternion.Euler(0f, 270f, 0f),
+            userPositionOverride: TabletPosePosition,
+            userRotationOverride: TabletPoseRotation);
         ApplyHeldToolAttachment(
             scanner,
             rightGrip,
@@ -1638,8 +1876,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             onlineTools,
             leftGrip,
             onlineTools != null && onlineTools.gameObject.activeInHierarchy,
-            new Vector3(0f, 0f, 0.20f),
-            Quaternion.identity);
+            onlinePaperOffset,
+            Quaternion.identity,
+            userPositionOverride: OnlinePaperPosePosition,
+            userRotationOverride: OnlinePaperPoseRotation);
         ApplyHeldToolAttachment(
             crate,
             leftGrip,
@@ -1647,137 +1887,67 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             new Vector3(0f, 0f, 0.28f),
             Quaternion.identity);
         ApplyHeldToolAttachment(
-            heldObjectCarrier,
+            trashBagModel,
             leftGrip,
+            trashBagModel != null && localTrashbag.Enable &&
+            activeTrashBag.IsEnabled,
+            new Vector3(0f, 0f, 0.18f),
+            Quaternion.identity,
+            userPositionOverride: TrashBagPosePosition,
+            userRotationOverride: TrashBagPoseRotation);
+        ApplyHeldToolAttachment(
+            heldObjectCarrier,
+            holdingOrderPaperBag ? rightGrip : leftGrip,
             heldObjectCarrier != null && hasHeldObject,
-            new Vector3(0f, 0f, 0.35f),
-            Quaternion.identity);
-
-        ProcessAttachmentCalibration();
+            heldObjectOffset,
+            Quaternion.identity,
+            userPositionOverride: holdingOrderPaperBag
+                ? OnlineBagPosePosition
+                : Vector3.zero,
+            userRotationOverride: holdingOrderPaperBag
+                ? OnlineBagPoseRotation
+                : Quaternion.identity);
         PhysicalToolGestures.Process(player, bat, mop, sponge);
     }
 
-    private void ProcessAttachmentCalibration()
+    private void ResolveHeldToolReferences(
+        PlayerInstance player,
+        int bindingVersion)
     {
-        if (!EnableRuntimeToolCalibration)
-        {
-            _rotationMode[0] = false;
-            _rotationMode[1] = false;
-            _rotationHoldStartedAt[0] = -1f;
-            _rotationHoldStartedAt[1] = -1f;
-            _rotationHoldLatched[0] = false;
-            _rotationHoldLatched[1] = false;
-            return;
-        }
+        _heldToolReferenceBindingVersion = bindingVersion;
+        _nextHeldToolReferenceResolveAt = Time.unscaledTime + 1f;
+        _heldToolCameraPivot = player.transform.Find("Camera Pivot");
+        _heldToolBat = _heldToolCameraPivot == null
+            ? null
+            : _heldToolCameraPivot.Find("BaseballBatHolder/SM_BaseballBat");
+        _heldToolMop = _heldToolCameraPivot == null
+            ? null
+            : _heldToolCameraPivot.Find("Mop")?.GetComponent<Mop>();
+        _heldToolSponge = _heldToolCameraPivot == null
+            ? null
+            : _heldToolCameraPivot.Find("Sponge")?.GetComponent<Sponge>();
+        _heldToolCrate = _heldToolCameraPivot == null
+            ? null
+            : _heldToolCameraPivot.Find("Crate")?.GetComponent<Crate>();
+        _heldToolOnlineTools = _heldToolCameraPivot == null
+            ? null
+            : _heldToolCameraPivot.Find("OnlineOrderToolsContainer");
+        _heldToolTrashbag = player.TrashbagInteraction;
+        _heldToolObjectHolder = player.PlayerObjectHolder;
+    }
 
-        if (_lastCalibrationProcessFrame == Time.frameCount)
-        {
-            return;
-        }
-        _lastCalibrationProcessFrame = Time.frameCount;
-
-        // Both thumbstick clicks together are reserved for the end-day chord.
-        // Do not treat that deliberate chord as two independent calibration
-        // holds.
-        if (_controllerValues[24] > 0.5f &&
-            _controllerValues[ControllerHandStride + 24] > 0.5f)
-        {
-            _rotationHoldStartedAt[0] = -1f;
-            _rotationHoldStartedAt[1] = -1f;
-            _rotationHoldLatched[0] = false;
-            _rotationHoldLatched[1] = false;
-            return;
-        }
-
-        for (int hand = 0; hand < 2; hand++)
-        {
-            int offset = hand * ControllerHandStride;
-            bool clicked = _controllerValues[offset + 24] > 0.5f;
-            if (!clicked)
-            {
-                _rotationHoldStartedAt[hand] = -1f;
-                _rotationHoldLatched[hand] = false;
-            }
-            else if (_rotationHoldStartedAt[hand] < 0f)
-            {
-                _rotationHoldStartedAt[hand] = Time.unscaledTime;
-            }
-
-            if (clicked && !_rotationHoldLatched[hand] &&
-                Time.unscaledTime - _rotationHoldStartedAt[hand] >= 1f)
-            {
-                _rotationHoldLatched[hand] = true;
-                _rotationMode[hand] = !_rotationMode[hand];
-                Plugin.Logger.LogInfo(
-                    $"[ControllerCalibration] hand={(hand == 0 ? "left" : "right")}; " +
-                    $"mode={(_rotationMode[hand]
-                        ? (hand == 0 ? "rotate-right-tools" : "position-right-tools")
-                        : "locked")}; " +
-                    "hold-thumbstick-click=1s.");
-            }
-
-            if (!_rotationMode[hand])
-            {
-                continue;
-            }
-
-            Vector2 stick = new Vector2(
-                _controllerValues[offset + 16],
-                _controllerValues[offset + 17]);
-            if (stick.sqrMagnitude < 0.01f)
-            {
-                continue;
-            }
-
-            bool positionMode = hand == 1;
-            bool depthMode = positionMode &&
-                _controllerValues[offset + 18] > 0.5f;
-            float movementPerSecond = 0.25f;
-            Vector3 positionDelta = positionMode
-                ? new Vector3(
-                    stick.x * movementPerSecond * Time.unscaledDeltaTime,
-                    depthMode ? 0f : stick.y * movementPerSecond * Time.unscaledDeltaTime,
-                    depthMode ? stick.y * movementPerSecond * Time.unscaledDeltaTime : 0f)
-                : Vector3.zero;
-            float degreesPerSecond = 120f;
-            Quaternion delta = positionMode
-                ? Quaternion.identity
-                : Quaternion.Euler(
-                    -stick.y * degreesPerSecond * Time.unscaledDeltaTime,
-                    stick.x * degreesPerSecond * Time.unscaledDeltaTime,
-                    0f);
-            for (int index = 0; index < _heldToolAttachments.Count; index++)
-            {
-                HeldToolAttachment state = _heldToolAttachments[index];
-                if (state.Attached && state.Hand == 1)
-                {
-                    if (positionMode)
-                    {
-                        state.UserPosition += positionDelta;
-                        // Runtime calibration uses real controller-local meters.
-                        // Five meters per axis is a generous safety bound for long
-                        // tools while preventing an accidental unbounded offset.
-                        state.UserPosition = new Vector3(
-                            Mathf.Clamp(state.UserPosition.x, -5f, 5f),
-                            Mathf.Clamp(state.UserPosition.y, -5f, 5f),
-                            Mathf.Clamp(state.UserPosition.z, -5f, 5f));
-                    }
-                    else
-                    {
-                        state.UserRotation = delta * state.UserRotation;
-                    }
-                    if (Time.unscaledTime >= _nextRotationLogAt[hand])
-                    {
-                        _nextRotationLogAt[hand] = Time.unscaledTime + 0.5f;
-                        Plugin.Logger.LogInfo(
-                            $"[ControllerCalibration] hand={(hand == 0 ? "left" : "right")}; " +
-                            $"target='{GetTransformPath(state.Target)}'; " +
-                            $"rotation={state.UserRotation.eulerAngles}; " +
-                            $"position={state.UserPosition}.");
-                    }
-                }
-            }
-        }
+    private void ClearHeldToolReferenceCache()
+    {
+        _heldToolReferenceBindingVersion = -1;
+        _nextHeldToolReferenceResolveAt = 0f;
+        _heldToolCameraPivot = null;
+        _heldToolBat = null;
+        _heldToolMop = null;
+        _heldToolSponge = null;
+        _heldToolCrate = null;
+        _heldToolOnlineTools = null;
+        _heldToolTrashbag = null;
+        _heldToolObjectHolder = null;
     }
 
     private void ApplyHeldToolAttachment(
@@ -1785,7 +1955,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Transform grip,
         bool shouldAttach,
         Vector3 localPosition,
-        Quaternion localRotation)
+        Quaternion localRotation,
+        Vector3? userPositionOverride = null,
+        Quaternion? userRotationOverride = null)
     {
         HeldToolAttachment state = null;
         for (int i = 0; i < _heldToolAttachments.Count; i++)
@@ -1814,8 +1986,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             {
                 Target = target,
                 Hand = grip == _controllerGripObjects[0]?.transform ? 0 : 1,
-                UserRotation = GetBakedToolRotation(target),
-                UserPosition = GetBakedToolPosition(target),
+                UserRotation = userRotationOverride ?? GetBakedToolRotation(target),
+                UserPosition = userPositionOverride ?? GetBakedToolPosition(target),
                 OriginalParent = target.parent,
                 OriginalLocalPosition = target.localPosition,
                 OriginalLocalRotation = target.localRotation,
@@ -1823,6 +1995,15 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 MopGroundContactRenderer = ResolveMopGroundContactRenderer(target)
             };
             _heldToolAttachments.Add(state);
+        }
+
+        if (userPositionOverride.HasValue)
+        {
+            state.UserPosition = userPositionOverride.Value;
+        }
+        if (userRotationOverride.HasValue)
+        {
+            state.UserRotation = userRotationOverride.Value;
         }
 
         if (!state.Attached)
@@ -1838,10 +2019,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         // in world space gives the same controller attachment without breaking
         // those assumptions.
         target.SetPositionAndRotation(
-            // Preserve the validated baked offsets in the scaled visual-grip
-            // coordinate system. Apply only the temporary calibration delta as
-            // unscaled controller-local meters; TransformPoint previously
-            // shrank it by the visible grip mesh scale.
+            // Preserve the validated base offsets in the scaled visual-grip
+            // coordinate system. Apply baked pose offsets as unscaled
+            // controller-local meters.
             grip.TransformPoint(localPosition) +
                 grip.rotation * state.UserPosition,
             grip.rotation * localRotation * state.UserRotation);
@@ -1936,16 +2116,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
 
         target.position += Vector3.up * correction;
-        if (!_mopGroundConstraintLogged)
-        {
-            _mopGroundConstraintLogged = true;
-            Plugin.Logger.LogInfo(
-                $"[MopGroundConstraint] active=true; " +
-                $"contactRenderer='{GetTransformPath(contactRenderer.transform)}'; " +
-                $"groundCollider='{GetTransformPath(hit.collider.transform)}'; " +
-                $"firstCorrectionMeters={correction:F4}; " +
-                $"clearanceMeters={contactClearanceMeters:F3}.");
-        }
     }
 
     private static Quaternion GetBakedToolRotation(Transform target)
@@ -1957,7 +2127,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
         if (path.IndexOf("BaseballBat", StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            return Quaternion.Euler(75.37f, 0f, 0f);
+            return new Quaternion(0.587755f, 0.025609f, -0.011409f, 0.808554f);
         }
         if (path.IndexOf("/Tablet", StringComparison.OrdinalIgnoreCase) >= 0)
         {
@@ -1969,6 +2139,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     private static Vector3 GetBakedToolPosition(Transform target)
     {
         string path = GetTransformPath(target);
+        if (path.IndexOf("BaseballBat", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return new Vector3(0.0002f, -0.0477f, -0.1655f);
+        }
         if (path.IndexOf("/Mop/", StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return new Vector3(-0.02f, -1.07f, 0.63f);
@@ -1999,6 +2173,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             RestoreHeldToolAttachment(state);
         }
         _heldToolAttachments.Clear();
+        _lastHeldObjectId = 0;
+        _lastHeldObjectIsOrderPaperBag = false;
     }
 
     private void PollControllerState()
@@ -2023,9 +2199,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool gameplayScene = SceneManager.GetActiveScene().buildIndex == 3;
         GameplayVrBinding.SetOpenXrPauseButton(
             _controllerValues[ControllerHandStride + 21] > 0.5f,
-            gameplayScene && !VrSettingsMenu.IsOpen);
+            gameplayScene && !VrSettingsMenu.IsOpen &&
+            !GameplayVrBinding.IsOpenXrOnlineOrderButtonContext);
 
-        int inputMask = 0;
         bool anyTracked = false;
         for (int hand = 0; hand < 2; ++hand)
         {
@@ -2033,15 +2209,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             int gripLocationFlags = Mathf.RoundToInt(_controllerValues[offset + 7]);
             int activeFlags = Mathf.RoundToInt(_controllerValues[offset + 23]);
             anyTracked |= (gripLocationFlags & 3) == 3 && activeFlags != 0;
-            int shift = hand * 5;
-            inputMask |= _controllerValues[offset + 20] > 0.5f ? 1 << shift : 0;
-            inputMask |= _controllerValues[offset + 21] > 0.5f ? 1 << (shift + 1) : 0;
-            inputMask |= _controllerValues[offset + 22] > 0.5f ? 1 << (shift + 2) : 0;
-            inputMask |= _controllerValues[offset + 18] > 0.5f ? 1 << (shift + 3) : 0;
-            inputMask |= _controllerValues[offset + 19] > 0.5f ? 1 << (shift + 4) : 0;
-            inputMask |= _controllerValues[offset + 24] > 0.5f
-                ? 1 << (10 + hand)
-                : 0;
         }
 
         if (!_controllerTrackingLogged && anyTracked)
@@ -2061,10 +2228,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 "gameplayInput=unchanged.");
         }
 
-        // Input-transition logging was useful while bindings were being mapped,
-        // but normal trigger use can otherwise generate thousands of synchronous
-        // log writes over a gameplay session.
-        _lastControllerInputMask = inputMask;
     }
 
     private bool TryGetControllerUiScreenPosition(
@@ -2237,6 +2400,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
     private void UpdateControllerUiPointerVisual(bool visible)
     {
+        _controllerUiWorldBlocksUi = false;
         bool showHit = visible && _controllerUiHitValid;
         bool checkoutScanning = _checkoutInteraction != null &&
             _checkoutInteraction.State == Checkout.State.SCANNING;
@@ -2274,10 +2438,31 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     : -(_dominantAimWorldRotation * Vector3.forward),
                 _controllerUiReticleViewerRotation * Vector3.up);
         }
+        if (showHit)
+        {
+            float uiHitDistance = _controllerUiHitDistance;
+            if (TryGetDominantAimWorldHit(
+                    uiHitDistance,
+                    out RaycastHit worldHit) &&
+                worldHit.distance + 0.006f < uiHitDistance &&
+                !_capturedOverlayCursorActive &&
+                !WorldHitBelongsToControllerUiSurface(worldHit))
+            {
+                _controllerUiWorldBlocksUi = true;
+                _controllerUiHitDistance = worldHit.distance;
+                _controllerUiHitPosition = worldHit.point;
+                _controllerUiHitRotation = Quaternion.LookRotation(
+                    worldHit.normal.sqrMagnitude > 0.001f
+                        ? worldHit.normal
+                        : -(_dominantAimWorldRotation * Vector3.forward),
+                    _controllerUiReticleViewerRotation * Vector3.up);
+            }
+        }
         // The captured-canvas cursor is necessarily one render behind a moving
         // controller/headset. Keep it disabled and use the world-space reticle
         // located at the actual laser-plane intersection for every UI surface.
-        bool showOverlayCursor = showHit && _capturedOverlayCursorActive &&
+        bool showOverlayCursor = showHit && !_controllerUiWorldBlocksUi &&
+            _capturedOverlayCursorActive &&
             _controllerUiOverlayCursorObject != null;
         if (_controllerUiOverlayCursorObject != null)
         {
@@ -2294,9 +2479,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         LineRenderer dominantAimLine = DominantAimLine;
         if (dominantAimLine != null && !_teleportAimActive)
         {
-            float length = showHit
+            float requestedLength = showHit
                 ? Mathf.Max(0.02f, _controllerUiHitDistance - 0.006f)
                 : ControllerAimRayLength;
+            float length = ClampDominantAimLineToWorld(requestedLength);
             dominantAimLine.SetPosition(1, Vector3.forward * length);
         }
 
@@ -2389,7 +2575,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             return;
         }
 
-        var newPath = new List<GameObject>();
+        List<GameObject> newPath = _controllerHoverScratchPath;
+        newPath.Clear();
         Transform current = hoverTarget == null ? null : hoverTarget.transform;
         while (current != null)
         {
@@ -2494,8 +2681,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Vector2 previousPosition = _controllerPointerData.position;
         _controllerPointerData.delta = pointerPosition - previousPosition;
         _controllerPointerData.position = pointerPosition;
-        var results = new Il2CppSystem.Collections.Generic.List<RaycastResult>();
-        bool preparedCapturedOverlay =
+        Il2CppSystem.Collections.Generic.List<RaycastResult> results =
+            _controllerUiRaycastResults;
+        results.Clear();
+        bool preparedCapturedOverlay = !_controllerUiWorldBlocksUi &&
             _controllerUiHitEquipmentRoot == null &&
             _gameplayUiPanelObject != null &&
             _gameplayUiPanelObject.activeSelf;
@@ -2505,7 +2694,10 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
         try
         {
-            eventSystem.RaycastAll(_controllerPointerData, results);
+            if (!_controllerUiWorldBlocksUi)
+            {
+                eventSystem.RaycastAll(_controllerPointerData, results);
+            }
         }
         finally
         {
@@ -2529,14 +2721,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 break;
             }
         }
-        if (!_controllerUiFirstRaycastLogged)
-        {
-            _controllerUiFirstRaycastLogged = true;
-            Plugin.Logger.LogInfo(
-                $"[ControllerUI] firstRaycast; screen={pointerPosition}; " +
-                $"resultCount={results.Count}; " +
-                $"target='{(hoverTarget == null ? "<none>" : hoverTarget.name)}'.");
-        }
         if (currentRaycast != null)
         {
             _controllerPointerData.pointerCurrentRaycast = currentRaycast;
@@ -2547,15 +2731,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             SetControllerUiHover(hoverTarget);
             if (_controllerHoverTarget != null)
             {
-                if (!_controllerUiFirstHoverLogged)
-                {
-                    _controllerUiFirstHoverLogged = true;
-                    Plugin.Logger.LogInfo(
-                        $"[ControllerUI] firstHover='{_controllerHoverTarget.name}'; " +
-                        $"screen={pointerPosition}; hand=" +
-                        $"{VrSettingsMenu.ConfiguredDominantHand.ToString().ToLowerInvariant()}; " +
-                        "interaction=ui-click-handlers-only.");
-                }
             }
         }
 
@@ -2634,13 +2809,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                             clickTarget,
                             _controllerPointerData,
                             ExecuteEvents.pointerClickHandler);
-                    }
-                    if (!_controllerUiFirstClickLogged)
-                    {
-                        _controllerUiFirstClickLogged = true;
-                        Plugin.Logger.LogInfo(
-                            $"[ControllerUI] firstClick='{clickTarget.name}'; " +
-                            "trigger=right; dispatch=pointer-down-up-click.");
                     }
                     if (externalComputerClick)
                     {
@@ -2863,13 +3031,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             // root canvas outside the equipment hierarchy. During computer
             // use, EventSystem ordering is the authoritative source: accept
             // its top result even when the game uses unexpected object names.
-            if (!_controllerUiDropdownLogged)
-            {
-                _controllerUiDropdownLogged = true;
-                Plugin.Logger.LogInfo(
-                    $"[ControllerUI] external computer UI target admitted: " +
-                    $"'{GetTransformPath(target.transform)}'.");
-            }
             return true;
         }
 
@@ -2978,13 +3139,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _controllerPointerData.scrollDelta = Vector2.zero;
         }
 
-        if (!_controllerUiScrollLogged)
-        {
-            _controllerUiScrollLogged = true;
-            Plugin.Logger.LogInfo(
-                $"[ControllerUI] right-stick scrolling dispatched to " +
-                $"'{GetTransformPath(scrollTarget.transform)}'.");
-        }
     }
 
     private static bool TryInvokeNativePricingControl(GameObject clickTarget)
@@ -3388,8 +3542,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _firstStereoRenderLogged = false;
         }
 
-        Vector3[] positions = new Vector3[2];
-        Quaternion[] rotations = new Quaternion[2];
+        Vector3[] positions = _eyePositions;
+        Quaternion[] rotations = _eyeRotations;
         for (int eye = 0; eye < 2; ++eye)
         {
             int offset = eye * 11;
@@ -3439,16 +3593,20 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _scheduledViewSequence = sequence;
         _timingMainCamera = mainCamera;
         _scheduledSceneHandle = SceneManager.GetActiveScene().handle;
+        if (_mainCameraDataSource != mainCamera || _mainCameraData == null)
+        {
+            _mainCameraDataSource = mainCamera;
+            _mainCameraData =
+                mainCamera.GetComponent<UniversalAdditionalCameraData>();
+        }
 
         for (int eye = 0; eye < 2; ++eye)
         {
             int offset = eye * 11;
             Camera eyeCamera = _sourceCameras[eye];
             eyeCamera.CopyFrom(mainCamera);
-            UniversalAdditionalCameraData mainCameraData =
-                mainCamera.GetComponent<UniversalAdditionalCameraData>();
-            UniversalAdditionalCameraData eyeCameraData =
-                eyeCamera.GetComponent<UniversalAdditionalCameraData>();
+            UniversalAdditionalCameraData mainCameraData = _mainCameraData;
+            UniversalAdditionalCameraData eyeCameraData = _sourceCameraData[eye];
             if (mainCameraData != null && eyeCameraData != null)
             {
                 eyeCameraData.SetRenderer(mainCameraData.m_RendererIndex);
@@ -3580,36 +3738,69 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             SceneManager.GetActiveScene().buildIndex == 3 &&
             !IsGameplayMenuOpen() &&
             !menuGestureActive;
+        Vector2 leftStick = new(_controllerValues[16], _controllerValues[17]);
         bool leftSecondaryPressed = _controllerValues[21] > 0.5f;
-        bool checkoutOwnsLeftSecondary =
-            GameplayVrBinding.SetOpenXrCheckoutOpenCloseButton(
+        bool vehicleOwnsLeftSecondary;
+        bool vehicleControlsActive =
+            GameplayVrBinding.SetOpenXrVehicleControls(
+                _controllerValues[ControllerHandStride + 18],
+                _controllerValues[18],
+                leftStick,
                 leftSecondaryPressed,
-                gameplayInputAvailable);
+                _controllerValues[ControllerHandStride + 20] > 0.5f,
+                _controllerValues[20] > 0.5f,
+                _controllerValues[19] > 0.5f,
+                _controllerValues[ControllerHandStride + 19] > 0.5f,
+                _controllerValues[ControllerHandStride + 24] > 0.5f,
+                gameplayInputAvailable,
+                out vehicleOwnsLeftSecondary);
+        bool onlineOrderButtonContext =
+            GameplayVrBinding.IsOpenXrOnlineOrderButtonContext;
+        GameplayVrBinding.SetOpenXrCheckoutOpenCloseButton(
+            leftSecondaryPressed,
+            gameplayInputAvailable && !onlineOrderButtonContext &&
+            !vehicleOwnsLeftSecondary &&
+            !GameplayVrBinding.IsOpenXrHeldMapActive);
         GameplayVrBinding.SetOpenXrToolWheel(
-            leftSecondaryPressed && !checkoutOwnsLeftSecondary,
+            leftSecondaryPressed && !onlineOrderButtonContext &&
+                !vehicleOwnsLeftSecondary,
             new Vector2(
                 _controllerValues[ControllerHandStride + 16],
                 _controllerValues[ControllerHandStride + 17]),
-            gameplayInputAvailable ||
-            GameplayVrBinding.IsOpenXrToolWheelActive);
-        bool locomotionAvailable =
-            gameplayInputAvailable &&
-            !GameplayVrBinding.IsOpenXrToolWheelActive;
-        bool calibrationActive = _rotationMode[0] || _rotationMode[1];
-        bool gameplayControlsAvailable = locomotionAvailable && !calibrationActive;
-        GameplayVrBinding.SetOpenXrWholesaleButton(
+            (gameplayInputAvailable ||
+             GameplayVrBinding.IsOpenXrToolWheelActive) &&
+            !onlineOrderButtonContext &&
+            !vehicleOwnsLeftSecondary &&
+            !GameplayVrBinding.IsOpenXrHeldMapActive);
+        GameplayVrBinding.SetOpenXrRightStickButton(
             _controllerValues[ControllerHandStride + 24] > 0.5f,
             _controllerValues[24] > 0.5f,
-            gameplayControlsAvailable);
+            gameplayInputAvailable &&
+            !vehicleControlsActive &&
+            !GameplayVrBinding.IsOpenXrToolWheelActive);
+        bool locomotionAvailable =
+            gameplayInputAvailable &&
+            !vehicleControlsActive &&
+            !GameplayVrBinding.IsOpenXrToolWheelActive &&
+            !GameplayVrBinding.IsOpenXrHeldMapActive;
+        bool gameplayControlsAvailable = locomotionAvailable;
+        bool onlineOrderOwnsButtons =
+            GameplayVrBinding.SetOpenXrOnlineOrderButtons(
+                _controllerValues[20] > 0.5f,
+                leftSecondaryPressed,
+                _controllerValues[ControllerHandStride + 21] > 0.5f,
+                _controllerValues[19],
+                _controllerValues[ControllerHandStride + 19],
+                gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrSprint(
-            _controllerValues[24] > 0.5f && !_rotationMode[0],
+            _controllerValues[24] > 0.5f,
             gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrJumpButton(
             _controllerValues[ControllerHandStride + 20] > 0.5f,
             gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrDropButton(
             _controllerValues[20] > 0.5f,
-            gameplayControlsAvailable);
+            gameplayControlsAvailable && !onlineOrderOwnsButtons);
         bool takeBackMoney =
             _controllerValues[18] > 0.5f &&
             _controllerValues[ControllerHandStride + 18] > 0.5f;
@@ -3621,28 +3812,32 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrThrowGrip(
             _controllerValues[ControllerHandStride + 19],
-            gameplayControlsAvailable);
+            gameplayControlsAvailable && !onlineOrderOwnsButtons);
         GameplayVrBinding.SetOpenXrTakeGrip(
             _controllerValues[19],
-            gameplayControlsAvailable);
+            gameplayControlsAvailable && !onlineOrderOwnsButtons);
+        bool onlineOrderOwnsTriggers =
+            GameplayVrBinding.SetOpenXrOnlineOrderTriggers(
+                _controllerValues[ControllerHandStride + 18],
+                _controllerValues[18],
+                gameplayControlsAvailable);
         GameplayVrBinding.SetOpenXrOpenCloseTrigger(
             NonDominantTrigger,
-            gameplayControlsAvailable);
+            gameplayControlsAvailable && !onlineOrderOwnsTriggers);
         GameplayVrBinding.SetOpenXrRotateMode(
             _controllerValues[19],
             _controllerValues[ControllerHandStride + 19],
-            gameplayControlsAvailable);
-        Vector2 leftStick = new(_controllerValues[16], _controllerValues[17]);
+            gameplayControlsAvailable && !onlineOrderOwnsButtons);
         bool teleportInputOwned = UpdateTeleportMovement(
             leftStick,
-            gameplayControlsAvailable && !_rotationMode[0],
+            gameplayControlsAvailable,
             headWorldPosition);
         bool smoothMovement = VrSettingsMenu.ConfiguredMovementMode ==
             VrSettingsMenu.VrMovementMode.Smooth;
         GameplayVrBinding.SetOpenXrLocomotion(
-            smoothMovement && !_rotationMode[0] ? leftStick : Vector2.zero,
+            smoothMovement ? leftStick : Vector2.zero,
             headWorldRotation,
-            gameplayControlsAvailable && !_rotationMode[0] && smoothMovement);
+            gameplayControlsAvailable && smoothMovement);
         bool computerDesktopOpen = IsComputerDesktopOpen();
         bool virtualKeyboardOwnsPointer = false;
         Vector3 virtualKeyboardHitPosition = default;
@@ -3692,13 +3887,12 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             }
         }
         GameplayVrBinding.SetOpenXrTurn(
-            _rotationMode[1] || computerDesktopOpen
+            computerDesktopOpen
                 ? Vector2.zero
                 : new Vector2(
                     _controllerValues[ControllerHandStride + 16],
                     _controllerValues[ControllerHandStride + 17]),
             gameplayControlsAvailable &&
-            !_rotationMode[1] &&
             !computerDesktopOpen &&
             !teleportInputOwned &&
             !GameplayVrBinding.IsOpenXrRotateModeActive,
@@ -3709,7 +3903,9 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             DominantTrigger > 0.5f &&
                 !takeBackMoney &&
                 !virtualKeyboardOwnsPointer,
-            gameplayControlsAvailable && !teleportInputOwned);
+            gameplayControlsAvailable && !teleportInputOwned &&
+            (!onlineOrderOwnsTriggers ||
+             GameplayVrBinding.IsOpenXrOnlineOrderPickupTarget));
         bool toolWheelActive = GameplayVrBinding.IsOpenXrToolWheelActive;
         if (toolWheelActive)
         {
@@ -3725,7 +3921,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 _controllerUiSuppressedByToolWheel = false;
             }
         }
-        else if (menuInput.MenuOpen || teleportInputOwned)
+        else if (menuInput.MenuOpen || teleportInputOwned || vehicleControlsActive)
         {
             UpdateControllerUiPointerVisual(false);
             ClearControllerUiPointer(true);
@@ -3748,10 +3944,13 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             LineRenderer keyboardAimLine = DominantAimLine;
             if (keyboardAimLine != null)
             {
+                float requestedLength = Mathf.Max(
+                    0.02f,
+                    virtualKeyboardHitDistance - 0.006f);
                 keyboardAimLine.SetPosition(
                     1,
-                    Vector3.forward * Mathf.Max(
-                        0.02f, virtualKeyboardHitDistance - 0.006f));
+                    Vector3.forward *
+                        ClampDominantAimLineToWorld(requestedLength));
             }
             ClearControllerUiPointer(true);
         }
@@ -4204,7 +4403,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             {
                 bool menuUiPrepared = PrepareMenuUiForEye(eye);
                 UniversalAdditionalCameraData eyeCameraData =
-                    _sourceCameras[eye].GetComponent<UniversalAdditionalCameraData>();
+                    _sourceCameraData[eye];
                 bool bypassTaaForInlineUi =
                     ShouldCompositeUiAfterWorldPostProcessing &&
                     menuUiPrepared &&
@@ -4443,6 +4642,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _tabletDevice = null;
         _scannerDevice = null;
         _crateInteraction = null;
+        _equipmentResolveSceneHandle = -1;
         _nextEquipmentInteractionResolveAt = 0f;
         _controllerUiSuppressedByToolWheel = false;
         ResetControllerUiPointerWithoutDispatch();
@@ -4540,6 +4740,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 Destroy(_sourceCameraObjects[eye]);
                 _sourceCameraObjects[eye] = null;
                 _sourceCameras[eye] = null;
+                _sourceCameraData[eye] = null;
             }
 
             if (_cameraRenderTextures[eye] != null)
@@ -4561,6 +4762,8 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
 
         _scheduledViewSequence = 0;
         _timingMainCamera = null;
+        _mainCameraDataSource = null;
+        _mainCameraData = null;
         _scheduledSceneHandle = -1;
         _renderingScheduledEyes = false;
         _suppressPipelineHooks = false;
@@ -4575,7 +4778,6 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _firstStereoRenderLogged = false;
         _controllerTrackingLogged = false;
         _controllerVisualsLogged = false;
-        _lastControllerInputMask = -1;
         _lastBindingVersion = -1;
         _lastStatus = string.Empty;
         _lastControllerCompatibility = string.Empty;
@@ -4587,13 +4789,15 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _overlayOriginalModes = Array.Empty<RenderMode>();
         _overlayOriginalCameras = Array.Empty<Camera>();
         _overlayOriginalPlaneDistances = Array.Empty<float>();
-        _worldSpaceCanvases = Array.Empty<Canvas>();
+        _overlayCanvasScratch.Clear();
+        _overlayModeScratch.Clear();
+        _overlayCameraScratch.Clear();
+        _overlayPlaneDistanceScratch.Clear();
+        _worldSpaceCanvasInfoScratch.Clear();
+        _worldSpaceCanvasInfos = Array.Empty<WorldSpaceCanvasInfo>();
         _lastUiPassLoggedSceneHandle = -1;
         _controllerPointerData = null;
         _controllerPointerEventSystem = null;
-        _controllerUiFirstRaycastLogged = false;
-        _controllerUiFirstHoverLogged = false;
-        _controllerUiFirstClickLogged = false;
         _controllerUiFaulted = false;
         _gameplayUiCaptureFailureLogged = false;
         _msaaResolveFailureLogged = false;
@@ -4673,11 +4877,17 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         _lastComputerDesktopOpen = computerDesktopOpen;
         int previousCanvasCount = _overlayCanvases.Length;
         Canvas[] canvases = FindObjectsOfType<Canvas>();
-        var overlays = new List<Canvas>();
-        var originalModes = new List<RenderMode>();
-        var originalCameras = new List<Camera>();
-        var originalPlaneDistances = new List<float>();
-        var worldSpaceCanvases = new List<Canvas>();
+        List<Canvas> overlays = _overlayCanvasScratch;
+        List<RenderMode> originalModes = _overlayModeScratch;
+        List<Camera> originalCameras = _overlayCameraScratch;
+        List<float> originalPlaneDistances = _overlayPlaneDistanceScratch;
+        List<WorldSpaceCanvasInfo> worldSpaceCanvasInfos =
+            _worldSpaceCanvasInfoScratch;
+        overlays.Clear();
+        originalModes.Clear();
+        originalCameras.Clear();
+        originalPlaneDistances.Clear();
+        worldSpaceCanvasInfos.Clear();
         foreach (Canvas canvas in canvases)
         {
             bool isComputerDesktop =
@@ -4692,7 +4902,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 canvas.renderMode == RenderMode.WorldSpace &&
                 (canvas.name != "Desktop Canvas" || isComputerDesktop))
             {
-                worldSpaceCanvases.Add(canvas);
+                worldSpaceCanvasInfos.Add(CreateWorldSpaceCanvasInfo(canvas));
             }
 
             if (canvas != null &&
@@ -4707,12 +4917,26 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                 originalPlaneDistances.Add(canvas.planeDistance);
             }
         }
-        _overlayCanvases = overlays.ToArray();
-        _overlayOriginalRootLayers = new int[_overlayCanvases.Length];
-        _overlayOriginalModes = originalModes.ToArray();
-        _overlayOriginalCameras = originalCameras.ToArray();
-        _overlayOriginalPlaneDistances = originalPlaneDistances.ToArray();
-        _worldSpaceCanvases = worldSpaceCanvases.ToArray();
+        int overlayCount = overlays.Count;
+        if (_overlayCanvases.Length != overlayCount)
+        {
+            _overlayCanvases = new Canvas[overlayCount];
+            _overlayOriginalRootLayers = new int[overlayCount];
+            _overlayOriginalModes = new RenderMode[overlayCount];
+            _overlayOriginalCameras = new Camera[overlayCount];
+            _overlayOriginalPlaneDistances = new float[overlayCount];
+        }
+        overlays.CopyTo(_overlayCanvases);
+        originalModes.CopyTo(_overlayOriginalModes);
+        originalCameras.CopyTo(_overlayOriginalCameras);
+        originalPlaneDistances.CopyTo(_overlayOriginalPlaneDistances);
+        int worldSpaceCanvasCount = worldSpaceCanvasInfos.Count;
+        if (_worldSpaceCanvasInfos.Length != worldSpaceCanvasCount)
+        {
+            _worldSpaceCanvasInfos =
+                new WorldSpaceCanvasInfo[worldSpaceCanvasCount];
+        }
+        worldSpaceCanvasInfos.CopyTo(_worldSpaceCanvasInfos);
         if (sceneChanged || previousCanvasCount != _overlayCanvases.Length)
         {
             Plugin.Logger.LogInfo(
@@ -4747,62 +4971,80 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         bool scannerActive =
             tabletActive && _scannerDevice != null &&
             _scannerDevice.m_Scanner != null && _scannerDevice.isOpened;
+        bool notebookActive = false;
+        bool landmarkCanvasActive = false;
+        foreach (WorldSpaceCanvasInfo info in _worldSpaceCanvasInfos)
+        {
+            Canvas canvas = info.Source;
+            if (canvas != null && canvas.isActiveAndEnabled &&
+                canvas.gameObject.activeInHierarchy)
+            {
+                notebookActive |= IsSelectedOnlineOrderNotebookCanvas(info);
+                landmarkCanvasActive |= info.Landmark;
+            }
+        }
         if (!computerActive && !scaleActive && !checkoutActive &&
-            !tabletActive && !scannerActive)
+            !tabletActive && !scannerActive && !notebookActive &&
+            !landmarkCanvasActive)
         {
             DeactivateWorldSpaceCanvasPanels();
             return;
         }
 
-        List<Canvas> candidates = _worldSpaceCanvasPanelCandidates;
+        List<WorldSpaceCanvasInfo> candidates =
+            _worldSpaceCanvasPanelCandidates;
         candidates.Clear();
-        foreach (Canvas canvas in _worldSpaceCanvases)
+        foreach (WorldSpaceCanvasInfo info in _worldSpaceCanvasInfos)
         {
+            Canvas canvas = info.Source;
             if (canvas == null || !canvas.isActiveAndEnabled ||
                 !canvas.gameObject.activeInHierarchy ||
-                !IsEquipmentCanvas(canvas) ||
+                !info.Equipment ||
                 !ShouldCaptureEquipmentCanvas(
-                    canvas, computerActive, scaleActive, checkoutActive,
+                    info, computerActive, scaleActive, checkoutActive,
                     tabletActive, scannerActive))
             {
                 continue;
             }
-            if (Vector3.Distance(headWorldPosition, canvas.transform.position) <= 4f)
+            float captureRange = info.Landmark ? 16f : 4f;
+            if (Vector3.Distance(headWorldPosition, canvas.transform.position) <=
+                captureRange)
             {
-                candidates.Add(canvas);
+                candidates.Add(info);
             }
         }
-        candidates.Sort((left, right) =>
-        {
-            int leftPriority = left.name == "Desktop Canvas" ? 0 : 1;
-            int rightPriority = right.name == "Desktop Canvas" ? 0 : 1;
-            int priorityComparison = leftPriority.CompareTo(rightPriority);
-            return priorityComparison != 0
-                ? priorityComparison
-                : Vector3.Distance(headWorldPosition, left.transform.position).CompareTo(
-                    Vector3.Distance(headWorldPosition, right.transform.position));
-        });
+        _worldSpaceCanvasSortHeadPosition = headWorldPosition;
+        candidates.Sort(_worldSpaceCanvasPanelComparison);
 
         HashSet<int> seenIds = _worldSpaceCanvasPanelSeenIds;
         seenIds.Clear();
-        int desktopIndex = candidates.FindIndex(candidate =>
-            candidate != null && candidate.name == "Desktop Canvas");
+        int desktopIndex = -1;
+        for (int index = 0; index < candidates.Count; ++index)
+        {
+            WorldSpaceCanvasInfo candidate = candidates[index];
+            if (candidate != null && candidate.Desktop)
+            {
+                desktopIndex = index;
+                break;
+            }
+        }
         if (desktopIndex >= 0)
         {
-            Canvas desktop = candidates[desktopIndex];
+            WorldSpaceCanvasInfo desktop = candidates[desktopIndex];
             candidates.Clear();
             candidates.Add(desktop);
         }
         int captureCount = Mathf.Min(3, candidates.Count);
         for (int index = 0; index < captureCount; ++index)
         {
-            Canvas canvas = candidates[index];
+            WorldSpaceCanvasInfo info = candidates[index];
+            Canvas canvas = info.Source;
             int canvasId = canvas.GetInstanceID();
             seenIds.Add(canvasId);
             if (!_worldSpaceCanvasPanels.TryGetValue(
                     canvasId, out WorldSpaceCanvasPanel panel))
             {
-                panel = CreateWorldSpaceCanvasPanel(canvas);
+                panel = CreateWorldSpaceCanvasPanel(info);
                 if (panel == null)
                 {
                     continue;
@@ -4835,8 +5077,42 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         }
     }
 
+    private int CompareWorldSpaceCanvasCandidates(
+        WorldSpaceCanvasInfo left,
+        WorldSpaceCanvasInfo right)
+    {
+        int leftPriority = left.Desktop ? 0 : left.Landmark ? 2 : 1;
+        int rightPriority = right.Desktop ? 0 : right.Landmark ? 2 : 1;
+        int priorityComparison = leftPriority.CompareTo(rightPriority);
+        return priorityComparison != 0
+            ? priorityComparison
+            : Vector3.Distance(
+                    _worldSpaceCanvasSortHeadPosition,
+                    left.Source.transform.position)
+                .CompareTo(Vector3.Distance(
+                    _worldSpaceCanvasSortHeadPosition,
+                    right.Source.transform.position));
+    }
+
     private void RefreshEquipmentInteractions()
     {
+        int sceneHandle = SceneManager.GetActiveScene().handle;
+        if (_equipmentResolveSceneHandle != sceneHandle)
+        {
+            _equipmentResolveSceneHandle = sceneHandle;
+            _scaleInteraction = null;
+            _checkoutInteraction = null;
+            _onlineOrderInteraction = null;
+            _mopInteraction = null;
+            _sponge = null;
+            _tabletDevice = null;
+            _scannerDevice = null;
+            _crateInteraction = null;
+            _trashbagInteraction = null;
+            _trashBagRenderLayerMask = 0;
+            _nextEquipmentInteractionResolveAt = 0f;
+        }
+
         if (Time.unscaledTime < _nextEquipmentInteractionResolveAt)
         {
             return;
@@ -4965,35 +5241,38 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     }
 
     private static bool ShouldCaptureEquipmentCanvas(
-        Canvas canvas,
+        WorldSpaceCanvasInfo info,
         bool computerActive,
         bool scaleActive,
         bool checkoutActive,
         bool tabletActive,
         bool scannerActive)
     {
-        if (canvas.name == "Desktop Canvas")
+        if (info.Landmark)
+        {
+            return true;
+        }
+        if (info.Notebook)
+        {
+            return IsSelectedOnlineOrderNotebookCanvas(info);
+        }
+        if (info.Desktop)
         {
             return computerActive;
         }
-
-        string path = GetTransformPath(canvas.transform);
-        if (IsTabletCanvasPath(path))
+        if (info.Tablet)
         {
             return tabletActive;
         }
-        if (IsScannerCanvasPath(path))
+        if (info.Scanner)
         {
             return scannerActive;
         }
-        if (path.IndexOf("Scale Manager", StringComparison.OrdinalIgnoreCase) >= 0)
+        if (info.ScaleInteraction)
         {
             return scaleActive;
         }
-        if (path.IndexOf("Checkout Manager", StringComparison.OrdinalIgnoreCase) >= 0 ||
-            path.IndexOf("Cash Register", StringComparison.OrdinalIgnoreCase) >= 0 ||
-            path.IndexOf("Payment Screen", StringComparison.OrdinalIgnoreCase) >= 0 ||
-            path.IndexOf("POS Terminal", StringComparison.OrdinalIgnoreCase) >= 0)
+        if (info.CheckoutInteraction)
         {
             return checkoutActive;
         }
@@ -5001,25 +5280,69 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         return false;
     }
 
-    private static bool IsEquipmentCanvas(Canvas canvas)
+    private static WorldSpaceCanvasInfo CreateWorldSpaceCanvasInfo(
+        Canvas canvas)
     {
-        if (canvas.name == "Desktop Canvas")
-        {
-            return true;
-        }
         string path = GetTransformPath(canvas.transform);
-        if (IsTabletCanvasPath(path) || IsScannerCanvasPath(path))
+        bool landmark = (canvas.name == "Sort Area Canvas" &&
+                path.IndexOf("/SortableBoxManager/Sort Area Canvas",
+                    StringComparison.OrdinalIgnoreCase) >= 0) ||
+               (canvas.name == "Table Canvas (2)" &&
+                path.IndexOf(
+                    "/Storage &&/Walls/Showcase_Store_08/Table Canvas (2)",
+                    StringComparison.OrdinalIgnoreCase) >= 0);
+        OrderNotebook notebook = canvas.GetComponentInParent<OrderNotebook>();
+        OrderNotebookContainer notebookContainer = notebook == null
+            ? null
+            : notebook.GetComponentInParent<OrderNotebookContainer>();
+        bool desktop = canvas.name == "Desktop Canvas";
+        bool tablet = IsTabletCanvasPath(path);
+        bool scanner = IsScannerCanvasPath(path);
+        bool computerSubscreen = path.IndexOf(
+            "/Computer &&/Screen/",
+            StringComparison.OrdinalIgnoreCase) >= 0;
+        bool scaleInteraction = path.IndexOf(
+            "Scale Manager",
+            StringComparison.OrdinalIgnoreCase) >= 0;
+        bool checkoutInteraction =
+            path.IndexOf("Checkout Manager", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            path.IndexOf("Cash Register", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            path.IndexOf("Payment Screen", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            path.IndexOf("POS Terminal", StringComparison.OrdinalIgnoreCase) >= 0;
+        bool equipment = landmark || notebook != null || desktop ||
+            tablet || scanner ||
+            (!computerSubscreen &&
+             (path.IndexOf("Scale", StringComparison.OrdinalIgnoreCase) >= 0 ||
+              path.IndexOf("Cash Register", StringComparison.OrdinalIgnoreCase) >= 0 ||
+              path.IndexOf("Payment Screen", StringComparison.OrdinalIgnoreCase) >= 0 ||
+              path.IndexOf("POS Terminal", StringComparison.OrdinalIgnoreCase) >= 0));
+        return new WorldSpaceCanvasInfo
         {
-            return true;
-        }
-        if (path.IndexOf("/Computer &&/Screen/", StringComparison.OrdinalIgnoreCase) >= 0)
-        {
-            return false;
-        }
-        return path.IndexOf("Scale", StringComparison.OrdinalIgnoreCase) >= 0 ||
-               path.IndexOf("Cash Register", StringComparison.OrdinalIgnoreCase) >= 0 ||
-               path.IndexOf("Payment Screen", StringComparison.OrdinalIgnoreCase) >= 0 ||
-               path.IndexOf("POS Terminal", StringComparison.OrdinalIgnoreCase) >= 0;
+            Source = canvas,
+            Path = path,
+            Desktop = desktop,
+            Landmark = landmark,
+            Notebook = notebook != null,
+            Tablet = tablet,
+            Scanner = scanner,
+            Equipment = equipment,
+            ScaleInteraction = scaleInteraction,
+            CheckoutInteraction = checkoutInteraction,
+            NotebookInstance = notebook,
+            NotebookContainer = notebookContainer
+        };
+    }
+
+    private static bool IsSelectedOnlineOrderNotebookCanvas(
+        WorldSpaceCanvasInfo info)
+    {
+        OrderNotebook notebook = info?.NotebookInstance;
+        OrderNotebookContainer container = info?.NotebookContainer;
+        OrderNotebook current = container == null
+            ? null
+            : container.CurrentInstance;
+        return current != null &&
+            current.GetInstanceID() == notebook.GetInstanceID();
     }
 
     private static bool IsTabletCanvasPath(string path)
@@ -5036,9 +5359,27 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
-    private WorldSpaceCanvasPanel CreateWorldSpaceCanvasPanel(Canvas canvas)
+    private WorldSpaceCanvasPanel CreateWorldSpaceCanvasPanel(
+        WorldSpaceCanvasInfo info)
     {
-        Shader shader = Shader.Find("UI/Default");
+        Canvas canvas = info.Source;
+        string path = info.Path;
+        bool scannerPanel = info.Scanner;
+        bool tabletPanel = info.Tablet;
+        bool notebookPanel = info.Notebook;
+        bool depthTested = info.Landmark ||
+            tabletPanel || scannerPanel;
+        Shader shader = Shader.Find(depthTested
+            ? "Universal Render Pipeline/Unlit"
+            : "UI/Default");
+        if (shader == null && depthTested)
+        {
+            Plugin.Logger.LogWarning(
+                $"[StereoUI][EquipmentPanel] URP Unlit shader unavailable " +
+                $"for path='{path}'; preserving visible UI fallback.");
+            shader = Shader.Find("UI/Default");
+            depthTested = false;
+        }
         if (shader == null)
         {
             return null;
@@ -5066,12 +5407,79 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         MeshFilter filter = panelObject.AddComponent<MeshFilter>();
         filter.sharedMesh = _gameplayUiPanelMesh;
         MeshRenderer renderer = panelObject.AddComponent<MeshRenderer>();
-        var material = new Material(shader)
+        Material material = new(shader)
         {
             name = $"SSVR Equipment UI Panel Material {canvas.name}",
             mainTexture = texture,
             renderQueue = 4990
         };
+        if (depthTested)
+        {
+            try
+            {
+                // URP's material inspector normally configures these
+                // transparent blend properties for authored materials.
+                material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                if (material.HasProperty("_Surface"))
+                {
+                    material.SetFloat("_Surface", 1f);
+                }
+                if (material.HasProperty("_Blend"))
+                {
+                    material.SetFloat("_Blend", 0f);
+                }
+                if (material.HasProperty("_SrcBlend"))
+                {
+                    material.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                }
+                if (material.HasProperty("_DstBlend"))
+                {
+                    material.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                }
+                if (material.HasProperty("_SrcBlendAlpha"))
+                {
+                    material.SetInt("_SrcBlendAlpha", (int)BlendMode.One);
+                }
+                if (material.HasProperty("_DstBlendAlpha"))
+                {
+                    material.SetInt("_DstBlendAlpha", (int)BlendMode.OneMinusSrcAlpha);
+                }
+                if (material.HasProperty("_BaseMap"))
+                {
+                    material.SetTexture("_BaseMap", texture);
+                }
+                if (material.HasProperty("_BaseColor"))
+                {
+                    material.SetColor("_BaseColor", Color.white);
+                }
+                if (material.HasProperty("_ZTest"))
+                {
+                    material.SetInt("_ZTest", (int)CompareFunction.LessEqual);
+                }
+            }
+            catch (Exception exception)
+            {
+                Plugin.Logger.LogError(
+                    $"[StereoUI][EquipmentPanel] depth material failed " +
+                    $"for path='{path}'; restoring visible UI: {exception}");
+                Destroy(material);
+                shader = Shader.Find("UI/Default");
+                if (shader == null)
+                {
+                    Destroy(panelObject);
+                    texture.Release();
+                    Destroy(texture);
+                    return null;
+                }
+                material = new Material(shader)
+                {
+                    name = $"SSVR Equipment UI Panel Material {canvas.name}",
+                    mainTexture = texture,
+                    renderQueue = 4990
+                };
+                depthTested = false;
+            }
+        }
         if (material.HasProperty("_Cull"))
         {
             material.SetInt("_Cull", 0);
@@ -5087,13 +5495,29 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
         panelObject.SetActive(false);
         Plugin.Logger.LogInfo(
-            $"[StereoUI][EquipmentPanel] created path='{GetTransformPath(canvas.transform)}'.");
+            $"[StereoUI][EquipmentPanel] created path='{path}'; " +
+            $"depthTested={depthTested}; shader='{shader.name}'; " +
+            $"baseMap={material.HasProperty("_BaseMap")}; " +
+            $"surface={material.HasProperty("_Surface")}; " +
+            $"srcBlend={material.HasProperty("_SrcBlend")}; " +
+            $"zTest={material.HasProperty("_ZTest")}.");
         return new WorldSpaceCanvasPanel
         {
             Source = canvas,
             Texture = texture,
             GameObject = panelObject,
             Material = material,
+            ScannerPanel = scannerPanel,
+            TabletPanel = tabletPanel,
+            NotebookPanel = notebookPanel,
+            PhysicalScreen = scannerPanel
+                ? canvas.transform.Find("Scanner Screen")
+                    ?.GetComponent<RectTransform>()
+                : tabletPanel
+                    ? canvas.transform.Find("Tablet Screen")
+                        ?.GetComponent<RectTransform>()
+                    : null,
+            NextPhysicalScreenResolveAt = Time.unscaledTime + 1f,
             NextCaptureAt = Time.unscaledTime +
                 (Math.Abs(canvas.GetInstanceID()) % 7) * 0.018f
         };
@@ -5110,14 +5534,19 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             return;
         }
 
-        string canvasPath = GetTransformPath(canvas.transform);
-        bool scannerPanel = IsScannerCanvasPath(canvasPath);
-        bool tabletPanel = IsTabletCanvasPath(canvasPath);
-        RectTransform physicalScreen = scannerPanel
-            ? canvas.transform.Find("Scanner Screen")?.GetComponent<RectTransform>()
-            : tabletPanel
-                ? canvas.transform.Find("Tablet Screen")?.GetComponent<RectTransform>()
-                : null;
+        bool scannerPanel = panel.ScannerPanel;
+        bool tabletPanel = panel.TabletPanel;
+        bool notebookPanel = panel.NotebookPanel;
+        RectTransform physicalScreen = panel.PhysicalScreen;
+        if (physicalScreen == null && (scannerPanel || tabletPanel) &&
+            Time.unscaledTime >= panel.NextPhysicalScreenResolveAt)
+        {
+            panel.NextPhysicalScreenResolveAt = Time.unscaledTime + 1f;
+            panel.PhysicalScreen = canvas.transform.Find(
+                    scannerPanel ? "Scanner Screen" : "Tablet Screen")
+                ?.GetComponent<RectTransform>();
+            physicalScreen = panel.PhysicalScreen;
+        }
         Vector3 worldCenter;
         float worldWidth;
         float worldHeight;
@@ -5192,7 +5621,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
         Quaternion panelRotation = Quaternion.LookRotation(
             -normal,
             surfaceUp);
-        float surfaceOffset = scannerPanel ||
+        float surfaceOffset = scannerPanel || notebookPanel ||
             (tabletPanel && physicalScreen != null)
             ? 0.0005f
             : 0.006f + Mathf.Clamp(canvas.sortingOrder, 0, 20) * 0.0005f;
@@ -5215,24 +5644,39 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             ? canvas.transform.parent
             : canvas.transform;
         Transform[] descendants = captureRoot.GetComponentsInChildren<Transform>(true);
-        int[] originalLayers = new int[descendants.Length];
         Canvas[] captureCanvases = captureRoot.GetComponentsInChildren<Canvas>(true);
-        Camera[] originalCameras = new Camera[captureCanvases.Length];
-        float[] originalPlaneDistances = new float[captureCanvases.Length];
+        if (panel.CaptureOriginalLayers.Length < descendants.Length)
+        {
+            panel.CaptureOriginalLayers = new int[descendants.Length];
+        }
+        if (panel.CaptureOriginalCameras.Length < captureCanvases.Length)
+        {
+            panel.CaptureOriginalCameras = new Camera[captureCanvases.Length];
+            panel.CaptureOriginalPlaneDistances =
+                new float[captureCanvases.Length];
+        }
+        int[] originalLayers = panel.CaptureOriginalLayers;
+        Camera[] originalCameras = panel.CaptureOriginalCameras;
+        float[] originalPlaneDistances =
+            panel.CaptureOriginalPlaneDistances;
         Camera captureCamera = _gameplayUiCaptureCamera;
         RenderTexture previousActiveTexture = RenderTexture.active;
         bool previousSuppressPipelineHooks = _suppressPipelineHooks;
+        int preparedLayerCount = 0;
+        int preparedCanvasCount = 0;
         try
         {
             for (int index = 0; index < descendants.Length; ++index)
             {
                 originalLayers[index] = descendants[index].gameObject.layer;
+                preparedLayerCount = index + 1;
                 descendants[index].gameObject.layer = VrUiLayer;
             }
             for (int index = 0; index < captureCanvases.Length; ++index)
             {
                 originalCameras[index] = captureCanvases[index].worldCamera;
                 originalPlaneDistances[index] = captureCanvases[index].planeDistance;
+                preparedCanvasCount = index + 1;
                 captureCanvases[index].worldCamera = captureCamera;
             }
             captureCamera.enabled = false;
@@ -5263,7 +5707,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
             _suppressPipelineHooks = previousSuppressPipelineHooks;
             captureCamera.targetTexture = null;
             RenderTexture.active = previousActiveTexture;
-            for (int index = 0; index < captureCanvases.Length; ++index)
+            for (int index = 0; index < preparedCanvasCount; ++index)
             {
                 if (captureCanvases[index] != null)
                 {
@@ -5271,7 +5715,7 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
                     captureCanvases[index].planeDistance = originalPlaneDistances[index];
                 }
             }
-            for (int index = 0; index < descendants.Length; ++index)
+            for (int index = 0; index < preparedLayerCount; ++index)
             {
                 if (descendants[index] != null)
                 {
@@ -5529,12 +5973,54 @@ public sealed class D3D11OpenXRBridgeProbe : MonoBehaviour
     })]
 internal static class UniversalRenderPipelineStereoPatch
 {
+    private static bool IsReflectionOnlyPass(
+        Il2CppSystem.Collections.Generic.List<Camera> cameras)
+    {
+        if (cameras == null || cameras.Count == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            for (int index = 0; index < cameras.Count; ++index)
+            {
+                Camera camera = cameras[index];
+                if (camera == null || camera.cameraType != CameraType.Reflection)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+        catch (Exception)
+        {
+            // If Unity invalidates an auxiliary camera wrapper while building the
+            // list, retain the established render path rather than suppressing a
+            // pass whose type cannot be proven.
+            return false;
+        }
+    }
+
     private static void Prefix(
         ScriptableRenderContext renderContext,
+        Il2CppSystem.Collections.Generic.List<Camera> cameras,
         out bool __state)
     {
         D3D11OpenXRBridgeProbe bridge = D3D11OpenXRBridgeProbe.Active;
         if (bridge != null && bridge.SuppressPipelineHooks)
+        {
+            __state = false;
+            return;
+        }
+
+        // Realtime reflection probes enter URP before the normal game camera.
+        // Rendering the OpenXR eyes from that reflection-only context consumes
+        // the frame's one eye render with the probe pass's lighting state. Wait
+        // for the following game-camera pass while still allowing Unity to render
+        // and update the reflection probe normally.
+        if (bridge != null && IsReflectionOnlyPass(cameras))
         {
             __state = false;
             return;

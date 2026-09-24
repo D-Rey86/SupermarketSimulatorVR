@@ -96,6 +96,8 @@ internal static class PhysicalToolGestures
     private static int _lastProcessedFrame = -1;
     private static MopInteraction _mopInteraction;
     private static GlassInteraction _glassInteraction;
+    private static Transform _batMeshOwner;
+    private static MeshFilter _batMeshFilter;
 
     internal static MopInteraction ResolveMop(PlayerInstance player)
     {
@@ -271,13 +273,23 @@ internal static class PhysicalToolGestures
         ShoplifterInteraction interaction = player.ShoplifterInteraction;
         if (bat == null || !bat.gameObject.activeInHierarchy)
         {
+            if (bat == null)
+            {
+                _batMeshOwner = null;
+                _batMeshFilter = null;
+            }
             UpdateStreetNpcContacts(false);
             _batSampled = false;
             BatDisplayPose.Reset();
             return;
         }
 
-        MeshFilter filter = bat.GetComponentInChildren<MeshFilter>(true);
+        if (_batMeshOwner != bat || _batMeshFilter == null)
+        {
+            _batMeshOwner = bat;
+            _batMeshFilter = bat.GetComponentInChildren<MeshFilter>(true);
+        }
+        MeshFilter filter = _batMeshFilter;
         if (filter == null || filter.sharedMesh == null)
         {
             UpdateStreetNpcContacts(false);
@@ -415,7 +427,7 @@ internal static class PhysicalToolGestures
                 meshTransform.lossyScale.z);
         CapsuleCollider shape = GetBatContactShape(mesh, meshTransform);
         ConstrainDisplayPose(player, bat, meshTransform, shape,
-            BatDisplayPose, BatSamples, radius);
+            BatDisplayPose, BatSamples, radius, false);
     }
 
     private static void ConstrainSponge(PlayerInstance player, Transform sponge)
@@ -447,7 +459,7 @@ internal static class PhysicalToolGestures
         float radius = Mathf.Abs(mesh.extents.y * sponge.lossyScale.y);
         BoxCollider shape = GetSpongeContactShape(mesh, sponge);
         ConstrainDisplayPose(player, sponge, sponge, shape,
-            SpongeDisplayPose, SpongeSamples, radius);
+            SpongeDisplayPose, SpongeSamples, radius, true);
     }
 
     private static CapsuleCollider GetBatContactShape(Bounds mesh,
@@ -486,7 +498,7 @@ internal static class PhysicalToolGestures
 
     private static void ConstrainDisplayPose(PlayerInstance player, Transform tool,
         Transform geometry, Collider shape, DisplayPose previous,
-        Vector3[] localSamples, float radius)
+        Vector3[] localSamples, float radius, bool allowSurfaceSlide)
     {
         Vector3 desiredPosition = tool.position;
         Quaternion desiredRotation = tool.rotation;
@@ -499,6 +511,7 @@ internal static class PhysicalToolGestures
         }
 
         float allowed = 1f;
+        Vector3 contactNormal = Vector3.zero;
         foreach (Vector3 local in localSamples)
         {
             Vector3 scaledLocal = Vector3.Scale(local, tool.lossyScale);
@@ -528,6 +541,7 @@ internal static class PhysicalToolGestures
                 {
                     allowed = fraction;
                     previous.ContactCollider = hit;
+                    contactNormal = SweepHits[i].normal;
                 }
             }
         }
@@ -536,10 +550,53 @@ internal static class PhysicalToolGestures
             tool.SetPositionAndRotation(
                 Vector3.Lerp(previous.Position, desiredPosition, allowed),
                 Quaternion.Slerp(previous.Rotation, desiredRotation, allowed));
+            if (allowSurfaceSlide && contactNormal.sqrMagnitude > 0.5f)
+            {
+                SlideToolAlongSurface(player, tool, localSamples, radius,
+                    desiredPosition, contactNormal);
+            }
         }
         ResolveCurrentOverlaps(player, tool, geometry, shape, previous);
         previous.Position = tool.position;
         previous.Rotation = tool.rotation;
+    }
+
+    private static void SlideToolAlongSurface(PlayerInstance player,
+        Transform tool, Vector3[] localSamples, float radius,
+        Vector3 desiredPosition, Vector3 contactNormal)
+    {
+        Vector3 slide = Vector3.ProjectOnPlane(
+            desiredPosition - tool.position, contactNormal);
+        float distance = slide.magnitude;
+        if (distance < 0.001f)
+        {
+            return;
+        }
+
+        Vector3 direction = slide / distance;
+        float allowed = 1f;
+        foreach (Vector3 local in localSamples)
+        {
+            Vector3 from = tool.position + tool.rotation *
+                Vector3.Scale(local, tool.lossyScale);
+            int count = Physics.SphereCastNonAlloc(from, radius,
+                direction, SweepHits, distance, ~0,
+                QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; ++i)
+            {
+                Collider hit = SweepHits[i].collider;
+                if (hit == null || hit.transform.IsChildOf(player.transform) ||
+                    hit.gameObject.layer == 29 || hit.gameObject.layer == 30 ||
+                    IsCleanupCollider(hit) ||
+                    Vector3.Dot(direction, SweepHits[i].normal) >= -0.05f)
+                {
+                    continue;
+                }
+                allowed = Mathf.Min(allowed, Mathf.Clamp01(
+                    (SweepHits[i].distance - 0.005f) / distance));
+            }
+        }
+        tool.position += slide * allowed;
     }
 
     private static void ResolveCurrentOverlaps(PlayerInstance player,

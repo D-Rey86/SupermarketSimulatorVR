@@ -18,6 +18,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
 
     private static FirstPersonController _localController;
     private static PlayerInteraction _localInteraction;
+    private static SkateboardInteraction _skateboardInteraction;
     private static Transform _viewBase;
     private static int _bindingVersion;
     private static bool _suppressionObserved;
@@ -34,7 +35,9 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _openXrCheckoutApproveFailureLogged;
     private static bool _openXrCheckoutOpenClosePressed;
     private static bool _openXrCheckoutOpenCloseOwnsButton;
-    private static bool _openXrCheckoutOpenCloseLogged;
+    private static float _openXrCheckoutOpenClosePressedAt;
+    private static CheckoutInteraction _openXrCheckoutOpenCloseInteraction;
+    private static Checkout _openXrCheckoutOpenCloseTarget;
     private static bool _openXrCheckoutOpenCloseFailureLogged;
     private static bool _openXrDropPressed;
     private static bool _openXrDropLogged;
@@ -70,6 +73,24 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _openXrOpenCloseUseHeld;
     private static bool _openXrOpenCloseLogged;
     private static bool _openXrOpenCloseFailureLogged;
+    private static bool _onlineOrderRightTriggerPressed;
+    private static bool _onlineOrderLeftTriggerPressed;
+    private static OnlineOrderInteraction _onlineOrderRightTakeTarget;
+    private static OnlineOrderInteraction _onlineOrderRightPlaceTarget;
+    private static bool _onlineOrderRightUseSuppressUntilRelease;
+    private static OnlineOrderInteraction _onlineOrderLeftUseTarget;
+    private static bool _openXrOnlineOrderAimLogged;
+    private static bool _onlineOrderPickupTarget;
+    private static bool _onlineOrderButtonOwnership;
+    private static bool _onlineOrderXPressed;
+    private static bool _onlineOrderYPressed;
+    private static bool _onlineOrderBPressed;
+    private static bool _onlineOrderLeftGripPressed;
+    private static bool _onlineOrderRightGripPressed;
+    private static float _onlineOrderYPressedAt;
+    private static float _onlineOrderBPressedAt;
+    private static OnlineOrderInteraction _onlineOrderThrowTarget;
+    private static OnlineOrderInteraction _onlineOrderCancelTarget;
     private static bool _openXrPausePressed;
     private static bool _openXrPauseLogged;
     private static bool _openXrPauseFailureLogged;
@@ -102,12 +123,87 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static bool _openXrCrateAimLogged;
     private static bool _openXrWholesaleRightStickPressed;
     private static bool _openXrWholesaleSoloCandidate;
-    private static bool _openXrWholesaleLogged;
+    private static float _openXrRightStickPressedAt;
+    private static bool _openXrMapHoldConsumed;
+    private static bool _openXrMapHeldOpen;
+    private static MiniMap _openXrHeldMap;
+    internal static bool IsOpenXrHeldMapActive => _openXrMapHeldOpen;
     private static bool _openXrWholesaleFailureLogged;
+    private static IntPtr _openXrVehicleInteractionPointer;
+    private static bool _openXrVehicleYPressed;
+    private static bool _openXrVehicleAPressed;
+    private static bool _openXrVehicleXPressed;
+    private static bool _openXrVehicleLeftGripPressed;
+    private static bool _openXrVehicleRightGripPressed;
+    private static bool _openXrVehicleRightStickPressed;
+    private static bool _openXrVehicleHandBrakeApplied;
+    private static bool _openXrVehicleRefuelApplied;
+    private static float _openXrVehicleGas = float.NaN;
+    private static float _openXrVehicleBrake = float.NaN;
+    private static float _openXrVehicleSteering = float.NaN;
+    private static bool _openXrVehicleFailureLogged;
+    private static IntPtr _physicalSteeringVehiclePointer;
+    private static Transform _physicalSteeringVehicleRoot;
+    private static Transform _physicalSteeringHandlebar;
+    private static Transform _sedanSteeringWheel;
+    private static Quaternion _sedanSteeringWheelBaseRotation = Quaternion.identity;
+    private static bool _physicalSteeringGrabActive;
+    private static Vector3 _physicalSteeringInitialSpan;
+    private static Vector3 _physicalSteeringAxis;
+    private static float _physicalSteeringInitialValue;
+    private static float _physicalSteeringNegativeRangeDegrees;
+    private static float _physicalSteeringPositiveRangeDegrees;
+    private const float CarPhysicalSteeringRangeDegrees = 90f;
+    private const float ScooterPhysicalSteeringRangeDegrees = 30.33f;
+    private const float BicyclePhysicalSteeringNegativeRangeDegrees = 30.33f;
+    private const float BicyclePhysicalSteeringPositiveRangeDegrees = 35f;
+    private const float MinimumPhysicalSteeringHandSpan = 0.15f;
+    private static Vector2 _openXrSkateboardMove;
+    private static bool _openXrSkateboardControlsAvailable;
+    private static bool _openXrSkateboardFailureLogged;
+    private static SkateboardController _openXrSkateboardController;
+    private static IntPtr _skateboardGestureControllerPointer;
+    private static Transform _skateboardGestureRoot;
+    private static int _skateboardPushHand = -1;
+    private static Vector3 _skateboardPreviousPushPosition;
+    private static float _skateboardBackwardStrokeDistance;
+    private static float _skateboardForwardRecoveryDistance;
+    private static bool _skateboardStrokeTriggered;
+    private static float _skateboardPhysicalDriveUntil;
+    private const float SkateboardMinimumBackwardStrokeMeters = 0.06f;
+    private const float SkateboardMinimumBackwardStrokeSpeed = 0.35f;
+    private const float SkateboardForwardRearmMeters = 0.05f;
+    private const float SkateboardMaximumTrackedFrameMotion = 0.35f;
+    private const float SkateboardSteeringDeadZoneDegrees = 5f;
+    private const float SkateboardFullSteeringYawDegrees = 45f;
+    // The shipped seat markers place the camera 1.092 m above the driver's
+    // root. Keep the camera over that seat instead of copying the incorrect
+    // longitudinal offsets from the sedan and SUV camera markers.
+    private static readonly Vector3 VehicleDriverSeatEyeOffset =
+        new(-0.026f, 1.092f, 0f);
+    private const float SuvDriverVehicleLocalZ = 0.778f;
+    private enum VehicleCameraKind
+    {
+        None,
+        Sedan,
+        Truck,
+        Scooter
+    }
+    private static IntPtr _vehicleCameraKindPointer;
+    private static VehicleCameraKind _vehicleCameraKind;
+    private static bool _skateboardViewPoseValid;
+    private static Vector3 _skateboardSmoothedViewPosition;
+    private static Quaternion _skateboardSmoothedViewRotation = Quaternion.identity;
+    private const float SkateboardPositionSmoothingSeconds = 0.04f;
+    private const float SkateboardYawSmoothingSeconds = 0.08f;
     private static bool _openXrBoxAimLogged;
     private static bool _openXrCheckoutAimLogged;
     private static bool _openXrCheckoutScanLogged;
     private static bool _openXrCheckoutScanFailureLogged;
+    private const float CheckoutScanHoldDelaySeconds = 0.35f;
+    private const float CheckoutScanRepeatIntervalSeconds = 0.20f;
+    private static float _openXrNextCheckoutScanAt;
+    private static IntPtr _openXrLastCheckoutScanProductPointer;
     private static bool _openXrCheckoutPaymentLogged;
     private static bool _openXrCheckoutPaymentFailureLogged;
     private static bool _openXrCheckoutChangeLogged;
@@ -115,6 +211,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
     private static ShellanderGames.WeaponWheel.SgWeaponWheelInput _toolWheelInput;
     private static bool _toolWheelInputWasEnabled;
     private static bool _openXrToolWheelPressed;
+    private static float _openXrToolWheelPressedAt;
     private static bool _openXrToolWheelOwnsVisibility;
     private static bool _openXrToolWheelHasSelection;
     private static bool _openXrToolWheelLogged;
@@ -166,6 +263,50 @@ public sealed class GameplayVrBinding : MonoBehaviour
         out Vector3 position,
         out Quaternion rotation)
     {
+        if (_localInteraction != null && _localInteraction.InSkateboard &&
+            _openXrSkateboardController != null &&
+            _openXrSkateboardController.CinemachineCameraTarget != null)
+        {
+            Transform skateboardView =
+                _openXrSkateboardController.CinemachineCameraTarget.transform;
+            Vector3 targetPosition = skateboardView.position;
+            Quaternion targetRotation = GetYawOnlyRotation(skateboardView.rotation);
+            if (!_skateboardViewPoseValid)
+            {
+                _skateboardViewPoseValid = true;
+                _skateboardSmoothedViewPosition = targetPosition;
+                _skateboardSmoothedViewRotation = targetRotation;
+            }
+            else
+            {
+                float deltaTime = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
+                float positionAlpha = 1f - Mathf.Exp(
+                    -deltaTime / SkateboardPositionSmoothingSeconds);
+                float rotationAlpha = 1f - Mathf.Exp(
+                    -deltaTime / SkateboardYawSmoothingSeconds);
+                _skateboardSmoothedViewPosition = Vector3.Lerp(
+                    _skateboardSmoothedViewPosition,
+                    targetPosition,
+                    positionAlpha);
+                _skateboardSmoothedViewRotation = Quaternion.Slerp(
+                    _skateboardSmoothedViewRotation,
+                    targetRotation,
+                    rotationAlpha);
+            }
+            position = _skateboardSmoothedViewPosition;
+            rotation = _skateboardSmoothedViewRotation;
+            return true;
+        }
+
+        _skateboardViewPoseValid = false;
+
+        PG.CarController activeVehicle = GetActiveVehicleController();
+        if (TryGetVehicleViewPose(
+                activeVehicle, out position, out rotation))
+        {
+            return true;
+        }
+
         if (_viewBase != null)
         {
             position = _viewBase.position;
@@ -176,6 +317,198 @@ public sealed class GameplayVrBinding : MonoBehaviour
         position = fallbackCamera.transform.position;
         rotation = fallbackCamera.transform.rotation;
         return false;
+    }
+
+    private static bool TryGetVehicleViewPose(
+        PG.CarController vehicle,
+        out Vector3 position,
+        out Quaternion rotation)
+    {
+        position = default;
+        rotation = default;
+        if (vehicle == null)
+        {
+            return false;
+        }
+
+        if (UsesThirdPersonVehicleCamera(vehicle) &&
+            TryGetStableThirdPersonVehiclePose(
+                vehicle, out position, out rotation))
+        {
+            return true;
+        }
+
+        Transform root = vehicle.transform;
+        Transform anchor = vehicle.FirstPersonCameraPos;
+        if (anchor == null)
+        {
+            return false;
+        }
+
+        Vector3 anchorVehicleLocal = root.InverseTransformPoint(anchor.position);
+        bool rootPlaceholder = anchor.name == "FPS" &&
+            anchorVehicleLocal.sqrMagnitude < 0.0025f;
+        if (!rootPlaceholder)
+        {
+            // The SM_Suv pickup's shipped camera marker is 0.808 m behind its
+            // serialized Driver seat. Retain its correct height and lateral
+            // placement, but align it longitudinally with that seat.
+            if (ResolveVehicleCameraKind(vehicle) == VehicleCameraKind.Truck)
+            {
+                anchorVehicleLocal.z = SuvDriverVehicleLocalZ;
+                position = root.TransformPoint(anchorVehicleLocal);
+                rotation = root.rotation;
+            }
+            else
+            {
+                position = anchor.position;
+                rotation = anchor.rotation;
+            }
+            position += root.rotation * GetVehicleViewOffset(vehicle);
+            return true;
+        }
+
+        Transform driverSeat = FindVehicleDescendant(root, "Driver");
+        if (driverSeat == null)
+        {
+            position = anchor.position;
+            rotation = anchor.rotation;
+            return true;
+        }
+
+        Vector3 driverVehicleLocal =
+            root.InverseTransformPoint(driverSeat.position);
+        position = root.TransformPoint(
+            driverVehicleLocal + VehicleDriverSeatEyeOffset);
+        rotation = root.rotation;
+        position += root.rotation * GetVehicleViewOffset(vehicle);
+        return true;
+    }
+
+    private static bool TryGetStableThirdPersonVehiclePose(
+        PG.CarController vehicle,
+        out Vector3 position,
+        out Quaternion rotation)
+    {
+        position = default;
+        rotation = default;
+        PG.CameraController cameraController = vehicle?.CameraController;
+        if (cameraController == null)
+        {
+            return false;
+        }
+
+        Transform root = vehicle.transform;
+        // The stock camera hierarchy is parented to PlayerController and trails
+        // a moving vehicle by several rendered frames. CameraController's target
+        // point and preset-local position remain exact in vehicle-local space,
+        // so reconstruct the third-person pose from those stable values.
+        Vector3 localOffset =
+            cameraController.LocalCameraPos + GetVehicleViewOffset(vehicle);
+        position = cameraController.TargetPoint + root.rotation * localOffset;
+        rotation = root.rotation;
+        return true;
+    }
+
+    private static bool UsesThirdPersonVehicleCamera(PG.CarController vehicle)
+    {
+        if (vehicle == null)
+        {
+            return false;
+        }
+        VehicleCameraKind kind = ResolveVehicleCameraKind(vehicle);
+        if (kind == VehicleCameraKind.Sedan)
+        {
+            return VrSettingsMenu.ConfiguredSedanCameraMode ==
+                VrSettingsMenu.VrVehicleCameraMode.ThirdPerson;
+        }
+        if (kind == VehicleCameraKind.Truck)
+        {
+            return VrSettingsMenu.ConfiguredTruckCameraMode ==
+                VrSettingsMenu.VrVehicleCameraMode.ThirdPerson;
+        }
+        return false;
+    }
+
+    private static Vector3 GetVehicleViewOffset(
+        PG.CarController vehicle)
+    {
+        if (vehicle == null)
+        {
+            return Vector3.zero;
+        }
+        switch (ResolveVehicleCameraKind(vehicle))
+        {
+            case VehicleCameraKind.Sedan:
+                return VrSettingsMenu.ConfiguredSedanCameraOffsetMeters;
+            case VehicleCameraKind.Truck:
+                return VrSettingsMenu.ConfiguredTruckCameraOffsetMeters;
+            case VehicleCameraKind.Scooter:
+                return VrSettingsMenu.ConfiguredScooterCameraOffsetMeters;
+            default:
+                return Vector3.zero;
+        }
+    }
+
+    private static VehicleCameraKind ResolveVehicleCameraKind(
+        PG.CarController vehicle)
+    {
+        IntPtr pointer = vehicle?.Pointer ?? IntPtr.Zero;
+        if (_vehicleCameraKindPointer == pointer)
+        {
+            return _vehicleCameraKind;
+        }
+
+        _vehicleCameraKindPointer = pointer;
+        _vehicleCameraKind = VehicleCameraKind.None;
+        if (vehicle == null)
+        {
+            return _vehicleCameraKind;
+        }
+
+        string name = vehicle.name;
+        if (name.StartsWith("SM_Sedan"))
+        {
+            _vehicleCameraKind = VehicleCameraKind.Sedan;
+        }
+        else if (name.StartsWith("SM_Suv"))
+        {
+            _vehicleCameraKind = VehicleCameraKind.Truck;
+        }
+        else if (name.StartsWith("SM_Scooter"))
+        {
+            _vehicleCameraKind = VehicleCameraKind.Scooter;
+        }
+        return _vehicleCameraKind;
+    }
+
+    private static Quaternion GetYawOnlyRotation(Quaternion rotation)
+    {
+        Vector3 forward = rotation * Vector3.forward;
+        forward.y = 0f;
+        return forward.sqrMagnitude > 0.0001f
+            ? Quaternion.LookRotation(forward.normalized, Vector3.up)
+            : Quaternion.Euler(0f, rotation.eulerAngles.y, 0f);
+    }
+
+    private static Transform FindVehicleDescendant(
+        Transform root,
+        string name)
+    {
+        if (root == null)
+        {
+            return null;
+        }
+
+        Transform[] descendants = root.GetComponentsInChildren<Transform>(true);
+        foreach (Transform descendant in descendants)
+        {
+            if (descendant != null && descendant.name == name)
+            {
+                return descendant;
+            }
+        }
+        return null;
     }
 
     internal static bool ShouldSuppressCameraRotation(FirstPersonController controller)
@@ -887,7 +1220,9 @@ public sealed class GameplayVrBinding : MonoBehaviour
     {
         if (!available)
         {
-            _openXrPausePressed = false;
+            // Preserve the physical edge while another context owns B. If the
+            // bag disappears before release, this held press must not pause.
+            _openXrPausePressed = pressed;
             return;
         }
 
@@ -992,8 +1327,42 @@ public sealed class GameplayVrBinding : MonoBehaviour
 
         if (!pressed)
         {
+            bool invokeTap = _openXrCheckoutOpenClosePressed &&
+                _openXrCheckoutOpenCloseOwnsButton &&
+                available &&
+                Time.unscaledTime - _openXrCheckoutOpenClosePressedAt <
+                    EquipmentHoldThresholdSeconds;
+            CheckoutInteraction tapInteraction =
+                _openXrCheckoutOpenCloseInteraction;
+            Checkout tapTarget = _openXrCheckoutOpenCloseTarget;
             _openXrCheckoutOpenClosePressed = false;
             _openXrCheckoutOpenCloseOwnsButton = false;
+            _openXrCheckoutOpenClosePressedAt = 0f;
+            _openXrCheckoutOpenCloseInteraction = null;
+            _openXrCheckoutOpenCloseTarget = null;
+
+            if (invokeTap && tapInteraction != null)
+            {
+                try
+                {
+                    if (tapTarget != null &&
+                        (tapInteraction.Checkout == null ||
+                         tapInteraction.Checkout.Pointer != tapTarget.Pointer))
+                    {
+                        tapInteraction.SetCheckout(tapTarget);
+                    }
+                    tapInteraction.OnOpenClose();
+                }
+                catch (Exception exception)
+                {
+                    if (!_openXrCheckoutOpenCloseFailureLogged)
+                    {
+                        _openXrCheckoutOpenCloseFailureLogged = true;
+                        Plugin.Logger.LogError(
+                            $"[CheckoutVR] Checkout open/close failed: {exception}");
+                    }
+                }
+            }
             return checkoutContext;
         }
 
@@ -1010,32 +1379,9 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
 
         _openXrCheckoutOpenCloseOwnsButton = true;
-        try
-        {
-            if (aimedCheckout != null &&
-                (checkout.Checkout == null ||
-                 checkout.Checkout.Pointer != aimedCheckout.Pointer))
-            {
-                checkout.SetCheckout(aimedCheckout);
-            }
-            checkout.OnOpenClose();
-            if (!_openXrCheckoutOpenCloseLogged)
-            {
-                _openXrCheckoutOpenCloseLogged = true;
-                Plugin.Logger.LogInfo(
-                    "[CheckoutVR] left-secondary Y invoked the native " +
-                    "checkout open/close action.");
-            }
-        }
-        catch (Exception exception)
-        {
-            if (!_openXrCheckoutOpenCloseFailureLogged)
-            {
-                _openXrCheckoutOpenCloseFailureLogged = true;
-                Plugin.Logger.LogError(
-                    $"[CheckoutVR] Checkout open/close failed: {exception}");
-            }
-        }
+        _openXrCheckoutOpenClosePressedAt = Time.unscaledTime;
+        _openXrCheckoutOpenCloseInteraction = checkout;
+        _openXrCheckoutOpenCloseTarget = aimedCheckout;
 
         return true;
     }
@@ -1078,7 +1424,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
     }
 
-    internal static void SetOpenXrWholesaleButton(
+    internal static void SetOpenXrRightStickButton(
         bool rightStickPressed,
         bool leftStickPressed,
         bool available)
@@ -1089,40 +1435,70 @@ public sealed class GameplayVrBinding : MonoBehaviour
             !rightStickPressed && _openXrWholesaleRightStickPressed;
         _openXrWholesaleRightStickPressed = rightStickPressed;
 
-        if (!available)
-        {
-            // Keep tracking the physical button while the L3+R3 chord owns
-            // input. This prevents the still-held R3 half of a released chord
-            // from being mistaken for a new standalone press.
-            _openXrWholesaleSoloCandidate = false;
-            return;
-        }
-
         if (risingEdge)
         {
-            _openXrWholesaleSoloCandidate = !leftStickPressed;
+            _openXrRightStickPressedAt = Time.unscaledTime;
+            _openXrWholesaleSoloCandidate = available && !leftStickPressed;
+            _openXrMapHoldConsumed = false;
         }
-        if (leftStickPressed)
+
+        if (leftStickPressed || !available)
         {
+            // The L3+R3 menu chord and gameplay menus take priority even when
+            // the map was opened earlier in this same physical press.
             _openXrWholesaleSoloCandidate = false;
+            if (_openXrMapHeldOpen)
+            {
+                CloseOpenXrHeldMap();
+            }
         }
+
+        if (rightStickPressed && available && !leftStickPressed &&
+            _openXrWholesaleSoloCandidate && !_openXrMapHoldConsumed &&
+            Time.unscaledTime - _openXrRightStickPressedAt >= 0.70f)
+        {
+            _openXrMapHoldConsumed = true;
+            try
+            {
+                if (_openXrHeldMap == null)
+                {
+                    _openXrHeldMap = FindObjectOfType<MiniMap>(true);
+                }
+                if (_openXrHeldMap != null &&
+                    _openXrHeldMap.GlobalMapUI != null &&
+                    !_openXrHeldMap.GlobalMapUI.activeSelf)
+                {
+                    _openXrHeldMap.OnMapButtonPressed();
+                    _openXrMapHeldOpen =
+                        _openXrHeldMap.GlobalMapUI.activeSelf;
+                }
+                Plugin.Logger.LogInfo(
+                    $"[MapVR] R3 hold; mapFound={_openXrHeldMap != null}; " +
+                    $"allowed={MiniMap.AllowMapButton}; " +
+                    $"opened={_openXrMapHeldOpen}; " +
+                    $"visible={_openXrHeldMap?.GlobalMapUI?.activeInHierarchy}.");
+            }
+            catch (Exception exception)
+            {
+                Plugin.Logger.LogError($"[MapVR] R3 map hold failed: {exception}");
+            }
+        }
+
         if (!fallingEdge)
         {
             return;
         }
 
-        bool invoke = _openXrWholesaleSoloCandidate;
-        _openXrWholesaleSoloCandidate = false;
-        if (!invoke || _localInteraction == null ||
-            _localInteraction.onWholesaleOffer == null)
+        if (_openXrMapHeldOpen)
         {
-            return;
+            CloseOpenXrHeldMap();
         }
-
-        __Project__.Scripts.WholeSale.WholeSaleManager manager =
-            FindObjectOfType<
-                __Project__.Scripts.WholeSale.WholeSaleManager>(true);
-        if (manager == null || !manager.m_OfferShown)
+        bool invokeWholesale = available &&
+            _openXrWholesaleSoloCandidate && !_openXrMapHoldConsumed;
+        _openXrWholesaleSoloCandidate = false;
+        _openXrMapHoldConsumed = false;
+        if (!invokeWholesale || _localInteraction == null ||
+            _localInteraction.onWholesaleOffer == null)
         {
             return;
         }
@@ -1132,13 +1508,6 @@ public sealed class GameplayVrBinding : MonoBehaviour
             // Mirror PlayerInteraction.OnWholesaleOffer (keyboard P / gamepad
             // right shoulder) through the action already wired by the game.
             _localInteraction.onWholesaleOffer.Invoke();
-            if (!_openXrWholesaleLogged)
-            {
-                _openXrWholesaleLogged = true;
-                Plugin.Logger.LogInfo(
-                    "[WholesaleVR] standalone right-stick click invoked " +
-                    "PlayerInteraction.onWholesaleOffer.");
-            }
         }
         catch (Exception exception)
         {
@@ -1149,6 +1518,636 @@ public sealed class GameplayVrBinding : MonoBehaviour
                     $"[WholesaleVR] Wholesale-offer action failed: {exception}");
             }
         }
+    }
+
+    internal static bool SetOpenXrVehicleControls(
+        float rightTrigger,
+        float leftTrigger,
+        Vector2 leftStick,
+        bool leftSecondaryPressed,
+        bool rightPrimaryPressed,
+        bool leftPrimaryPressed,
+        bool leftGripPressed,
+        bool rightGripPressed,
+        bool rightStickPressed,
+        bool available,
+        out bool ownsLeftSecondary)
+    {
+        // The bridge persists across scene loads and can run before this
+        // component's Update has cleared gameplay references. Do not call a
+        // property on the destroyed PlayerInteraction wrapper after returning
+        // to the main menu. Clear synchronously so the input routes that follow
+        // this one in LateUpdate also see an unbound gameplay state.
+        if (SceneManager.GetActiveScene().buildIndex != GameplaySceneBuildIndex)
+        {
+            ClearBinding();
+            ownsLeftSecondary = false;
+            return false;
+        }
+
+        bool yRising = leftSecondaryPressed && !_openXrVehicleYPressed;
+        bool aRising = rightPrimaryPressed && !_openXrVehicleAPressed;
+        bool rightStickRising =
+            rightStickPressed && !_openXrVehicleRightStickPressed;
+        _openXrVehicleYPressed = leftSecondaryPressed;
+        _openXrVehicleAPressed = rightPrimaryPressed;
+        _openXrVehicleXPressed = leftPrimaryPressed;
+        _openXrVehicleLeftGripPressed = leftGripPressed;
+        _openXrVehicleRightGripPressed = rightGripPressed;
+        _openXrVehicleRightStickPressed = rightStickPressed;
+
+        PlayerInstance player = _localInteraction?.PlayerInstance;
+        VehicleInteraction vehicle = player?.VehicleInteraction;
+        PG.CarController activeController = null;
+        try
+        {
+            activeController = GetActiveVehicleController();
+        }
+        catch (Exception exception)
+        {
+            LogOpenXrVehicleFailure("read active vehicle", exception);
+        }
+        bool active = activeController != null;
+
+        bool skateboardActive = _localInteraction != null &&
+            _localInteraction.InSkateboard;
+        bool aimingAtSkateboard = !active && !skateboardActive && available &&
+            _skateboardInteraction != null &&
+            _skateboardInteraction.m_CurrentSkate != null;
+
+        _openXrSkateboardControlsAvailable = skateboardActive && available;
+        if (aimingAtSkateboard)
+        {
+            _openXrSkateboardController =
+                _skateboardInteraction.m_CurrentSkate;
+        }
+        else if (skateboardActive && _openXrSkateboardController == null &&
+                 _skateboardInteraction != null)
+        {
+            _openXrSkateboardController =
+                _skateboardInteraction.m_CurrentSkate;
+        }
+        UpdateOpenXrSkateboardGestures(
+            leftStick, rightTrigger, leftTrigger);
+
+        if (_openXrSkateboardControlsAvailable && aRising)
+        {
+            try
+            {
+                _openXrSkateboardController?.m_InputActions?.onJump?.Invoke();
+            }
+            catch (Exception exception)
+            {
+                LogOpenXrSkateboardFailure("invoke jump", exception);
+            }
+        }
+
+        // VehicleManager is the authoritative seated-state owner. Keep the
+        // per-player interaction synchronized when its enter subscription did
+        // not populate CarControler, as observed on the purchased bike.
+        if (active && vehicle != null)
+        {
+            try
+            {
+                if (vehicle.CarControler == null)
+                {
+                    vehicle.OnEnterVehicle(activeController);
+                }
+            }
+            catch (Exception exception)
+            {
+                LogOpenXrVehicleFailure(
+                    "synchronize player vehicle reference", exception);
+            }
+        }
+
+        bool aimingAtVehicle = false;
+        if (!active && available && _localInteraction != null)
+        {
+            try
+            {
+                aimingAtVehicle =
+                    _localInteraction.CurrentInteractable?.TryCast<VehicleInteract>() != null;
+            }
+            catch (Exception exception)
+            {
+                LogOpenXrVehicleFailure("identify entry target", exception);
+            }
+        }
+        ownsLeftSecondary = active || aimingAtVehicle || skateboardActive ||
+            aimingAtSkateboard;
+
+        if (!active || !available)
+        {
+            ReleaseOpenXrVehicleOutputs(vehicle);
+            if ((skateboardActive || aimingAtSkateboard) && yRising &&
+                _localInteraction?.onSell != null)
+            {
+                try
+                {
+                    // SkateboardInteraction and SkateboardController both
+                    // subscribe to the game's Sell action. Together they
+                    // perform the native mount/dismount transition.
+                    _localInteraction.onSell.Invoke(false);
+                    if (skateboardActive)
+                    {
+                        _openXrSkateboardController = null;
+                        _openXrSkateboardControlsAvailable = false;
+                        _openXrSkateboardMove = Vector2.zero;
+                        ResetOpenXrSkateboardGestures();
+                    }
+                }
+                catch (Exception exception)
+                {
+                    LogOpenXrVehicleFailure("mount or dismount skateboard", exception);
+                }
+            }
+            else if (aimingAtVehicle && yRising)
+            {
+                try
+                {
+                    // Vehicles deliberately have no instant interaction. Route
+                    // Y through PlayerInteraction's native custom-interaction
+                    // branch, which calls VehicleInteract.CustomInteract and
+                    // retains its multiplayer and availability validation.
+                    _localInteraction.Interact(false, true);
+                }
+                catch (Exception exception)
+                {
+                    LogOpenXrVehicleFailure("enter vehicle", exception);
+                }
+            }
+            return available && (active || skateboardActive);
+        }
+
+        if (_openXrVehicleInteractionPointer != vehicle.Pointer)
+        {
+            _openXrVehicleInteractionPointer = vehicle.Pointer;
+            _openXrVehicleGas = float.NaN;
+            _openXrVehicleBrake = float.NaN;
+            _openXrVehicleSteering = float.NaN;
+            _openXrVehicleHandBrakeApplied = false;
+            _openXrVehicleRefuelApplied = false;
+        }
+
+        try
+        {
+            if (yRising)
+            {
+                ReleaseOpenXrVehicleOutputs(vehicle);
+                vehicle.onExitVehicle?.Invoke();
+                return true;
+            }
+
+            float gas = Mathf.Clamp01(rightTrigger);
+            float brake = Mathf.Clamp01(leftTrigger);
+            float stickSteering = Mathf.Clamp(leftStick.x, -1f, 1f);
+            float steering = ResolveOpenXrVehicleSteering(
+                activeController, stickSteering);
+            if (float.IsNaN(_openXrVehicleGas) ||
+                !Mathf.Approximately(gas, _openXrVehicleGas))
+            {
+                vehicle.onGas?.Invoke(gas);
+                _openXrVehicleGas = gas;
+            }
+            if (float.IsNaN(_openXrVehicleBrake) ||
+                !Mathf.Approximately(brake, _openXrVehicleBrake))
+            {
+                vehicle.onBrake?.Invoke(brake);
+                _openXrVehicleBrake = brake;
+            }
+            if (float.IsNaN(_openXrVehicleSteering) ||
+                !Mathf.Approximately(steering, _openXrVehicleSteering))
+            {
+                vehicle.onSteering?.Invoke(steering);
+                _openXrVehicleSteering = steering;
+                ApplySedanSteeringWheelVisual(steering);
+            }
+
+            bool handBrake = _openXrVehicleAPressed;
+            if (handBrake != _openXrVehicleHandBrakeApplied)
+            {
+                vehicle.onHandBrake?.Invoke(handBrake);
+                _openXrVehicleHandBrakeApplied = handBrake;
+            }
+            bool refuel = _openXrVehicleXPressed;
+            if (refuel != _openXrVehicleRefuelApplied)
+            {
+                vehicle.onRefuel?.Invoke(refuel);
+                _openXrVehicleRefuelApplied = refuel;
+            }
+            if (rightStickRising)
+            {
+                vehicle.onResetVehicle?.Invoke();
+            }
+        }
+        catch (Exception exception)
+        {
+            LogOpenXrVehicleFailure("route controls", exception);
+        }
+        return true;
+    }
+
+    private static float ResolveOpenXrVehicleSteering(
+        PG.CarController vehicle,
+        float stickSteering)
+    {
+        ConfigurePhysicalSteeringVehicle(vehicle);
+
+        if (!_openXrVehicleLeftGripPressed ||
+            !_openXrVehicleRightGripPressed ||
+            _physicalSteeringVehicleRoot == null)
+        {
+            _physicalSteeringGrabActive = false;
+            return stickSteering;
+        }
+
+        if (!D3D11OpenXRBridgeProbe.TryGetControllerGripWorldPosition(
+                0, out Vector3 leftHand) ||
+            !D3D11OpenXRBridgeProbe.TryGetControllerGripWorldPosition(
+                1, out Vector3 rightHand))
+        {
+            _physicalSteeringGrabActive = false;
+            return stickSteering;
+        }
+
+        Vector3 handSpan = _physicalSteeringVehicleRoot.InverseTransformVector(
+            rightHand - leftHand);
+        handSpan = Vector3.ProjectOnPlane(handSpan, _physicalSteeringAxis);
+        if (handSpan.sqrMagnitude <
+            MinimumPhysicalSteeringHandSpan * MinimumPhysicalSteeringHandSpan)
+        {
+            _physicalSteeringGrabActive = false;
+            return stickSteering;
+        }
+
+        handSpan.Normalize();
+        if (!_physicalSteeringGrabActive)
+        {
+            _physicalSteeringGrabActive = true;
+            _physicalSteeringInitialSpan = handSpan;
+            _physicalSteeringInitialValue =
+                float.IsNaN(_openXrVehicleSteering)
+                    ? stickSteering
+                    : _openXrVehicleSteering;
+            return Mathf.Clamp(_physicalSteeringInitialValue, -1f, 1f);
+        }
+
+        float angle = Vector3.SignedAngle(
+            _physicalSteeringInitialSpan,
+            handSpan,
+            _physicalSteeringAxis);
+        float range = angle < 0f
+            ? _physicalSteeringNegativeRangeDegrees
+            : _physicalSteeringPositiveRangeDegrees;
+        return Mathf.Clamp(
+            _physicalSteeringInitialValue + angle / range,
+            -1f,
+            1f);
+    }
+
+    private static void UpdateOpenXrSkateboardGestures(
+        Vector2 leftStick,
+        float rightTrigger,
+        float leftTrigger)
+    {
+        Vector2 fallback = new(
+            Mathf.Clamp(leftStick.x, -1f, 1f),
+            Mathf.Clamp(rightTrigger - leftTrigger, -1f, 1f));
+        _openXrSkateboardMove = _openXrSkateboardControlsAvailable
+            ? fallback
+            : Vector2.zero;
+        SkateboardController skateboard = _openXrSkateboardController;
+        if (!_openXrSkateboardControlsAvailable || skateboard == null)
+        {
+            ResetOpenXrSkateboardGestures();
+            return;
+        }
+
+        if (!VrSettingsMenu.ConfiguredPhysicalSkateboardEnabled)
+        {
+            ResetOpenXrSkateboardGestures();
+            return;
+        }
+
+        if (_skateboardGestureControllerPointer != skateboard.Pointer)
+        {
+            ResetOpenXrSkateboardGestures();
+            _skateboardGestureControllerPointer = skateboard.Pointer;
+            _skateboardGestureRoot = skateboard.transform;
+        }
+
+        if (_skateboardGestureRoot == null)
+        {
+            ResetOpenXrSkateboardGestures();
+            return;
+        }
+        Vector3 boardForward = _skateboardGestureRoot.forward;
+        boardForward.y = 0f;
+        if (boardForward.sqrMagnitude < 0.0001f)
+        {
+            ResetOpenXrSkateboardStroke();
+            return;
+        }
+        boardForward.Normalize();
+
+        if (D3D11OpenXRBridgeProbe.TryGetControllerAimWorldDirection(
+                0, out Vector3 leftAimForward))
+        {
+            leftAimForward.y = 0f;
+            if (leftAimForward.sqrMagnitude >= 0.0001f)
+            {
+                leftAimForward.Normalize();
+                float steeringYaw = Vector3.SignedAngle(
+                    boardForward,
+                    leftAimForward,
+                    Vector3.up);
+                float magnitude = Mathf.Abs(steeringYaw);
+                _openXrSkateboardMove.x = magnitude <=
+                    SkateboardSteeringDeadZoneDegrees
+                    ? 0f
+                    : Mathf.Sign(steeringYaw) * Mathf.Clamp01(
+                        (magnitude - SkateboardSteeringDeadZoneDegrees) /
+                        (SkateboardFullSteeringYawDegrees -
+                         SkateboardSteeringDeadZoneDegrees));
+            }
+        }
+
+        int pushHand = _openXrVehicleLeftGripPressed ==
+            _openXrVehicleRightGripPressed
+            ? -1
+            : (_openXrVehicleLeftGripPressed ? 0 : 1);
+        if (pushHand < 0)
+        {
+            ResetOpenXrSkateboardStroke();
+            return;
+        }
+
+        if (!D3D11OpenXRBridgeProbe.TryGetControllerGripWorldPosition(
+                pushHand, out Vector3 pushPosition))
+        {
+            ResetOpenXrSkateboardStroke();
+            return;
+        }
+
+        Vector3 pushLocalPosition =
+            _skateboardGestureRoot.InverseTransformPoint(pushPosition);
+        if (_skateboardPushHand != pushHand)
+        {
+            _skateboardPushHand = pushHand;
+            _skateboardPreviousPushPosition = pushLocalPosition;
+            _skateboardBackwardStrokeDistance = 0f;
+            _skateboardForwardRecoveryDistance = 0f;
+            _skateboardStrokeTriggered = false;
+            return;
+        }
+
+        Vector3 handMotion =
+            pushLocalPosition - _skateboardPreviousPushPosition;
+        _skateboardPreviousPushPosition = pushLocalPosition;
+        if (handMotion.sqrMagnitude >
+            SkateboardMaximumTrackedFrameMotion *
+            SkateboardMaximumTrackedFrameMotion)
+        {
+            _skateboardBackwardStrokeDistance = 0f;
+            _skateboardForwardRecoveryDistance = 0f;
+            _skateboardStrokeTriggered = false;
+            return;
+        }
+
+        float forwardMotion = handMotion.z;
+        float backwardMotion = -forwardMotion;
+        if (_skateboardStrokeTriggered)
+        {
+            _skateboardForwardRecoveryDistance = Mathf.Max(
+                0f,
+                _skateboardForwardRecoveryDistance + forwardMotion);
+            if (_skateboardForwardRecoveryDistance >=
+                SkateboardForwardRearmMeters)
+            {
+                _skateboardStrokeTriggered = false;
+                _skateboardBackwardStrokeDistance = 0f;
+                _skateboardForwardRecoveryDistance = 0f;
+            }
+        }
+        else
+        {
+            _skateboardBackwardStrokeDistance = Mathf.Max(
+                0f,
+                _skateboardBackwardStrokeDistance + backwardMotion);
+        }
+        float deltaTime = Mathf.Max(Time.unscaledDeltaTime, 0.0001f);
+        float backwardSpeed = backwardMotion / deltaTime;
+        if (!_skateboardStrokeTriggered &&
+            _skateboardBackwardStrokeDistance >=
+                SkateboardMinimumBackwardStrokeMeters &&
+            backwardSpeed >= SkateboardMinimumBackwardStrokeSpeed)
+        {
+            _skateboardStrokeTriggered = true;
+            _skateboardForwardRecoveryDistance = 0f;
+            float nativePushInterval = Mathf.Max(
+                0.1f, skateboard.pushInterval);
+            _skateboardPhysicalDriveUntil = Mathf.Max(
+                _skateboardPhysicalDriveUntil,
+                Time.unscaledTime + nativePushInterval * 2.1f);
+        }
+
+    }
+
+    private static void ResetOpenXrSkateboardStroke()
+    {
+        _skateboardPushHand = -1;
+        _skateboardPreviousPushPosition = Vector3.zero;
+        _skateboardBackwardStrokeDistance = 0f;
+        _skateboardForwardRecoveryDistance = 0f;
+        _skateboardStrokeTriggered = false;
+    }
+
+    private static void ResetOpenXrSkateboardGestures()
+    {
+        ResetOpenXrSkateboardStroke();
+        _skateboardGestureControllerPointer = IntPtr.Zero;
+        _skateboardGestureRoot = null;
+        _skateboardPhysicalDriveUntil = 0f;
+    }
+
+    private static void ConfigurePhysicalSteeringVehicle(
+        PG.CarController vehicle)
+    {
+        IntPtr pointer = vehicle?.Pointer ?? IntPtr.Zero;
+        if (_physicalSteeringVehiclePointer == pointer)
+        {
+            return;
+        }
+
+        RestoreSedanSteeringWheelVisual();
+        _physicalSteeringVehiclePointer = pointer;
+        _physicalSteeringVehicleRoot = vehicle?.transform;
+        _physicalSteeringHandlebar = null;
+        _sedanSteeringWheel = null;
+        _physicalSteeringGrabActive = false;
+        _physicalSteeringInitialSpan = Vector3.zero;
+        _physicalSteeringInitialValue = 0f;
+        _physicalSteeringNegativeRangeDegrees =
+            CarPhysicalSteeringRangeDegrees;
+        _physicalSteeringPositiveRangeDegrees =
+            CarPhysicalSteeringRangeDegrees;
+        _physicalSteeringAxis = Vector3.back;
+        if (vehicle == null || _physicalSteeringVehicleRoot == null)
+        {
+            return;
+        }
+
+        string vehicleName = vehicle.name;
+        if (vehicleName.StartsWith("SM_Sedan"))
+        {
+            _sedanSteeringWheel =
+                _physicalSteeringVehicleRoot.Find("View/SM_steer");
+            if (_sedanSteeringWheel != null)
+            {
+                _sedanSteeringWheelBaseRotation =
+                    _sedanSteeringWheel.localRotation;
+                _physicalSteeringAxis =
+                    _physicalSteeringVehicleRoot.InverseTransformDirection(
+                        _sedanSteeringWheel.TransformDirection(Vector3.up));
+                _physicalSteeringAxis.Normalize();
+            }
+            return;
+        }
+
+        bool scooter = vehicleName.StartsWith("SM_Scooter");
+        bool bicycle = vehicleName.StartsWith("SM_Bicycle");
+        if (!scooter && !bicycle)
+        {
+            return;
+        }
+
+        _physicalSteeringHandlebar =
+            _physicalSteeringVehicleRoot.Find("View/Handlebar");
+        if (_physicalSteeringHandlebar != null &&
+            _physicalSteeringHandlebar.parent != null)
+        {
+            _physicalSteeringAxis =
+                _physicalSteeringVehicleRoot.InverseTransformDirection(
+                    _physicalSteeringHandlebar.parent.up);
+            _physicalSteeringAxis.Normalize();
+        }
+
+        _physicalSteeringNegativeRangeDegrees = scooter
+            ? ScooterPhysicalSteeringRangeDegrees
+            : BicyclePhysicalSteeringNegativeRangeDegrees;
+        _physicalSteeringPositiveRangeDegrees = scooter
+            ? ScooterPhysicalSteeringRangeDegrees
+            : BicyclePhysicalSteeringPositiveRangeDegrees;
+    }
+
+    private static void ApplySedanSteeringWheelVisual(float steering)
+    {
+        if (_sedanSteeringWheel == null)
+        {
+            return;
+        }
+
+        _sedanSteeringWheel.localRotation =
+            _sedanSteeringWheelBaseRotation *
+            Quaternion.AngleAxis(
+                steering * CarPhysicalSteeringRangeDegrees,
+                Vector3.up);
+    }
+
+    private static void RestoreSedanSteeringWheelVisual()
+    {
+        if (_sedanSteeringWheel != null)
+        {
+            _sedanSteeringWheel.localRotation =
+                _sedanSteeringWheelBaseRotation;
+        }
+    }
+
+    private static PG.CarController GetActiveVehicleController()
+    {
+        if (!VehicleManager.HasInstance)
+        {
+            return null;
+        }
+
+        VehicleManager manager = VehicleManager.Instance;
+        if (manager == null || !manager.VehicleInUse)
+        {
+            return null;
+        }
+        return manager.CurrentCarController;
+    }
+
+    private static void ReleaseOpenXrVehicleOutputs(VehicleInteraction vehicle)
+    {
+        if (_openXrVehicleInteractionPointer == IntPtr.Zero &&
+            float.IsNaN(_openXrVehicleGas) &&
+            float.IsNaN(_openXrVehicleBrake) &&
+            float.IsNaN(_openXrVehicleSteering) &&
+            !_openXrVehicleHandBrakeApplied &&
+            !_openXrVehicleRefuelApplied)
+        {
+            return;
+        }
+
+        try
+        {
+            if (vehicle != null)
+            {
+                if (!float.IsNaN(_openXrVehicleGas) &&
+                    !Mathf.Approximately(_openXrVehicleGas, 0f))
+                {
+                    vehicle.onGas?.Invoke(0f);
+                }
+                if (!float.IsNaN(_openXrVehicleBrake) &&
+                    !Mathf.Approximately(_openXrVehicleBrake, 0f))
+                {
+                    vehicle.onBrake?.Invoke(0f);
+                }
+                if (!float.IsNaN(_openXrVehicleSteering) &&
+                    !Mathf.Approximately(_openXrVehicleSteering, 0f))
+                {
+                    vehicle.onSteering?.Invoke(0f);
+                }
+                ApplySedanSteeringWheelVisual(0f);
+                if (_openXrVehicleHandBrakeApplied)
+                {
+                    vehicle.onHandBrake?.Invoke(false);
+                }
+                if (_openXrVehicleRefuelApplied)
+                {
+                    vehicle.onRefuel?.Invoke(false);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            LogOpenXrVehicleFailure("release controls", exception);
+        }
+        finally
+        {
+            _openXrVehicleInteractionPointer = IntPtr.Zero;
+            _openXrVehicleGas = float.NaN;
+            _openXrVehicleBrake = float.NaN;
+            _openXrVehicleSteering = float.NaN;
+            _openXrVehicleHandBrakeApplied = false;
+            _openXrVehicleRefuelApplied = false;
+            _physicalSteeringGrabActive = false;
+        }
+    }
+
+    private static void LogOpenXrVehicleFailure(
+        string action,
+        Exception exception)
+    {
+        if (_openXrVehicleFailureLogged)
+        {
+            return;
+        }
+        _openXrVehicleFailureLogged = true;
+        Plugin.Logger.LogError(
+            $"[VehicleVR] Failed to {action}: {exception}");
     }
 
     internal static void SetOpenXrTakeBackMoney(
@@ -1556,6 +2555,8 @@ public sealed class GameplayVrBinding : MonoBehaviour
             _openXrInteractionPressed = false;
             _openXrEquipmentHoldTarget = null;
             _openXrEquipmentHoldInvoked = false;
+            _openXrNextCheckoutScanAt = 0f;
+            _openXrLastCheckoutScanProductPointer = IntPtr.Zero;
             return;
         }
 
@@ -1574,6 +2575,12 @@ public sealed class GameplayVrBinding : MonoBehaviour
         bool risingEdge = pressed && !_openXrInteractionPressed;
         bool fallingEdge = !pressed && _openXrInteractionPressed;
         _openXrInteractionPressed = pressed;
+        if (risingEdge)
+        {
+            _openXrNextCheckoutScanAt =
+                Time.unscaledTime + CheckoutScanHoldDelaySeconds;
+            _openXrLastCheckoutScanProductPointer = IntPtr.Zero;
+        }
         if (risingEdge && _localInteraction != null)
         {
             IInteractable current = _localInteraction.CurrentInteractable;
@@ -1587,6 +2594,8 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
         if (fallingEdge && _localInteraction != null)
         {
+            _openXrNextCheckoutScanAt = 0f;
+            _openXrLastCheckoutScanProductPointer = IntPtr.Zero;
             if (_openXrEquipmentHoldTarget != null)
             {
                 if (!_openXrEquipmentHoldInvoked)
@@ -1611,6 +2620,21 @@ public sealed class GameplayVrBinding : MonoBehaviour
                     "[InteractionVR] dominant-trigger release mirrored native " +
                     "input cleanup; consumed=false.");
             }
+            return;
+        }
+
+        CheckoutInteraction heldCheckout =
+            _localInteraction == null || _localInteraction.PlayerInstance == null
+                ? null
+                : _localInteraction.PlayerInstance.CheckoutInteraction;
+        if (!risingEdge && pressed && heldCheckout != null &&
+            heldCheckout.Enable && heldCheckout.Checkout != null &&
+            heldCheckout.State == Checkout.State.SCANNING &&
+            Time.unscaledTime >= _openXrNextCheckoutScanAt)
+        {
+            _openXrNextCheckoutScanAt =
+                Time.unscaledTime + CheckoutScanRepeatIntervalSeconds;
+            TryInvokeControllerCheckoutScan(true);
             return;
         }
 
@@ -1668,6 +2692,21 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 return;
             }
 
+            // Paint buckets maintain their own interaction ray and cache the
+            // current wall, rack, or trash bin. Refresh that cache from the
+            // controller immediately before native use so script update order
+            // cannot leave a desktop-camera target in place for this click.
+            PlayerInstance interactionPlayer = _localInteraction.PlayerInstance;
+            __Project__.Scripts.Interaction.BucketInteraction paintBucket =
+                interactionPlayer == null
+                    ? null
+                    : interactionPlayer.BucketInteraction;
+            if (paintBucket != null && paintBucket.Enable &&
+                paintBucket.selectedBucket != null)
+            {
+                paintBucket.CheckForInteraction();
+            }
+
             // When the bag is equipped, refresh its own garbage/bin target
             // immediately before the click. The native component normally does
             // this from its desktop-camera Update loop, which can leave the
@@ -1691,7 +2730,16 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 }
             }
 
+            bool onlineOrderPickup = _onlineOrderPickupTarget;
             _localInteraction.ClickSimulate();
+            if (onlineOrderPickup)
+            {
+                PlayerInstance player = _localInteraction.PlayerInstance;
+                Plugin.Logger.LogInfo(
+                    "[OnlineOrderVR] native Take click sent for placed bag; " +
+                    $"currentObject={player?.PlayerObjectHolder?.CurrentObject?.name}; " +
+                    $"orderEnabled={player?.OnlineOrderInteraction?.Enable}.");
+            }
             if (!_openXrInteractionLogged)
             {
                 _openXrInteractionLogged = true;
@@ -1705,6 +2753,339 @@ public sealed class GameplayVrBinding : MonoBehaviour
             Plugin.Logger.LogError(
                 $"[InteractionVR] Controller click failed: {exception}");
         }
+    }
+
+    internal static bool SetOpenXrOnlineOrderTriggers(
+        float rightTrigger, float leftTrigger, bool available)
+    {
+        PlayerInstance player = _localInteraction?.PlayerInstance;
+        GameObject held = player?.PlayerObjectHolder?.CurrentObject;
+        OrderPaperBag bag = held?.GetComponent<OrderPaperBag>();
+        bool ownsTriggers = bag != null;
+        OnlineOrderInteraction activeOrder = ownsTriggers
+            ? player.OnlineOrderInteraction : null;
+        // After a native drop, CurrentObject can still refer to the bag even
+        // though its online-order interaction has been disabled. The game's
+        // ordinary Take prompt is represented by CurrentInteractable.
+        IInteractable aimedInteractable = _localInteraction?.CurrentInteractable;
+        bool pickupCandidate = ownsTriggers &&
+            (activeOrder == null || !activeOrder.Enable) &&
+            aimedInteractable?.TryCast<OrderPaperBag>() != null;
+        OnlineOrderInteraction order = activeOrder;
+        bool aimValid = D3D11OpenXRBridgeProbe.TryGetRightAimRay(out _);
+        bool rightPressed = _onlineOrderRightTriggerPressed
+            ? rightTrigger > 0.25f
+            : rightTrigger >= 0.75f;
+        bool leftPressed = _onlineOrderLeftTriggerPressed
+            ? leftTrigger > 0.25f
+            : leftTrigger >= 0.75f;
+        bool rightRising = rightPressed && !_onlineOrderRightTriggerPressed;
+        bool leftRising = leftPressed && !_onlineOrderLeftTriggerPressed;
+        if (!rightPressed)
+        {
+            _onlineOrderRightUseSuppressUntilRelease = false;
+        }
+        // A placement press can leave the same bag under the ray. Requiring a
+        // fresh press prevents that held trigger from taking it back at once.
+        _onlineOrderPickupTarget = pickupCandidate && rightRising;
+        _onlineOrderRightTriggerPressed = rightPressed;
+        _onlineOrderLeftTriggerPressed = leftPressed;
+
+        if (_onlineOrderRightTakeTarget != null &&
+            (!rightPressed || !available || !aimValid ||
+             order == null || !order.Enable ||
+             _onlineOrderRightTakeTarget.Pointer != order.Pointer))
+        {
+            try { _onlineOrderRightTakeTarget.OnTake(false); }
+            catch (Exception exception)
+            {
+                Plugin.Logger.LogError($"[OnlineOrderVR] grab release failed: {exception}");
+            }
+            _onlineOrderRightTakeTarget = null;
+        }
+        if (_onlineOrderLeftUseTarget != null &&
+            (!leftPressed || !available || !aimValid ||
+             order == null || !order.Enable ||
+             _onlineOrderLeftUseTarget.Pointer != order.Pointer))
+        {
+            try { _onlineOrderLeftUseTarget.OnUse(false); }
+            catch (Exception exception)
+            {
+                Plugin.Logger.LogError($"[OnlineOrderVR] remove release failed: {exception}");
+            }
+            _onlineOrderLeftUseTarget = null;
+        }
+        if (_onlineOrderRightPlaceTarget != null &&
+            (!rightPressed || !available || !aimValid ||
+             order == null || !order.Enable ||
+             _onlineOrderRightPlaceTarget.Pointer != order.Pointer))
+        {
+            try { _onlineOrderRightPlaceTarget.OnUse(false); }
+            catch (Exception exception)
+            {
+                Plugin.Logger.LogError($"[OnlineOrderVR] place release failed: {exception}");
+            }
+            _onlineOrderRightPlaceTarget = null;
+        }
+
+        if (!ownsTriggers || !available || order == null || !order.Enable ||
+            !aimValid)
+        {
+            if (_onlineOrderPickupTarget && rightRising)
+            {
+                Plugin.Logger.LogInfo(
+                    "[OnlineOrderVR] right trigger released to native Take; " +
+                    "online interaction disabled, aimed target is OrderPaperBag.");
+            }
+            if (ownsTriggers && (rightRising || leftRising))
+            {
+                Plugin.Logger.LogInfo(
+                    $"[OnlineOrderVR] trigger unavailable; " +
+                    $"right={rightRising}; left={leftRising}; " +
+                    $"gameplay={available}; interaction={order != null}; " +
+                    $"enabled={order != null && order.Enable}; aim={aimValid}.");
+            }
+            // Native placement disables OnlineOrderInteraction while the
+            // holder may still reference its bag. Give the ordinary world
+            // interaction path the trigger again for checkout, computers,
+            // switches, the scale, and aimed pickup of the placed bag.
+            return (ownsTriggers && order != null && order.Enable) ||
+                _onlineOrderRightUseSuppressUntilRelease;
+        }
+
+        try
+        {
+            if (rightRising && _onlineOrderLeftUseTarget == null)
+            {
+                order.CheckForInteraction();
+                if (order.m_PlacingMode || order.m_CurrentTrashBin != null)
+                {
+                    bool trashBinTarget = order.m_CurrentTrashBin != null;
+                    order.OnUse(true);
+                    _onlineOrderRightPlaceTarget = order;
+                    // Native use may disable online-order mode immediately.
+                    // Keep this physical press owned until release so it cannot
+                    // become an ordinary Take click in the same gesture.
+                    _onlineOrderRightUseSuppressUntilRelease = true;
+                    Plugin.Logger.LogInfo(trashBinTarget
+                        ? "[OnlineOrderVR] right trigger trash-bin use."
+                        : "[OnlineOrderVR] right trigger place.");
+                }
+                else
+                {
+                    order.OnTake(true);
+                    _onlineOrderRightTakeTarget = order;
+                    Plugin.Logger.LogInfo(
+                        $"[OnlineOrderVR] right trigger grab; " +
+                        $"product={order.m_CurrentProduct != null}; " +
+                        $"slot={order.m_CurrentDisplaySlot != null}.");
+                }
+            }
+            if (leftRising && !order.m_PlacingMode &&
+                _onlineOrderRightTakeTarget == null &&
+                _onlineOrderRightPlaceTarget == null)
+            {
+                order.CheckForInteraction();
+                order.OnUse(true);
+                _onlineOrderLeftUseTarget = order;
+                Plugin.Logger.LogInfo(
+                    $"[OnlineOrderVR] left trigger remove; " +
+                    $"product={order.m_CurrentProduct != null}; " +
+                    $"slot={order.m_CurrentDisplaySlot != null}.");
+            }
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError($"[OnlineOrderVR] trigger action failed: {exception}");
+        }
+        return true;
+    }
+
+    internal static bool IsOpenXrOnlineOrderPickupTarget =>
+        _onlineOrderPickupTarget;
+
+    internal static bool IsOpenXrOnlineOrderButtonContext
+    {
+        get
+        {
+            PlayerInstance player = _localInteraction?.PlayerInstance;
+            bool bagActive = player?.PlayerObjectHolder?.CurrentObject?
+                .GetComponent<OrderPaperBag>() != null &&
+                player.OnlineOrderInteraction != null &&
+                player.OnlineOrderInteraction.Enable;
+            bool heldButtonOwned = _onlineOrderButtonOwnership &&
+                (_onlineOrderXPressed || _onlineOrderYPressed ||
+                 _onlineOrderBPressed || _onlineOrderLeftGripPressed ||
+                 _onlineOrderRightGripPressed);
+            return bagActive || heldButtonOwned;
+        }
+    }
+
+    private static void CloseOpenXrHeldMap()
+    {
+        _openXrMapHeldOpen = false;
+        try
+        {
+            if (_openXrHeldMap != null)
+            {
+                _openXrHeldMap.ShowGlobalMap(false);
+                Plugin.Logger.LogInfo("[MapVR] R3 release closed the map.");
+            }
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError($"[MapVR] Closing held map failed: {exception}");
+        }
+    }
+
+    internal static bool SetOpenXrOnlineOrderButtons(
+        bool xPressed, bool yPressed, bool bPressed,
+        float leftGrip, float rightGrip, bool available)
+    {
+        PlayerInstance player = _localInteraction?.PlayerInstance;
+        bool bagReferenced = player?.PlayerObjectHolder?.CurrentObject?
+            .GetComponent<OrderPaperBag>() != null;
+        OnlineOrderInteraction order = bagReferenced
+            ? player.OnlineOrderInteraction : null;
+        bool bagActive = bagReferenced && order != null && order.Enable;
+        bool canAct = available && bagActive;
+        bool leftPressed = _onlineOrderLeftGripPressed
+            ? leftGrip > 0.25f : leftGrip >= 0.75f;
+        bool rightPressed = _onlineOrderRightGripPressed
+            ? rightGrip > 0.25f : rightGrip >= 0.75f;
+        bool xRising = xPressed && !_onlineOrderXPressed;
+        bool yRising = yPressed && !_onlineOrderYPressed;
+        bool leftRising = leftPressed && !_onlineOrderLeftGripPressed;
+        bool rightRising = rightPressed && !_onlineOrderRightGripPressed;
+        bool bRising = bPressed && !_onlineOrderBPressed;
+        bool yFalling = !yPressed && _onlineOrderYPressed;
+        bool bFalling = !bPressed && _onlineOrderBPressed;
+        bool continuingOwnedPress = _onlineOrderButtonOwnership &&
+            ((xPressed && _onlineOrderXPressed) ||
+             (yPressed && _onlineOrderYPressed) ||
+             (bPressed && _onlineOrderBPressed) ||
+             (leftPressed && _onlineOrderLeftGripPressed) ||
+             (rightPressed && _onlineOrderRightGripPressed));
+
+        try
+        {
+            if (_onlineOrderThrowTarget != null &&
+                (yFalling || !canAct ||
+                 _onlineOrderThrowTarget.Pointer != order.Pointer))
+            {
+                OnlineOrderInteraction target = _onlineOrderThrowTarget;
+                _onlineOrderThrowTarget = null;
+                target.OnThrow(false);
+                float heldSeconds = Time.unscaledTime - _onlineOrderYPressedAt;
+                float holdThreshold = OnlineOrderInteraction.m_HoldingInteractionTime;
+                float boundaryGuard = Mathf.Max(Time.unscaledDeltaTime, 0.05f);
+                if (yFalling && canAct && target.Pointer == order.Pointer &&
+                    holdThreshold > boundaryGuard &&
+                    heldSeconds < holdThreshold - boundaryGuard)
+                {
+                    // A short Y press becomes Drop only after release. A held
+                    // press can therefore never send Drop on its way to Throw All.
+                    order.OnDrop(true);
+                    order.OnDrop(false);
+                    Plugin.Logger.LogInfo(
+                        $"[OnlineOrderVR] Y short press drop; held={heldSeconds:F2}s; " +
+                        $"threshold={holdThreshold:F2}s.");
+                }
+                else if (yFalling)
+                {
+                    Plugin.Logger.LogInfo(
+                        $"[OnlineOrderVR] Y hold released; held={heldSeconds:F2}s; " +
+                        $"threshold={holdThreshold:F2}s; dropSuppressed=true.");
+                }
+            }
+
+            if (_onlineOrderCancelTarget != null &&
+                (!bPressed || !canAct ||
+                 _onlineOrderCancelTarget.Pointer != order.Pointer))
+            {
+                OnlineOrderInteraction target = _onlineOrderCancelTarget;
+                _onlineOrderCancelTarget = null;
+                bool sameActiveOrder = canAct &&
+                    target.Pointer == order.Pointer;
+                float heldSeconds =
+                    Time.unscaledTime - _onlineOrderBPressedAt;
+                float holdThreshold =
+                    OnlineOrderInteraction.m_HoldingInteractionTime;
+                float boundaryGuard =
+                    Mathf.Max(Time.unscaledDeltaTime, 0.05f);
+                target.OnSell(false);
+                if (bFalling && sameActiveOrder &&
+                    holdThreshold > boundaryGuard &&
+                    heldSeconds < holdThreshold - boundaryGuard)
+                {
+                    TryInvokeOpenXrBack();
+                }
+            }
+
+            if (canAct)
+            {
+                if (xRising)
+                {
+                    order.OnClose();
+                    Plugin.Logger.LogInfo("[OnlineOrderVR] X close/tag.");
+                }
+                if (leftRising && !rightPressed)
+                {
+                    order.OnSwap(false);
+                    Plugin.Logger.LogInfo("[OnlineOrderVR] left grip swap previous.");
+                }
+                if (rightRising && !leftPressed)
+                {
+                    order.OnSwap(true);
+                    Plugin.Logger.LogInfo("[OnlineOrderVR] right grip swap next.");
+                }
+                if (bRising)
+                {
+                    _onlineOrderBPressedAt = Time.unscaledTime;
+                    order.OnSell(true);
+                    _onlineOrderCancelTarget = order;
+                }
+                if (yRising)
+                {
+                    _onlineOrderYPressedAt = Time.unscaledTime;
+                    order.OnThrow(true);
+                    _onlineOrderThrowTarget = order;
+                    Plugin.Logger.LogInfo(
+                        $"[OnlineOrderVR] Y throw-all hold started; " +
+                        $"threshold={OnlineOrderInteraction.m_HoldingInteractionTime:F2}s.");
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogError($"[OnlineOrderVR] button action failed: {exception}");
+        }
+
+        _onlineOrderXPressed = xPressed;
+        _onlineOrderYPressed = yPressed;
+        _onlineOrderBPressed = bPressed;
+        _onlineOrderLeftGripPressed = leftPressed;
+        _onlineOrderRightGripPressed = rightPressed;
+        _onlineOrderButtonOwnership = bagActive || continuingOwnedPress;
+        return _onlineOrderButtonOwnership;
+    }
+
+    internal static void LogNativeOnlineOrderAction(
+        OnlineOrderInteraction order, string action, bool down)
+    {
+        PlayerInstance player = _localInteraction?.PlayerInstance;
+        if (order == null || player == null ||
+            order.m_PlayerInstance == null ||
+            order.m_PlayerInstance.Pointer != player.Pointer ||
+            player.PlayerObjectHolder?.CurrentObject?.GetComponent<OrderPaperBag>() == null)
+        {
+            return;
+        }
+
+        Plugin.Logger.LogInfo(
+            $"[OnlineOrderInput] nativeAction={action}; down={down}; " +
+            $"enabled={order.Enable}; product={order.m_CurrentProduct != null}; " +
+            $"placing={order.m_PlacingMode}.");
     }
 
     private static bool IsMovableEquipment(IInteractable interactable)
@@ -1890,7 +3271,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
         }
     }
 
-    private static bool TryInvokeControllerCheckoutScan()
+    private static bool TryInvokeControllerCheckoutScan(bool repeatedHold = false)
     {
         PlayerInstance player =
             _localInteraction == null ? null : _localInteraction.PlayerInstance;
@@ -2078,8 +3459,15 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 return true;
             }
 
+            if (repeatedHold &&
+                product.Pointer == _openXrLastCheckoutScanProductPointer)
+            {
+                return true;
+            }
+
             checkout.m_CurrentProduct = product;
             product.Scan();
+            _openXrLastCheckoutScanProductPointer = product.Pointer;
             if (!_openXrCheckoutScanLogged)
             {
                 _openXrCheckoutScanLogged = true;
@@ -2377,19 +3765,28 @@ public sealed class GameplayVrBinding : MonoBehaviour
         Vector2 selection,
         bool available)
     {
-        bool risingEdge = pressed && !_openXrToolWheelPressed;
-        bool fallingEdge = !pressed && _openXrToolWheelPressed;
-        _openXrToolWheelPressed = available && pressed;
+        bool effectivePressed = available && pressed;
+        bool risingEdge = effectivePressed && !_openXrToolWheelPressed;
+        bool fallingEdge = !effectivePressed && _openXrToolWheelPressed;
+        _openXrToolWheelPressed = effectivePressed;
+        if (risingEdge)
+        {
+            _openXrToolWheelPressedAt = Time.unscaledTime;
+        }
 
         try
         {
             if (!available)
             {
                 CloseOpenXrToolWheel(false);
+                _openXrToolWheelPressedAt = 0f;
                 return;
             }
 
-            if (risingEdge)
+            bool holdReached = effectivePressed &&
+                Time.unscaledTime - _openXrToolWheelPressedAt >=
+                    EquipmentHoldThresholdSeconds;
+            if (holdReached && !_openXrToolWheelOwnsVisibility)
             {
                 _toolWheelController ??=
                     FindObjectOfType<__Project__.Scripts.UI.WeaponWheelController>(true);
@@ -2448,6 +3845,11 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 {
                     CloseOpenXrToolWheel(true);
                 }
+            }
+
+            if (fallingEdge)
+            {
+                _openXrToolWheelPressedAt = 0f;
             }
         }
         catch (Exception exception)
@@ -2577,6 +3979,51 @@ public sealed class GameplayVrBinding : MonoBehaviour
         return true;
     }
 
+    internal static bool TryBeginOnlineOrderRay(
+        OnlineOrderInteraction interaction,
+        out TrashbagRayOverride state)
+    {
+        state = default;
+        PlayerInstance player = _localInteraction?.PlayerInstance;
+        if (interaction == null || player == null ||
+            player.OnlineOrderInteraction == null ||
+            interaction.Pointer != player.OnlineOrderInteraction.Pointer ||
+            player.PlayerObjectHolder?.CurrentObject?.GetComponent<OrderPaperBag>() == null ||
+            !D3D11OpenXRBridgeProbe.TryGetRightAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        var cameras = new System.Collections.Generic.List<Camera>(2);
+        var positions = new System.Collections.Generic.List<Vector3>(2);
+        var rotations = new System.Collections.Generic.List<Quaternion>(2);
+        Quaternion aimRotation = Quaternion.LookRotation(ray.direction, Vector3.up);
+        Camera[] sources = { interaction.m_MainCamera, interaction.m_ToolCamera };
+        foreach (Camera camera in sources)
+        {
+            if (camera == null || cameras.Contains(camera))
+            {
+                continue;
+            }
+            cameras.Add(camera);
+            positions.Add(camera.transform.position);
+            rotations.Add(camera.transform.rotation);
+            camera.transform.SetPositionAndRotation(ray.origin, aimRotation);
+        }
+        interaction.m_Ray = ray;
+        state = new TrashbagRayOverride(
+            cameras.ToArray(), positions.ToArray(), rotations.ToArray(),
+            cameras.Count > 0);
+        if (!_openXrOnlineOrderAimLogged)
+        {
+            _openXrOnlineOrderAimLogged = true;
+            Plugin.Logger.LogInfo(
+                $"[OnlineOrderVR] native product ray redirected through " +
+                $"right-controller aim; cameras={cameras.Count}.");
+        }
+        return true;
+    }
+
     internal static bool TryBeginMopInteractionRay(
         MopInteraction interaction,
         out ControllerRayOverride state)
@@ -2681,6 +4128,118 @@ public sealed class GameplayVrBinding : MonoBehaviour
                 "redirected through the dominant-controller aim pose.");
         }
         return true;
+    }
+
+    internal static bool TryBeginPaintBucketInteractionRay(
+        __Project__.Scripts.Interaction.BucketInteraction interaction,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        PlayerInstance player = _localInteraction?.PlayerInstance;
+        if (interaction == null || player == null ||
+            player.BucketInteraction == null ||
+            interaction.Pointer != player.BucketInteraction.Pointer ||
+            !interaction.Enable || interaction.selectedBucket == null ||
+            interaction.m_MainCamera == null ||
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        Camera camera = interaction.m_MainCamera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
+        interaction.m_Ray = ray;
+
+        return true;
+    }
+
+    internal static bool TryBeginSkateboardInteractionRay(
+        SkateboardInteraction interaction,
+        out ControllerRayOverride state)
+    {
+        state = default;
+        if (interaction == null || _skateboardInteraction == null ||
+            interaction.Pointer != _skateboardInteraction.Pointer ||
+            interaction.m_MainCamera == null ||
+            !D3D11OpenXRBridgeProbe.TryGetDominantAimRay(out Ray ray))
+        {
+            return false;
+        }
+
+        Camera camera = interaction.m_MainCamera;
+        state = new ControllerRayOverride(
+            camera,
+            camera.transform.position,
+            camera.transform.rotation,
+            true);
+        camera.transform.SetPositionAndRotation(
+            ray.origin,
+            Quaternion.LookRotation(ray.direction, Vector3.up));
+        interaction.m_Ray = ray;
+
+        return true;
+    }
+
+    internal static bool TryBeginSkateboardControls(
+        SkateboardController skateboard,
+        out SkateboardMoveOverride state)
+    {
+        state = default;
+        if (!_openXrSkateboardControlsAvailable || skateboard == null ||
+            _openXrSkateboardController == null ||
+            skateboard.Pointer != _openXrSkateboardController.Pointer ||
+            skateboard.m_InputActions == null)
+        {
+            return false;
+        }
+
+        InputActions input = skateboard.m_InputActions;
+        state = new SkateboardMoveOverride(
+            input,
+            input.Move,
+            input.m_AnalogMovement,
+            true);
+        Vector2 move = _openXrSkateboardMove;
+        if (move.y >= 0f &&
+            Time.unscaledTime < _skateboardPhysicalDriveUntil)
+        {
+            move.y = 1f;
+        }
+        input.MoveInput(move);
+        input.m_AnalogMovement = true;
+
+        return true;
+    }
+
+    internal static void EndSkateboardControls(SkateboardMoveOverride state)
+    {
+        if (!state.Applied || state.Input == null)
+        {
+            return;
+        }
+
+        state.Input.MoveInput(state.OriginalMove);
+        state.Input.m_AnalogMovement = state.OriginalAnalogMovement;
+    }
+
+    private static void LogOpenXrSkateboardFailure(
+        string action,
+        Exception exception)
+    {
+        if (_openXrSkateboardFailureLogged)
+        {
+            return;
+        }
+        _openXrSkateboardFailureLogged = true;
+        Plugin.Logger.LogError(
+            $"[VehicleVR] Failed to {action} for skateboard: {exception}");
     }
 
     internal static void EndTrashbagRay(TrashbagRayOverride state)
@@ -2840,6 +4399,26 @@ public sealed class GameplayVrBinding : MonoBehaviour
         public Camera Camera { get; }
         public Vector3 OriginalPosition { get; }
         public Quaternion OriginalRotation { get; }
+        public bool Applied { get; }
+    }
+
+    internal readonly struct SkateboardMoveOverride
+    {
+        public SkateboardMoveOverride(
+            InputActions input,
+            Vector2 originalMove,
+            bool originalAnalogMovement,
+            bool applied)
+        {
+            Input = input;
+            OriginalMove = originalMove;
+            OriginalAnalogMovement = originalAnalogMovement;
+            Applied = applied;
+        }
+
+        public InputActions Input { get; }
+        public Vector2 OriginalMove { get; }
+        public bool OriginalAnalogMovement { get; }
         public bool Applied { get; }
     }
 
@@ -3005,6 +4584,8 @@ public sealed class GameplayVrBinding : MonoBehaviour
 
             _localController = controller;
             _localInteraction = localPlayer.PlayerInteraction;
+            _skateboardInteraction =
+                localPlayer.GetComponent<SkateboardInteraction>();
             _toolWheelController =
                 FindObjectOfType<__Project__.Scripts.UI.WeaponWheelController>(true);
             _viewBase = cameraTarget.transform;
@@ -3027,13 +4608,49 @@ public sealed class GameplayVrBinding : MonoBehaviour
 
     private static void ClearBinding()
     {
-        if (_localController == null && _viewBase == null)
+        // Unity's overloaded null comparison reports scene-destroyed objects as
+        // null while their IL2CPP managed wrappers still remain referenced. Use
+        // managed-reference checks here so leaving gameplay cannot return before
+        // the stale PlayerInteraction wrapper and all input ownership are cleared.
+        if (_localController is null &&
+            _localInteraction is null &&
+            _viewBase is null)
         {
             return;
         }
 
+        try { _onlineOrderRightTakeTarget?.OnTake(false); }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogWarning($"[OnlineOrderVR] grab release on unbind failed: {exception.Message}");
+        }
+        try { _onlineOrderRightPlaceTarget?.OnUse(false); }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogWarning($"[OnlineOrderVR] place/bin release on unbind failed: {exception.Message}");
+        }
+        try { _onlineOrderLeftUseTarget?.OnUse(false); }
+        catch (Exception exception)
+        {
+            Plugin.Logger.LogWarning($"[OnlineOrderVR] remove release on unbind failed: {exception.Message}");
+        }
+        // The gameplay scene has already unloaded here. Its IL2CPP component
+        // wrappers can remain managed references while their native objects are
+        // destroyed, so PlayerInteraction.PlayerInstance is no longer safe to
+        // read. The vehicle and its callbacks were destroyed with the scene;
+        // reset only the mod's cached output state.
+        ReleaseOpenXrVehicleOutputs(null);
+        _onlineOrderRightTakeTarget = null;
+        _onlineOrderRightPlaceTarget = null;
+        _onlineOrderLeftUseTarget = null;
+        _onlineOrderRightUseSuppressUntilRelease = false;
+        _onlineOrderRightTriggerPressed = false;
+        _onlineOrderLeftTriggerPressed = false;
+        _openXrOnlineOrderAimLogged = false;
+
         _localController = null;
         _localInteraction = null;
+        _skateboardInteraction = null;
         _viewBase = null;
         _suppressionObserved = false;
         _openXrMove = Vector2.zero;
@@ -3048,7 +4665,9 @@ public sealed class GameplayVrBinding : MonoBehaviour
         _openXrCheckoutApproveFailureLogged = false;
         _openXrCheckoutOpenClosePressed = false;
         _openXrCheckoutOpenCloseOwnsButton = false;
-        _openXrCheckoutOpenCloseLogged = false;
+        _openXrCheckoutOpenClosePressedAt = 0f;
+        _openXrCheckoutOpenCloseInteraction = null;
+        _openXrCheckoutOpenCloseTarget = null;
         _openXrCheckoutOpenCloseFailureLogged = false;
         _openXrDropPressed = false;
         _openXrDropLogged = false;
@@ -3110,12 +4729,39 @@ public sealed class GameplayVrBinding : MonoBehaviour
         _openXrCrateAimLogged = false;
         _openXrWholesaleRightStickPressed = false;
         _openXrWholesaleSoloCandidate = false;
-        _openXrWholesaleLogged = false;
         _openXrWholesaleFailureLogged = false;
+        _openXrVehicleYPressed = false;
+        _openXrVehicleAPressed = false;
+        _openXrVehicleXPressed = false;
+        _openXrVehicleLeftGripPressed = false;
+        _openXrVehicleRightGripPressed = false;
+        _openXrVehicleRightStickPressed = false;
+        _openXrVehicleFailureLogged = false;
+        RestoreSedanSteeringWheelVisual();
+        _physicalSteeringVehiclePointer = IntPtr.Zero;
+        _physicalSteeringVehicleRoot = null;
+        _physicalSteeringHandlebar = null;
+        _sedanSteeringWheel = null;
+        _physicalSteeringGrabActive = false;
+        _physicalSteeringInitialSpan = Vector3.zero;
+        _physicalSteeringAxis = Vector3.zero;
+        _physicalSteeringInitialValue = 0f;
+        _openXrSkateboardMove = Vector2.zero;
+        _openXrSkateboardControlsAvailable = false;
+        _openXrSkateboardFailureLogged = false;
+        _openXrSkateboardController = null;
+        ResetOpenXrSkateboardGestures();
+        _skateboardViewPoseValid = false;
+        _skateboardSmoothedViewPosition = Vector3.zero;
+        _skateboardSmoothedViewRotation = Quaternion.identity;
+        _vehicleCameraKindPointer = IntPtr.Zero;
+        _vehicleCameraKind = VehicleCameraKind.None;
         _openXrBoxAimLogged = false;
         _openXrCheckoutAimLogged = false;
         _openXrCheckoutScanLogged = false;
         _openXrCheckoutScanFailureLogged = false;
+        _openXrNextCheckoutScanAt = 0f;
+        _openXrLastCheckoutScanProductPointer = IntPtr.Zero;
         _openXrCheckoutPaymentLogged = false;
         _openXrCheckoutPaymentFailureLogged = false;
         _openXrCheckoutChangeLogged = false;
@@ -3124,6 +4770,7 @@ public sealed class GameplayVrBinding : MonoBehaviour
         _toolWheelInput = null;
         _toolWheelInputWasEnabled = false;
         _openXrToolWheelPressed = false;
+        _openXrToolWheelPressedAt = 0f;
         _openXrToolWheelHasSelection = false;
         _openXrToolWheelLogged = false;
         _openXrToolWheelFailureLogged = false;
@@ -3395,6 +5042,88 @@ internal static class BoxInteractionRayPatch
     }
 }
 
+[HarmonyPatch(typeof(OnlineOrderInteraction), nameof(OnlineOrderInteraction.OnUse))]
+internal static class OnlineOrderUseRayPatch
+{
+    private static void Prefix(
+        OnlineOrderInteraction __instance, bool __0,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginOnlineOrderRay(__instance, out __state);
+        GameplayVrBinding.LogNativeOnlineOrderAction(__instance, "use", __0);
+    }
+
+    private static void Postfix(GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(OnlineOrderInteraction), nameof(OnlineOrderInteraction.OnTake))]
+internal static class OnlineOrderTakeRayPatch
+{
+    private static void Prefix(
+        OnlineOrderInteraction __instance, bool __0,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginOnlineOrderRay(__instance, out __state);
+        GameplayVrBinding.LogNativeOnlineOrderAction(__instance, "take", __0);
+    }
+
+    private static void Postfix(GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(OnlineOrderInteraction), nameof(OnlineOrderInteraction.CheckForInteraction))]
+internal static class OnlineOrderCheckRayPatch
+{
+    private static void Prefix(
+        OnlineOrderInteraction __instance,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginOnlineOrderRay(__instance, out __state);
+    }
+
+    private static void Postfix(GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(OnlineOrderInteraction), nameof(OnlineOrderInteraction.CheckForPlacingItem))]
+internal static class OnlineOrderPlaceRayPatch
+{
+    private static void Prefix(
+        OnlineOrderInteraction __instance,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginOnlineOrderRay(__instance, out __state);
+    }
+
+    private static void Postfix(GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(OnlineOrderInteraction), nameof(OnlineOrderInteraction.CheckForTakingItem))]
+internal static class OnlineOrderTakeItemRayPatch
+{
+    private static void Prefix(
+        OnlineOrderInteraction __instance,
+        out GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginOnlineOrderRay(__instance, out __state);
+    }
+
+    private static void Postfix(GameplayVrBinding.TrashbagRayOverride __state)
+    {
+        GameplayVrBinding.EndTrashbagRay(__state);
+    }
+}
+
 [HarmonyPatch(typeof(TrashbagInteraction), "CheckForInteraction")]
 internal static class TrashbagInteractionRayPatch
 {
@@ -3420,6 +5149,26 @@ internal static class MopInteractionRayPatch
         out GameplayVrBinding.ControllerRayOverride __state)
     {
         GameplayVrBinding.TryBeginMopInteractionRay(__instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(
+    typeof(__Project__.Scripts.Interaction.BucketInteraction),
+    nameof(__Project__.Scripts.Interaction.BucketInteraction.CheckForInteraction))]
+internal static class PaintBucketInteractionRayPatch
+{
+    private static void Prefix(
+        __Project__.Scripts.Interaction.BucketInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginPaintBucketInteractionRay(
+            __instance, out __state);
     }
 
     private static void Postfix(
@@ -3460,6 +5209,42 @@ internal static class ScannerInteractionRayPatch
         GameplayVrBinding.ControllerRayOverride __state)
     {
         GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(SkateboardInteraction), "CheckForInteraction")]
+internal static class SkateboardInteractionRayPatch
+{
+    private static void Prefix(
+        SkateboardInteraction __instance,
+        out GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.TryBeginSkateboardInteractionRay(
+            __instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.ControllerRayOverride __state)
+    {
+        GameplayVrBinding.EndControllerRay(__state);
+    }
+}
+
+[HarmonyPatch(typeof(SkateboardController), "FixedUpdate")]
+internal static class SkateboardControllerInputPatch
+{
+    private static void Prefix(
+        SkateboardController __instance,
+        out GameplayVrBinding.SkateboardMoveOverride __state)
+    {
+        GameplayVrBinding.TryBeginSkateboardControls(
+            __instance, out __state);
+    }
+
+    private static void Postfix(
+        GameplayVrBinding.SkateboardMoveOverride __state)
+    {
+        GameplayVrBinding.EndSkateboardControls(__state);
     }
 }
 

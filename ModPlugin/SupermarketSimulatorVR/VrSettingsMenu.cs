@@ -47,6 +47,12 @@ public sealed class VrSettingsMenu : MonoBehaviour
         Right = 1
     }
 
+    internal enum VrVehicleCameraMode
+    {
+        FirstPerson = 0,
+        ThirdPerson = 1
+    }
+
     internal readonly struct InputResult
     {
         internal InputResult(bool menuOpen, bool finishDayRequested)
@@ -158,6 +164,18 @@ public sealed class VrSettingsMenu : MonoBehaviour
     private ConfigEntry<int> _heightOffsetConfig;
     private ConfigEntry<string> _movementConfig;
     private ConfigEntry<string> _dominantHandConfig;
+    private ConfigEntry<string> _sedanCameraModeConfig;
+    private ConfigEntry<int> _sedanCameraXConfig;
+    private ConfigEntry<int> _sedanCameraYConfig;
+    private ConfigEntry<int> _sedanCameraZConfig;
+    private ConfigEntry<string> _truckCameraModeConfig;
+    private ConfigEntry<int> _truckCameraXConfig;
+    private ConfigEntry<int> _truckCameraYConfig;
+    private ConfigEntry<int> _truckCameraZConfig;
+    private ConfigEntry<int> _scooterCameraXConfig;
+    private ConfigEntry<int> _scooterCameraYConfig;
+    private ConfigEntry<int> _scooterCameraZConfig;
+    private ConfigEntry<bool> _physicalSkateboardConfig;
     private MenuOption _currentResolutionOption;
     private MenuOption _resolutionScaleOption;
     private MenuOption _resolutionPresetOption;
@@ -176,9 +194,22 @@ public sealed class VrSettingsMenu : MonoBehaviour
     private MenuOption _heightOffsetOption;
     private MenuOption _movementOption;
     private MenuOption _dominantHandOption;
+    private MenuOption _sedanCameraModeOption;
+    private MenuOption _sedanCameraXOption;
+    private MenuOption _sedanCameraYOption;
+    private MenuOption _sedanCameraZOption;
+    private MenuOption _truckCameraModeOption;
+    private MenuOption _truckCameraXOption;
+    private MenuOption _truckCameraYOption;
+    private MenuOption _truckCameraZOption;
+    private MenuOption _scooterCameraXOption;
+    private MenuOption _scooterCameraYOption;
+    private MenuOption _scooterCameraZOption;
+    private MenuOption _physicalSkateboardOption;
     private MenuOption _pictureResetOption;
     private MenuOption _controlsResetOption;
     private MenuOption _uiResetOption;
+    private MenuOption _vehicleResetOption;
     private int _activeEyeWidth = BaseEyeWidth;
     private int _activeEyeHeight = BaseEyeHeight;
     private int _activeUiWidth = BaseUiWidth;
@@ -234,6 +265,32 @@ public sealed class VrSettingsMenu : MonoBehaviour
         VrDominantHand.Right;
     internal static VrAntiAliasingMode ConfiguredAntiAliasing { get; private set; } =
         VrAntiAliasingMode.Off;
+    internal static VrVehicleCameraMode ConfiguredSedanCameraMode { get; private set; } =
+        VrVehicleCameraMode.FirstPerson;
+    internal static int ConfiguredSedanCameraXCentimeters { get; private set; } = 6;
+    internal static int ConfiguredSedanCameraYCentimeters { get; private set; } = 15;
+    internal static int ConfiguredSedanCameraZCentimeters { get; private set; } = -36;
+    internal static VrVehicleCameraMode ConfiguredTruckCameraMode { get; private set; } =
+        VrVehicleCameraMode.FirstPerson;
+    internal static int ConfiguredTruckCameraXCentimeters { get; private set; } = -3;
+    internal static int ConfiguredTruckCameraYCentimeters { get; private set; } = 34;
+    internal static int ConfiguredTruckCameraZCentimeters { get; private set; } = -10;
+    internal static int ConfiguredScooterCameraXCentimeters { get; private set; }
+    internal static int ConfiguredScooterCameraYCentimeters { get; private set; }
+    internal static int ConfiguredScooterCameraZCentimeters { get; private set; }
+    internal static bool ConfiguredPhysicalSkateboardEnabled { get; private set; } = true;
+    internal static Vector3 ConfiguredSedanCameraOffsetMeters => new(
+        ConfiguredSedanCameraXCentimeters / 100f,
+        ConfiguredSedanCameraYCentimeters / 100f,
+        ConfiguredSedanCameraZCentimeters / 100f);
+    internal static Vector3 ConfiguredTruckCameraOffsetMeters => new(
+        ConfiguredTruckCameraXCentimeters / 100f,
+        ConfiguredTruckCameraYCentimeters / 100f,
+        ConfiguredTruckCameraZCentimeters / 100f);
+    internal static Vector3 ConfiguredScooterCameraOffsetMeters => new(
+        ConfiguredScooterCameraXCentimeters / 100f,
+        ConfiguredScooterCameraYCentimeters / 100f,
+        ConfiguredScooterCameraZCentimeters / 100f);
 
     internal static void SetRuntimeEyeSizeLimits(
         int recommendedWidth, int recommendedHeight, int maxWidth, int maxHeight)
@@ -420,11 +477,95 @@ public sealed class VrSettingsMenu : MonoBehaviour
             "Right",
             "Controller that owns the selectable laser and interaction trigger. Applied live.");
         ConfiguredDominantHand = ParseDominantHand(_dominantHandConfig.Value);
+        _sedanCameraModeConfig = Plugin.Configuration.Bind(
+            "Vehicles",
+            "SedanCameraMode",
+            "First Person",
+            "VR camera mode used while driving the sedan. Applied live.");
+        ConfiguredSedanCameraMode = ParseVehicleCameraMode(
+            _sedanCameraModeConfig.Value);
+        _sedanCameraXConfig = BindVehicleOffset(
+            "SedanCameraXCentimeters", 6,
+            "Sedan camera left/right offset in centimeters. Applied live.");
+        ConfiguredSedanCameraXCentimeters = ClampVehicleOffset(
+            _sedanCameraXConfig.Value);
+        _sedanCameraYConfig = BindVehicleOffset(
+            "SedanCameraYCentimeters", 15,
+            "Sedan camera height offset in centimeters. Applied live.");
+        ConfiguredSedanCameraYCentimeters = ClampVehicleOffset(
+            _sedanCameraYConfig.Value);
+        _sedanCameraZConfig = BindVehicleOffset(
+            "SedanCameraZCentimeters", -36,
+            "Sedan camera forward/back offset in centimeters. Applied live.");
+        ConfiguredSedanCameraZCentimeters = ClampVehicleOffset(
+            _sedanCameraZConfig.Value);
+        _truckCameraModeConfig = Plugin.Configuration.Bind(
+            "Vehicles",
+            "TruckCameraMode",
+            "First Person",
+            "VR camera mode used while driving the pickup truck. Applied live.");
+        ConfiguredTruckCameraMode = ParseVehicleCameraMode(
+            _truckCameraModeConfig.Value);
+        _truckCameraXConfig = BindVehicleOffset(
+            "TruckCameraXCentimeters", -3,
+            "Truck camera left/right offset in centimeters. Applied live.");
+        ConfiguredTruckCameraXCentimeters = ClampVehicleOffset(
+            _truckCameraXConfig.Value);
+        _truckCameraYConfig = BindVehicleOffset(
+            "TruckCameraYCentimeters", 34,
+            "Truck camera height offset in centimeters. Applied live.");
+        ConfiguredTruckCameraYCentimeters = ClampVehicleOffset(
+            _truckCameraYConfig.Value);
+        _truckCameraZConfig = BindVehicleOffset(
+            "TruckCameraZCentimeters", -10,
+            "Truck camera forward/back offset in centimeters. Applied live.");
+        ConfiguredTruckCameraZCentimeters = ClampVehicleOffset(
+            _truckCameraZConfig.Value);
+        _scooterCameraXConfig = BindVehicleOffset(
+            "ScooterCameraXCentimeters", 0,
+            "Scooter camera left/right offset in centimeters. Applied live.");
+        ConfiguredScooterCameraXCentimeters = ClampVehicleOffset(
+            _scooterCameraXConfig.Value);
+        _scooterCameraYConfig = BindVehicleOffset(
+            "ScooterCameraYCentimeters", 0,
+            "Scooter camera height offset in centimeters. Applied live.");
+        ConfiguredScooterCameraYCentimeters = ClampVehicleOffset(
+            _scooterCameraYConfig.Value);
+        _scooterCameraZConfig = BindVehicleOffset(
+            "ScooterCameraZCentimeters", 0,
+            "Scooter camera forward/back offset in centimeters. Applied live.");
+        ConfiguredScooterCameraZCentimeters = ClampVehicleOffset(
+            _scooterCameraZConfig.Value);
+        _physicalSkateboardConfig = Plugin.Configuration.Bind(
+            "Vehicles",
+            "PhysicalSkateboard",
+            true,
+            "Use controller pointing and grip-pump gestures while riding the skateboard. Applied live.");
+        ConfiguredPhysicalSkateboardEnabled = _physicalSkateboardConfig.Value;
         _activeEyeWidth = ConfiguredEyeWidth;
         _activeEyeHeight = ConfiguredEyeHeight;
         BuildModel();
         BuildVisuals();
         SetOpen(false, Vector3.zero, Quaternion.identity);
+    }
+
+    private static ConfigEntry<int> BindVehicleOffset(
+        string key,
+        int defaultValue,
+        string description)
+    {
+        return Plugin.Configuration.Bind(
+            "Vehicles",
+            key,
+            defaultValue,
+            new ConfigDescription(
+                description,
+                new AcceptableValueRange<int>(-100, 100)));
+    }
+
+    private static int ClampVehicleOffset(int centimeters)
+    {
+        return Mathf.Clamp(centimeters, -100, 100);
     }
 
     private void BuildModel()
@@ -592,6 +733,52 @@ public sealed class VrSettingsMenu : MonoBehaviour
         ui.Options.Add(_uiDistanceOption);
         _uiResetOption = Action("Reset UI Settings");
         ui.Options.Add(_uiResetOption);
+
+        MenuCategory vehicles = AddCategory("VEHICLES");
+        _physicalSkateboardOption = Checkbox(
+            "Physical Skateboard", ConfiguredPhysicalSkateboardEnabled);
+        vehicles.Options.Add(_physicalSkateboardOption);
+        _sedanCameraModeOption = Choice(
+            "Sedan Camera",
+            (int)ConfiguredSedanCameraMode,
+            "First Person",
+            "Third Person");
+        vehicles.Options.Add(_sedanCameraModeOption);
+        _sedanCameraXOption = VehicleOffsetSlider(
+            "Sedan Left / Right", ConfiguredSedanCameraXCentimeters, 6f);
+        vehicles.Options.Add(_sedanCameraXOption);
+        _sedanCameraYOption = VehicleOffsetSlider(
+            "Sedan Height", ConfiguredSedanCameraYCentimeters, 15f);
+        vehicles.Options.Add(_sedanCameraYOption);
+        _sedanCameraZOption = VehicleOffsetSlider(
+            "Sedan Forward / Back", ConfiguredSedanCameraZCentimeters, -36f);
+        vehicles.Options.Add(_sedanCameraZOption);
+        _truckCameraModeOption = Choice(
+            "Truck Camera",
+            (int)ConfiguredTruckCameraMode,
+            "First Person",
+            "Third Person");
+        vehicles.Options.Add(_truckCameraModeOption);
+        _truckCameraXOption = VehicleOffsetSlider(
+            "Truck Left / Right", ConfiguredTruckCameraXCentimeters, -3f);
+        vehicles.Options.Add(_truckCameraXOption);
+        _truckCameraYOption = VehicleOffsetSlider(
+            "Truck Height", ConfiguredTruckCameraYCentimeters, 34f);
+        vehicles.Options.Add(_truckCameraYOption);
+        _truckCameraZOption = VehicleOffsetSlider(
+            "Truck Forward / Back", ConfiguredTruckCameraZCentimeters, -10f);
+        vehicles.Options.Add(_truckCameraZOption);
+        _scooterCameraXOption = VehicleOffsetSlider(
+            "Scooter Left / Right", ConfiguredScooterCameraXCentimeters, 0f);
+        vehicles.Options.Add(_scooterCameraXOption);
+        _scooterCameraYOption = VehicleOffsetSlider(
+            "Scooter Height", ConfiguredScooterCameraYCentimeters, 0f);
+        vehicles.Options.Add(_scooterCameraYOption);
+        _scooterCameraZOption = VehicleOffsetSlider(
+            "Scooter Forward / Back", ConfiguredScooterCameraZCentimeters, 0f);
+        vehicles.Options.Add(_scooterCameraZOption);
+        _vehicleResetOption = Action("Reset Vehicle Camera Settings");
+        vehicles.Options.Add(_vehicleResetOption);
         UpdateResolutionPresentation();
         UpdateUiResolutionPresentation();
         UpdateAntiAliasingPresentation();
@@ -632,9 +819,29 @@ public sealed class VrSettingsMenu : MonoBehaviour
         };
     }
 
+    private static MenuOption VehicleOffsetSlider(
+        string label,
+        float value,
+        float defaultValue)
+    {
+        MenuOption option = Slider(label, value, -100f, 100f, 1f, " cm");
+        option.DefaultValue = defaultValue;
+        return option;
+    }
+
     private static MenuOption Action(string label)
     {
         return new MenuOption { Label = label, Kind = OptionKind.Action };
+    }
+
+    private static MenuOption Checkbox(string label, bool isChecked)
+    {
+        return new MenuOption
+        {
+            Label = label,
+            Kind = OptionKind.Checkbox,
+            Checked = isChecked
+        };
     }
 
     private void BuildVisuals()
@@ -677,7 +884,7 @@ public sealed class VrSettingsMenu : MonoBehaviour
         help.alignment = TextAlignmentOptions.Center;
 
         const float tabY = 770f;
-        const float tabWidth = 480f;
+        const float tabWidth = 390f;
         const float tabGap = 28f;
         float tabsWidth = tabWidth * _categories.Count + tabGap * (_categories.Count - 1);
         float tabStartX = (CanvasWidth - tabsWidth) * 0.5f;
@@ -1104,6 +1311,42 @@ public sealed class VrSettingsMenu : MonoBehaviour
             {
                 SetConfiguredHeightOffset(Mathf.RoundToInt(option.Value));
             }
+            else if (option == _sedanCameraXOption)
+            {
+                SetConfiguredSedanCameraX(Mathf.RoundToInt(option.Value));
+            }
+            else if (option == _sedanCameraYOption)
+            {
+                SetConfiguredSedanCameraY(Mathf.RoundToInt(option.Value));
+            }
+            else if (option == _sedanCameraZOption)
+            {
+                SetConfiguredSedanCameraZ(Mathf.RoundToInt(option.Value));
+            }
+            else if (option == _truckCameraXOption)
+            {
+                SetConfiguredTruckCameraX(Mathf.RoundToInt(option.Value));
+            }
+            else if (option == _truckCameraYOption)
+            {
+                SetConfiguredTruckCameraY(Mathf.RoundToInt(option.Value));
+            }
+            else if (option == _truckCameraZOption)
+            {
+                SetConfiguredTruckCameraZ(Mathf.RoundToInt(option.Value));
+            }
+            else if (option == _scooterCameraXOption)
+            {
+                SetConfiguredScooterCameraX(Mathf.RoundToInt(option.Value));
+            }
+            else if (option == _scooterCameraYOption)
+            {
+                SetConfiguredScooterCameraY(Mathf.RoundToInt(option.Value));
+            }
+            else if (option == _scooterCameraZOption)
+            {
+                SetConfiguredScooterCameraZ(Mathf.RoundToInt(option.Value));
+            }
         }
         else if (option.Kind == OptionKind.Choice || option.Kind == OptionKind.Presets)
         {
@@ -1135,6 +1378,16 @@ public sealed class VrSettingsMenu : MonoBehaviour
             {
                 SetConfiguredDominantHand((VrDominantHand)option.ChoiceIndex);
             }
+            else if (option == _sedanCameraModeOption)
+            {
+                SetConfiguredSedanCameraMode(
+                    (VrVehicleCameraMode)option.ChoiceIndex);
+            }
+            else if (option == _truckCameraModeOption)
+            {
+                SetConfiguredTruckCameraMode(
+                    (VrVehicleCameraMode)option.ChoiceIndex);
+            }
         }
         _captureDirty = true;
     }
@@ -1145,7 +1398,14 @@ public sealed class VrSettingsMenu : MonoBehaviour
         MenuOption option = category.Options[_optionIndex];
         if (option.Kind == OptionKind.Checkbox)
         {
-            option.Checked = !option.Checked;
+            if (option == _physicalSkateboardOption)
+            {
+                SetConfiguredPhysicalSkateboard(!option.Checked);
+            }
+            else
+            {
+                option.Checked = !option.Checked;
+            }
         }
         else if (option.Kind == OptionKind.Action)
         {
@@ -1160,6 +1420,10 @@ public sealed class VrSettingsMenu : MonoBehaviour
             else if (option == _uiResetOption)
             {
                 ResetUiSettings();
+            }
+            else if (option == _vehicleResetOption)
+            {
+                ResetVehicleSettings();
             }
         }
         _captureDirty = true;
@@ -1198,6 +1462,21 @@ public sealed class VrSettingsMenu : MonoBehaviour
         Plugin.Logger.LogInfo(
             "[VRMenu] UI settings reset to defaults; " +
             "UI resolution changes still require restart.");
+    }
+
+    private void ResetVehicleSettings()
+    {
+        SetConfiguredSedanCameraMode(VrVehicleCameraMode.FirstPerson);
+        SetConfiguredSedanCameraX(6);
+        SetConfiguredSedanCameraY(15);
+        SetConfiguredSedanCameraZ(-36);
+        SetConfiguredTruckCameraMode(VrVehicleCameraMode.FirstPerson);
+        SetConfiguredTruckCameraX(-3);
+        SetConfiguredTruckCameraY(34);
+        SetConfiguredTruckCameraZ(-10);
+        SetConfiguredScooterCameraX(0);
+        SetConfiguredScooterCameraY(0);
+        SetConfiguredScooterCameraZ(0);
     }
 
     private void RefreshVisuals()
@@ -1264,7 +1543,7 @@ public sealed class VrSettingsMenu : MonoBehaviour
             case OptionKind.Presets:
                 return string.Empty;
             case OptionKind.Checkbox:
-                return option.Checked ? "☑" : "☐";
+                return option.Checked ? "ON" : "OFF";
             case OptionKind.Action:
                 return "PRESS A";
             default:
@@ -1709,6 +1988,116 @@ public sealed class VrSettingsMenu : MonoBehaviour
             $"[VRDominantHand] hand={persisted}; laser=live; interactionTrigger=live.");
     }
 
+    private void SetConfiguredSedanCameraMode(VrVehicleCameraMode mode)
+    {
+        mode = NormalizeVehicleCameraMode(mode);
+        ConfiguredSedanCameraMode = mode;
+        _sedanCameraModeOption.ChoiceIndex = (int)mode;
+        PersistVehicleCameraMode(_sedanCameraModeConfig, mode);
+    }
+
+    private void SetConfiguredTruckCameraMode(VrVehicleCameraMode mode)
+    {
+        mode = NormalizeVehicleCameraMode(mode);
+        ConfiguredTruckCameraMode = mode;
+        _truckCameraModeOption.ChoiceIndex = (int)mode;
+        PersistVehicleCameraMode(_truckCameraModeConfig, mode);
+    }
+
+    private void SetConfiguredSedanCameraX(int centimeters)
+    {
+        ConfiguredSedanCameraXCentimeters = SetVehicleOffset(
+            _sedanCameraXConfig, _sedanCameraXOption, centimeters);
+    }
+
+    private void SetConfiguredSedanCameraY(int centimeters)
+    {
+        ConfiguredSedanCameraYCentimeters = SetVehicleOffset(
+            _sedanCameraYConfig, _sedanCameraYOption, centimeters);
+    }
+
+    private void SetConfiguredSedanCameraZ(int centimeters)
+    {
+        ConfiguredSedanCameraZCentimeters = SetVehicleOffset(
+            _sedanCameraZConfig, _sedanCameraZOption, centimeters);
+    }
+
+    private void SetConfiguredTruckCameraX(int centimeters)
+    {
+        ConfiguredTruckCameraXCentimeters = SetVehicleOffset(
+            _truckCameraXConfig, _truckCameraXOption, centimeters);
+    }
+
+    private void SetConfiguredTruckCameraY(int centimeters)
+    {
+        ConfiguredTruckCameraYCentimeters = SetVehicleOffset(
+            _truckCameraYConfig, _truckCameraYOption, centimeters);
+    }
+
+    private void SetConfiguredTruckCameraZ(int centimeters)
+    {
+        ConfiguredTruckCameraZCentimeters = SetVehicleOffset(
+            _truckCameraZConfig, _truckCameraZOption, centimeters);
+    }
+
+    private void SetConfiguredScooterCameraX(int centimeters)
+    {
+        ConfiguredScooterCameraXCentimeters = SetVehicleOffset(
+            _scooterCameraXConfig, _scooterCameraXOption, centimeters);
+    }
+
+    private void SetConfiguredScooterCameraY(int centimeters)
+    {
+        ConfiguredScooterCameraYCentimeters = SetVehicleOffset(
+            _scooterCameraYConfig, _scooterCameraYOption, centimeters);
+    }
+
+    private void SetConfiguredScooterCameraZ(int centimeters)
+    {
+        ConfiguredScooterCameraZCentimeters = SetVehicleOffset(
+            _scooterCameraZConfig, _scooterCameraZOption, centimeters);
+    }
+
+    private void SetConfiguredPhysicalSkateboard(bool enabled)
+    {
+        ConfiguredPhysicalSkateboardEnabled = enabled;
+        _physicalSkateboardOption.Checked = enabled;
+        if (_physicalSkateboardConfig.Value != enabled)
+        {
+            _physicalSkateboardConfig.Value = enabled;
+            Plugin.Configuration.Save();
+        }
+    }
+
+    private static int SetVehicleOffset(
+        ConfigEntry<int> config,
+        MenuOption option,
+        int centimeters)
+    {
+        centimeters = ClampVehicleOffset(centimeters);
+        option.Value = centimeters;
+        if (config.Value != centimeters)
+        {
+            config.Value = centimeters;
+            Plugin.Configuration.Save();
+        }
+        return centimeters;
+    }
+
+    private static void PersistVehicleCameraMode(
+        ConfigEntry<string> config,
+        VrVehicleCameraMode mode)
+    {
+        string persisted = mode == VrVehicleCameraMode.ThirdPerson
+            ? "Third Person"
+            : "First Person";
+        if (!string.Equals(config.Value, persisted, StringComparison.Ordinal))
+        {
+            config.Value = persisted;
+            Plugin.Configuration.Save();
+        }
+    }
+
     private void SyncPresetFromScale(int scalePercent)
     {
         int nearestIndex = 0;
@@ -1823,6 +2212,22 @@ public sealed class VrSettingsMenu : MonoBehaviour
         return string.Equals(value, "Left", StringComparison.OrdinalIgnoreCase)
             ? VrDominantHand.Left
             : VrDominantHand.Right;
+    }
+
+    private static VrVehicleCameraMode ParseVehicleCameraMode(string value)
+    {
+        return string.Equals(
+                value, "Third Person", StringComparison.OrdinalIgnoreCase)
+            ? VrVehicleCameraMode.ThirdPerson
+            : VrVehicleCameraMode.FirstPerson;
+    }
+
+    private static VrVehicleCameraMode NormalizeVehicleCameraMode(
+        VrVehicleCameraMode mode)
+    {
+        return mode == VrVehicleCameraMode.ThirdPerson
+            ? VrVehicleCameraMode.ThirdPerson
+            : VrVehicleCameraMode.FirstPerson;
     }
 
     private static int NormalizeSnapAngle(int angleDegrees)

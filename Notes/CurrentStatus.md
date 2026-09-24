@@ -1,22 +1,354 @@
 # Supermarket Simulator VR — Current Status
 
-Last updated: September 20, 2026
+Last updated: September 23, 2026
+
+## September 23 final prerelease cleanup and public-release handoff
+
+The complete headset-accepted prerelease feature set is ready to merge. Newly
+added test event logs for vehicles, online-order B timing, controller-ray proof,
+reflection-pass proof, camera-setting changes, and center-reticle suppression
+were removed together with their tracking flags. Permanent startup compatibility
+reporting and bounded failure logs remain. Source contains no temporary
+calibration hotkey, performance timer, development scanner, or per-frame test
+log stream. The managed Release build passes with zero warnings and errors.
+
+All calibrated runtime values needed for normal play are in managed source:
+online-order paper and bag poses, tablet and garbage-bag poses, bat pose, and
+vehicle camera defaults. The settings UI, controller visuals, aim suppression,
+and VR keyboard are generated or compiled into `SupermarketSimulatorVR.dll`.
+The native `SupermarketSimulatorVR.OpenXR.dll` and pinned Khronos
+`openxr_loader.dll` remain required beside it because they are native runtime
+components. The first-public-release checklist and complete feature handoff are
+in `Notes/PublicReleaseHandoff.md`.
+
+## September 23 online-order Back / Cancel split and controls guide
+
+The headset-tested online-order B mapping is accepted. A quick B press exits
+the online-order tool through the existing VR Back route. Holding B through the
+0.50-second native cancel threshold cancels the order, and releasing that hold
+does not also invoke Back. The run log records successful short presses at
+0.10-0.14 seconds and held releases at 0.96-0.97 seconds with Back suppressed.
+The user confirmed the behavior works. The installed managed DLL SHA-256 is
+`0C8641356A4D8F8265D02D8A3CB1F374E971FB28D13E573C3F8AE0C4795F21F9`.
+The accepted DLL, source patch, config, native runtime files, and headset log
+are archived at `Builds/Checkpoints/OnlineOrderShortBackCandidate-20260923`.
+
+`Docs/Supermarket Simulator VR Controls Guide.docx` now documents the verified
+quick-press/hold B split, the first-person defaults for the sedan and pickup,
+and the enabled-by-default Physical Skateboard option. The complete nine-page
+guide was rendered and visually inspected with no clipping, overlap, or broken
+tables.
+
+## September 23 prerelease performance safe pass
+
+Eight incremental managed-code performance candidates were headset-tested and
+accepted on `codex/final-prerelease-polishing`. The final installed managed DLL
+SHA-256 is
+`2EA2199EDC38F76AF6C4B20693A620169C913E4E08D34FFD9705306352EF45FD`.
+The seven-change safe-pass checkpoint is archived at
+`Builds/Checkpoints/PrereleasePerformanceSafePassAccepted-20260923`. The final
+DLL, current config, successful test log, native binaries, and working-tree
+patch are archived at
+`Builds/Checkpoints/PrereleasePerformanceCaptureArraysCandidate-20260923`.
+
+The accepted changes reuse the per-frame eye-pose arrays and controller UI
+scratch collections; cache stable held-tool roots, the bat mesh filter, and URP
+camera components with scene/binding invalidation; cache stable tablet,
+scanner, and notebook panel metadata; remove per-frame panel-selection delegate
+allocations; classify discovered world-space canvases once per one-second
+refresh; and reuse the refresh scratch lists and result arrays while their
+sizes remain stable. Dynamic controller state, carried objects, active trash
+bags, notebook selection, canvas activation, distance checks, and the global
+canvas discovery remain live. The final isolated candidate also reuses each
+panel's layer, camera, and plane-distance restoration arrays. Unity still
+returns fresh descendant-transform and child-canvas arrays for every capture,
+so live hierarchy changes cannot become stale.
+
+The user validated each candidate independently, including tools, menus,
+scene reloads, stereo/AA, checkout, scale, computer, tablet, scanner, online
+orders, and the loading-area/Storage landmark panels. The final run log has no
+managed exception or capture failure and records dynamic overlay counts plus
+the expected panels before and after a main-menu reload. No controlled frame
+time measurement was collected, so this pass proves removal of avoidable work
+and functional compatibility but does not establish an FPS gain.
+
+Caching the live per-capture descendant-transform or child-canvas results
+remains deferred. A September 19 experiment combined cached layer objects,
+skipped writes, reusable state, and changed restoration behavior and coincided
+with black checkout and scale screens; its exact failure mechanism was not
+established. The isolated restoration-array reuse accepted here does not cache
+those hierarchy results or skip layer writes.
+
+The accepted headset-tested build adds physical vehicle controls while keeping
+the analog controls as fallbacks. Holding both grips steers the sedan and
+pickup truck like a wheel and the scooter and bike like handlebars; releasing
+either grip immediately returns steering to the left stick. The sedan's
+separate steering-wheel mesh follows the measured hand rotation. The truck's
+wheel is part of a combined mesh and is intentionally left visually static.
+The Vehicles settings tab provides independent camera offsets for the sedan,
+pickup truck, and scooter, plus separate first/third-person choices for the
+sedan and pickup truck.
+
+The skateboard now accelerates from a backward stroke made while holding
+either grip. Moving that hand forward about 5 cm, or releasing and holding the
+grip again, rearms the next stroke. The left controller's pointing direction
+steers without requiring its grip; right trigger and the left stick remain
+fallback acceleration and steering, left trigger brakes/reverses, and A jumps.
+The final diagnostic headset run recorded 900 valid left-aim samples, 10 pump
+strokes, steering from -0.50 to 0.83, and a maximum native board speed of
+11.47. The user confirmed the resulting steering and pumping behavior works
+great. Temporary per-frame diagnostics were then removed, the Release build
+passed with zero warnings/errors, and the installed clean DLL SHA-256 is
+`7D651CC8B49D49860CC1C4C341DE336458304360384824FB81B49DD1C4A6C300`.
+The accepted clean DLL and source are at
+`Builds/Checkpoints/PhysicalSkateboardAccepted-20260923`; the exact
+headset-tested diagnostic build and its evidence are at
+`Builds/Checkpoints/PhysicalSkateboardAcceptedDiagnostic-20260923`. The
+controls guide was updated and all nine rendered pages were visually checked.
+
+The accepted headset-tested build addresses three online-order issues.
+After the bag is placed, the native interaction becomes disabled while
+`PlayerObjectHolder.CurrentObject` may still reference that bag. The VR trigger
+router now returns the right trigger to ordinary `PlayerInteraction` for world
+targets, while keeping the placement press owned until release. When the
+native online-order ray identifies a trash bin, right trigger calls the native
+`OnUse` action for disposal; product grabs still call `OnTake`. The stereo
+notebook capture now shows only the canvas belonging to
+`OrderNotebookContainer.CurrentInstance`, leaving the game's swap action in
+control of the selected page. Release build passed with zero warnings/errors;
+installed SHA-256 is
+`A95D89031635AEC11BA320ABBB1FAA6B88ABBB5AC512FFCCC80A2FCEE8B69D07`.
+The accepted DLL, source, and available post-test log are at
+`Builds/Checkpoints/OnlineOrderPostPlaceAccepted-20260920`; the exact prior
+DLL, source, and run log are at
+`Builds/Checkpoints/OnlineOrderPostPlaceBaseline-20260920`. The user confirmed
+post-placement normal interactions, trash-can disposal, and selected-page-only
+visibility all work in the headset. The available log was overwritten by a
+later startup and does not retain those gameplay actions, so acceptance is
+based on the user's physical test and the exact matching installed DLL hash.
+
+The user calibrated the left-held tablet and garbage bag in the headset. The
+last locked tablet pose is position `(0.0338,0.0211,-0.0147)` and quaternion
+`(0.219885,0.084026,-0.648775,0.723659)`; the garbage bag pose is position
+`(0.0020,-0.0596,-0.4430)` and quaternion
+`(0.585625,0.311538,0.213728,0.717152)`. The calibrated runtime DLL, source,
+and log are at `Builds/Checkpoints/TrashTabletCalibrationAccepted-20260920`.
+These poses are now baked into the attachment path and the temporary calibration
+controls are removed. Release build passed with zero warnings/errors; the
+installed baked candidate SHA-256 is
+`3172CC713B2284A9C1B3BCF6AB6C5C96AFA7279BB97434270EE45080265D1633`.
+It is saved at `Builds/Checkpoints/TrashTabletBakedCandidate-20260920`.
+Headset confirmation of the baked build is pending.
+
+The garbage bag model now follows the left controller while the local trash
+interaction is active. The user confirmed this in the headset. The log records
+attachment of `Camera Pivot/Trashbag/SM_Trashbag` to the left grip, a native
+trash-use release, B cancellation, and restoration of the original model pose.
+Accepted DLL SHA-256 is
+`B1702C299DF50140F6CC1AB4489A7E66DA3FF65AE5C49D40D4DE39CB4EE9C99B`.
+The exact DLL, source, and run log are at
+`Builds/Checkpoints/TrashBagLeftAccepted-20260920`. The user next requested
+temporary pose calibration for this bag and for the left-held tablet.
+
+The sponge now slides along a contacted window while retaining the physical
+collision check against the window and other objects. The user confirmed in
+the headset that this fixes the sticking during wiping. The original sweep
+limited the entire motion to its first contact fraction, which also removed
+motion parallel to the glass. A sponge-only tangent sweep now applies the
+remaining parallel movement; the existing overlap correction still runs, and
+the bat retains its original path. Release build passed with zero warnings and
+errors. Installed SHA-256 is
+`9A0F94F1A626716DF519CE7D861B6079FB8009823B927DFA1968478EBB6EE6E6`.
+The accepted DLL, source, and run log are at
+`Builds/Checkpoints/SpongeSlideAccepted-20260920`. The exact pre-change DLL
+and source are at `Builds/Checkpoints/SpongeSlideBaseline-20260920`.
+
+The accepted headset-tested build depth-tests the loading-area marker, Storage
+sign, tablet screen, and scanner screen against world objects. The user
+confirmed movement works and those four surfaces no longer show through
+objects or buildings. The run log records all four panels using
+`Universal Render Pipeline/Unlit` with `depthTested=True`, a locomotion event,
+and no panel fallback or managed exception. The prior URP candidate stopped
+movement because `Material.SetOverrideTag` threw in the game's IL2CPP interop;
+this build removes that call and catches panel material setup failures. Release
+build passed with zero warnings/errors; installed SHA-256 is
+`A81676490E9639AB9A082BBE961B34E50C27C5BE57A91AEC4E25A41924F66394`.
+The accepted DLL and run log are at
+`Builds/Checkpoints/PhysicalCanvasOcclusionAccepted-20260920`.
+
+The accepted headset-tested build shows the loading-area outline and Storage
+sign during normal play. Both are World Space canvases in the game scene, so
+the mod captures those two exact canvases within 16 m. The user confirmed they
+appear, and the log records creation of both capture panels. The next reported
+issue is that these panels, plus the tablet and scanner screens, show through
+occluding world geometry. See `DiagnosticFindings.md` for the source paths.
 
 This is the authoritative handoff for continuing development. Read this file
 first, then consult `DiagnosticFindings.md` when the reasoning, runtime evidence,
 or regression history behind a system is needed.
 
+## Online-order paper and bag
+
+The accepted headset-tested build maps the held online-order
+bag controls to X close/tag, left/right grip swap previous/next, B hold cancel,
+short Y drop, and held Y throw all. Release build passed with zero warnings/errors and
+installed SHA-256 is
+`B7B840173E759924B4749E11546C7A2E27A8235EF059F22952445513C4F40889`.
+The user reports all mapped actions seem to work. The exact DLL and run log
+are saved at `Builds/Checkpoints/OnlineOrderBagButtonsAccepted-20260920`.
+The user then found that a bag placed on the floor shows the native Take hint
+but right trigger cannot pick it up. The run log shows
+`OnlineOrderInteraction.Enable=False` after placement while
+`PlayerObjectHolder.CurrentObject` still reports an `OrderPaperBag`; the mod's
+trigger ownership suppresses the normal click. A targeted pickup candidate is
+now installed: when the online-order interaction is disabled and the current
+native interactable is an `OrderPaperBag`, right trigger is allowed through
+`PlayerInteraction.ClickSimulate`. The Release build passed with zero warnings
+and errors; installed candidate SHA-256 is
+`12DE49CC9AA796EE2C534CF0C303A8DBFB685C930F4D0D5046199E3316CEF167`.
+The user confirmed headset pickup works. The exact DLL and log are saved at
+`Builds/Checkpoints/OnlineOrderBagPickupAccepted-20260920`.
+The next reported issue is that menus and the tool wheel remain unavailable
+after putting the bag on the floor. The button router still treats the stale
+`CurrentObject` bag reference as button ownership even after
+`OnlineOrderInteraction.Enable=False`.
+The accepted headset-tested build now uses the enabled online-order
+interaction to own X/Y/B/grips and keeps an already-held button owned through
+release. Its Release build passed with zero warnings/errors; installed SHA-256
+is `6CB9FAD2A78956FB979B9412882740AF864F39A3C183FC1FE4BD30A8C2ED0937`.
+The user confirmed that B menu and Y tool wheel work after placement. The
+exact DLL and log are saved at
+`Builds/Checkpoints/OnlineOrderBagMenusAccepted-20260920`.
+The next request is to use right trigger, rather than left trigger, to confirm
+online-order placement mode. The latest log proves that native
+`OnlineOrderInteraction.OnUse(true)` on left trigger places the bag when
+`m_PlacingMode=True`; the current right trigger invokes `OnTake` in that state.
+An installed headset-test candidate moves native `OnUse` placement to right
+trigger only in that mode, leaves shelf grab/remove unchanged, and requires a
+new right-trigger press for floor pickup after placement. Release build passed
+with zero warnings/errors; installed SHA-256 is
+`9FB09386ED79E22CCEC5CA5AD60F0ED04CEF8DBA7EDD1646A7ED35C33632A35B`.
+The user confirmed right-trigger placement works. The exact accepted DLL and
+log are saved at `Builds/Checkpoints/OnlineOrderRightPlaceAccepted-20260920`.
+The user adjusted the bat in the headset and accepted the final pose. The
+last locked position is `(0.0002,-0.0477,-0.1655)` and rotation quaternion is
+`(0.587755,0.025609,-0.011409,0.808554)`. The exact accepted DLL, source,
+and log are at `Builds/Checkpoints/BatPoseAccepted-20260920`. The accepted
+headset-tested build bakes this pose and removes the temporary bat,
+online-order, and older disabled tool calibration controls. R3 held for 0.70 s
+opens the native global map for as long as it remains held; a short solo R3
+press still opens a waiting wholesale offer. L3+R3 retains the VR menu/end-day
+chord. The user confirmed the R3 map works in the headset. The run log shows
+repeated R3 holds opening the map and releases closing it.
+Release build passed with zero warnings/errors; installed SHA-256 is
+`00D7CBBFD71BB1B282C96AE0BEF2A76F8F94ABC368726DE3AAE28E54ED8E28AE`.
+The accepted DLL and run log are saved at
+`Builds/Checkpoints/BakedBatR3MapAccepted-20260920`.
+See `DiagnosticFindings.md` for the routing and timing rationale.
+
+On `codex/final-prerelease-polishing`, a managed-only change keeps the
+online-order paper on the left controller and moves
+`PlayerObjectHolder.m_ObjectHolder` to the right controller only while its
+current object is an `OrderPaperBag`. The accepted hand-split managed SHA-256
+is `B83EABB82FE4D65480D194DDC74BB35C35B127609C11412EFA5AD827C6472CFD`.
+Its Release build passed. The user confirmed both objects follow the
+requested hands and positioned both with tracked-controller pose grabs. The
+run log confirms `CurrentObject` is `OrderPaperBag` and `Object Holder` is
+attached to the right grip. Order-product placement and delivery were not
+specifically reported in this validation. The exact working DLLs, config, and
+log are preserved at `Builds/Checkpoints/PaperBagSplitAccepted-20260920` for
+pose-calibration rollback. The managed-only pose-calibration build was
+headset tested with built/deployed SHA-256
+`EE761338FE0D77E0BD8F634729DB5E83BB0F7F9EAB10F8E122FAD4A952EE2F8B`.
+The user accepted the paper and bag positions. Their locked offsets were
+preserved from the run log at
+`Builds/Checkpoints/OnlineOrderPoseAcceptedBlankPaper-20260920` and baked into
+the installed build (SHA-256
+`52A6C50B5D328A3FBE184B9C6D80C65F6D7590FBD24C4AB2A7FE2A730063E4E9`).
+Its Release build passed with zero warnings/errors; persistence across a new
+headset run still needs confirmation. The previous stick-based
+calibration candidate (`A445B8...DA923C6`) was rejected because its controls
+were too limited; the run log, DLL, and rollback are preserved at
+`Builds/Checkpoints/OnlineOrderCalibrationLimited-20260920`. The new candidate
+uses the free controller as a tracked pose handle. While the bag is held,
+press R3 then hold right grip to adjust the paper, or press L3 then hold left
+grip to adjust the bag. Move and rotate that controller; release both controls
+to lock the pose. The change is limited to the online-order objects, and the
+bag pose is stored separately from boxes and other objects carried by the
+shared holder. The older compatibility baseline is at
+`Builds/Checkpoints/PaperBagSplitBaseline-20260920`. The
+first candidate failed the headset test; its log and DLL are preserved at
+`Builds/Checkpoints/PaperBagSplitFailed-20260920`, and the verified installed
+DLL was restored before this second change. See the top of
+`Notes/DiagnosticFindings.md` for the evidence and test scope.
+
+The user reports that the online-order paper is blank when orders arrive and
+suspects this predates the hand split. The user confirmed that the desktop
+paper has the order text while the headset paper is blank. Static asset
+inspection found the notebook page
+mesh and its world-space order canvas are separate: both start on game layer
+31, while the mod currently moves only `Renderer` descendants to VR tool
+layer 29. The game main and tool cameras include layer 31 in serialized
+culling masks. A diagnostic run logged a populated active notebook and
+11-character order name, confirming that the missing text is specific to the
+headset render. The diagnostic managed build had SHA-256
+`29D0124F174BD59B2C149693EB270E4FE66489C94A15AFDBCCF0A2AD05816B89`.
+Its exact log and DLL are saved at
+`Builds/Checkpoints/OnlineOrderNotebookDiagnostic-20260920`.
+A notebook-only world-space-canvas capture candidate with managed SHA-256
+`9D456070138267B372ABB5D9A174EBA834799CA9C6037728A96FE0AB5BEEDE9A`
+made the order text visible in VR, but the user reported that it floats in
+front of the page. Its log and DLL are saved at
+`Builds/Checkpoints/OnlineOrderNotebookVisibleOffset-20260920`. Asset
+inspection found the source canvas at the paper surface; the generic panel
+path added 6 mm toward the viewer. The currently installed candidate uses
+the established 0.5 mm tablet/scanner clearance for the notebook only,
+with managed SHA-256
+`B795A129021EF5D8215DE37F42F0EFFE84C644C4B0605F2C17C2528B633A08AF`.
+Release build passed with zero warnings/errors. The user confirmed that the
+order text appears in VR and the reduced depth looks much better. Its exact
+DLL and log are saved at
+`Builds/Checkpoints/OnlineOrderNotebookFlushAccepted-20260920`. The baked-pose build is saved at
+`Builds/Checkpoints/OnlineOrderPoseBaked-20260920` for immediate rollback.
+
+Current work is on online-order bag interaction. The user wants physical
+right trigger to grab products into the bag and left trigger to remove them.
+A diagnostic
+run proved that right trigger called native `OnlineOrderInteraction.OnUse(true)`
+but the native selection ray was about 0.5 m away from the controller ray and
+no product was selected. Left trigger never called native `OnTake`. The exact
+diagnostic log and DLL are at
+`Builds/Checkpoints/OnlineOrderInputDiagnostic-20260920`. A scoped candidate
+is installed with managed SHA-256
+`750850211CF836534EC40E4280E3A351CE2A60C8C4805EF350DA209928691BF9`.
+The user confirmed both actions work, but the game interprets native `OnTake`
+as grabbing a shelf item into the bag and `OnUse` as removing one. Bag-count
+logs showed left trigger increasing the count and right trigger decreasing it.
+That reversed-action run is saved at
+`Builds/Checkpoints/OnlineOrderInputWorkingReversed-20260920`.
+The currently installed build swaps only the native action mapping: physical
+right trigger invokes `OnTake(true/false)` and physical left trigger invokes
+`OnUse(true/false)` while the local player holds an `OrderPaperBag`.
+The controller ray correction, native camera restoration, and notebook
+rendering remain as in the working candidate. It passed Release build with
+zero warnings/errors; managed SHA-256 is
+`BEB4A2EFBE3CE7786E6CAE9A3EE3D29299F9B98B54959DB64DF5CEBF5EB9F8C7`.
+The user confirmed the corrected add/remove mapping works. Its exact log and
+DLL are saved at `Builds/Checkpoints/OnlineOrderAddRemoveAccepted-20260920`.
+See the top of
+`Notes/DiagnosticFindings.md`.
+
 ## Compatibility audit final state
 
-The installed and packaged compatibility build uses managed DLL SHA-256
+The last headset-verified compatibility build uses managed DLL SHA-256
 `A5C6CEF8CFC58D1F652303D81301E7AB9511A217584927F8DB403DA97BE5C4C1`,
 native DLL SHA-256
 `C87FED9C67FB4ADA160FB86A962F0B36647BC0962891BE7256AF62E937E06797`,
 and loader SHA-256
 `66946EA6E9CC2649E299EC412521C5EAFE56C635D05055097FE4DB81E11932DF`.
-`Builds` and the installed plugin directory match these hashes. Managed and
-native Release builds pass; the exact managed DLL retained for distribution is
-the headset-tested build. The temporary orientation probe and earlier
+Its archived checkpoint matches these hashes. Managed and native Release
+builds pass; the exact managed DLL retained for rollback is the headset-tested
+build. The temporary orientation probe and earlier
 performance diagnostics are absent from source and distributed DLLs. The
 requested lightweight compatibility log remains embedded in the DLL.
 

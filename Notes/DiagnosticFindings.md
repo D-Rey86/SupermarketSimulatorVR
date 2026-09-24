@@ -1,5 +1,539 @@
 # Runtime diagnostic findings
 
+## Final prerelease diagnostic cleanup (2026-09-23)
+
+After the final headset validations, temporary positive-path logs added while
+proving the new vehicle controls, online-order B press split, paint/skateboard
+controller rays, reflection-only render deferral, vehicle camera settings, and
+native center-reticle suppression were removed. Their one-time tracking fields
+were removed as well. No input route, threshold, camera transform, render guard,
+or configuration behavior changed. Failure logging and the established startup
+compatibility report remain available for public bug reports.
+
+The source audit finds no calibration hotkey, performance timing hook,
+development-only diagnostic component, or newly added positive-path log block.
+The managed Release build completes with zero warnings and errors. The accepted
+evidence remains preserved in the ignored local checkpoints and in the earlier
+sections of this chronological record. `Notes/PublicReleaseHandoff.md` carries
+the clean-install, packaging, licensing, hash, tag, and publication checklist
+for the next chat.
+
+## Online-order short Back and held Cancel accepted (2026-09-23)
+
+The online-order tool previously sent B only to the native cancel input, so it
+had no controller path equivalent to keyboard Escape. The accepted mapping
+starts the native cancel press on B down, measures the same press, and on B up
+invokes the existing VR Back route only when the press stayed below the
+0.50-second cancel threshold. A held release suppresses Back, which prevents a
+cancel from also exiting the tool.
+
+The headset log records four short releases between 0.10 and 0.14 seconds with
+`invoked=True`, plus two held releases at 0.96 and 0.97 seconds with
+`backSuppressed=true`. It contains no managed exception for the tested run.
+The user confirmed the mapping works. The installed managed DLL SHA-256 is
+`0C8641356A4D8F8265D02D8A3CB1F374E971FB28D13E573C3F8AE0C4795F21F9`.
+The exact accepted artifacts are archived at
+`Builds/Checkpoints/OnlineOrderShortBackCandidate-20260923`.
+
+## Online-order post-placement interaction, bin, and page selection (2026-09-20)
+
+The user reported that ordinary register, computer, light-switch, and scale
+interactions failed after placing an online-order bag. The earlier runtime log
+records `OnlineOrderInteraction.Enable=False` immediately after native
+`OnUse(true)` placement, while `PlayerObjectHolder.CurrentObject` remains an
+`OrderPaperBag`. The same run shows repeated
+`[OnlineOrderVR] trigger unavailable` presses with `enabled=False`. In
+`SetOpenXrOnlineOrderTriggers`, that stale held-bag reference made the method
+return `ownsTriggers=True`, blocking `PlayerInteraction.ClickSimulate` for all
+world targets. The candidate returns trigger ownership only while native
+online-order mode remains enabled. A native right-trigger `OnUse` press retains
+ownership through physical release so placement does not immediately re-pick
+the bag. The placed bag can still be picked up on a new aimed press via the
+existing ordinary Take path.
+
+The user also reported that multiple order papers show through one another.
+The existing capture path treated every active `OrderNotebook` canvas as a
+candidate; the earlier run log shows multiple notebook instance IDs with
+active canvases while grip swaps change
+`OrderNotebookContainer.CurrentInstance`. The candidate captures only the
+canvas under that current instance and deactivates the prior cached panel on
+the same update. It does not alter the native notebook swap or order data.
+
+For trash-can disposal, generated game interop exposes
+`OnlineOrderInteraction.m_CurrentTrashBin` and the native
+`ThrowIntoTrashBin` method. The VR right trigger previously called `OnTake`
+for every target outside placement mode, which is the product grab path. After
+the native controller-ray `CheckForInteraction` finds a trash bin, the candidate
+calls native `OnUse(true)` instead and routes its release through `OnUse(false)`.
+This preserves the game's own disposal conditions and side effects. The user
+confirmed physical trash-can disposal works with right trigger.
+
+Release build passed with zero warnings/errors and `git diff --check` passed.
+The installed candidate SHA-256 is
+`A95D89031635AEC11BA320ABBB1FAA6B88ABBB5AC512FFCCC80A2FCEE8B69D07`.
+The user confirmed in the headset that normal interactions work after placing
+the bag and that overlapping papers are gone while native swapping still works.
+The accepted DLL, source, and available post-test log are at
+`Builds/Checkpoints/OnlineOrderPostPlaceAccepted-20260920`. The log had been
+overwritten by a later startup and contains no retained gameplay actions, so
+the physical results are user-reported rather than log-correlated. The exact
+pre-change DLL, source, and run log are at
+`Builds/Checkpoints/OnlineOrderPostPlaceBaseline-20260920`.
+
+## Tablet and trash bag pose bake (2026-09-20)
+
+The temporary calibration used the prior validated tracked-hand pose grab,
+scoped to either the left-held tablet or local active trash bag. L3 plus right
+grip moved and rotated the visible target with the right controller. Gameplay
+inputs were suppressed through complete chord release. Its Release build passed
+with zero warnings/errors; exact calibrated DLL, source, and headset log are at
+`Builds/Checkpoints/TrashTabletCalibrationAccepted-20260920`. The user reported
+both items calibrated. The final locked log entries are:
+
+- Tablet: position `(0.0338,0.0211,-0.0147)`, rotation quaternion
+  `(0.219885,0.084026,-0.648775,0.723659)`.
+- Trash bag: position `(0.0020,-0.0596,-0.4430)`, rotation quaternion
+  `(0.585625,0.311538,0.213728,0.717152)`.
+
+The calibrated tablet was closed and reopened, and the trash bag was disabled
+and re-equipped afterward in the same log. The source was restored to the
+accepted pre-calibration attachment baseline, then only those logged pose
+values were added as fixed overrides. The temporary gesture and input
+suppression were removed. Release build passed with zero warnings/errors and
+`git diff --check` passed. Installed baked DLL SHA-256 is
+`3172CC713B2284A9C1B3BCF6AB6C5C96AFA7279BB97434270EE45080265D1633`.
+The candidate DLL and source are saved at
+`Builds/Checkpoints/TrashTabletBakedCandidate-20260920`.
+The baked build has not yet been physically retested; the calibrated build is
+the rollback baseline for the two accepted poses.
+
+## Left-held trash bag accepted (2026-09-20)
+
+The garbage bag uses `TrashbagInteraction.m_TrashBag.TrashBagModel`, outside
+the ordinary `PlayerObjectHolder` carrier. The VR renderer already checked
+the local bag's active/enabled state for visibility, but the attachment path
+did not place its model on a controller. The change applies the existing
+world-pose attachment to only the local player's active bag model and restores
+its original pose when the bag is disabled. No native pickup/disposal route was
+modified. The Release build passed with zero warnings/errors. The user
+confirmed the bag follows the left controller. Runtime log records the model
+path `PlayerManager/Player/Camera Pivot/Trashbag/SM_Trashbag`, left-grip
+attachment, native `OnUse(false)` release, B cancellation, and pose restore.
+Accepted DLL SHA-256 is
+`B1702C299DF50140F6CC1AB4489A7E66DA3FF65AE5C49D40D4DE39CB4EE9C99B`.
+Accepted DLL, source, and run log are saved at
+`Builds/Checkpoints/TrashBagLeftAccepted-20260920`.
+
+## Sponge contact slide accepted (2026-09-20)
+
+The user reported that the sponge stops moving when pressed against a window,
+preventing a wiping stroke despite working physical collision. Source tracing
+found `PhysicalToolGestures.ConstrainDisplayPose` swept sponge corner samples
+from the previous pose toward the desired pose and selected one minimum contact
+fraction for the complete translation and rotation. A first contact at the
+glass therefore discarded motion parallel to the surface too. The sponge
+cleaning path measures motion of the constrained display pose, so it could not
+see a wiping stroke while the display was stuck.
+
+The accepted change retains the original contact sweep and overlap correction.
+For the sponge only, it projects the remaining translation onto the first
+contact plane and sweeps the sponge samples along that tangent. Other blocking
+surfaces can still limit this slide. The bat calls the original behavior.
+Release build passed with zero warnings/errors and `git diff --check` passed.
+The user confirmed the deployed candidate fixed the sticking in the headset.
+This confirms the reported wiping motion; individual collision edges and other
+hardware remain untested in this run. Accepted DLL SHA-256:
+`9A0F94F1A626716DF519CE7D861B6079FB8009823B927DFA1968478EBB6EE6E6`.
+The exact accepted DLL, source, and run log are saved at
+`Builds/Checkpoints/SpongeSlideAccepted-20260920`; the prior accepted baseline
+is at `Builds/Checkpoints/SpongeSlideBaseline-20260920`.
+
+## URP panel material IL2CPP regression and accepted fix (2026-09-20)
+
+The first URP Unlit panel candidate reached gameplay, then threw repeatedly
+from `UnityEngine.Material.SetOverrideTag("RenderType", "Transparent")` in
+`CreateWorldSpaceCanvasPanel`. The exception reports missing
+`Il2CppSystem.ReadOnlySpan<T>.GetPinnableReference` from the game's interop
+binding. The user's movement stopped and the two landmark panels disappeared.
+The failed DLL, full run log, and source are preserved at
+`Builds/Checkpoints/PhysicalCanvasOcclusionUrpCandidate-20260920`. The
+accepted SHA-256 `810A6625...2849EF4E` DLL and source were restored before
+the next change.
+
+Generated `UnityEngine.Material` interop decompilation confirms that
+`SetOverrideTag` uses the span marshalling path, while the candidate's
+`EnableKeyword(string)`, `SetInt`, `SetFloat`, `SetTexture`, and `SetColor`
+methods use direct string/object bindings already used by the mod. The guarded
+candidate removes only `SetOverrideTag`. URP transparent queue and blend state
+remain explicitly configured. The new material setup has a local catch that
+falls back to the accepted visible `UI/Default` material if another interop
+call fails, allowing the gameplay update loop to continue. Release build
+passed with zero warnings/errors. Installed SHA-256 is
+`A81676490E9639AB9A082BBE961B34E50C27C5BE57A91AEC4E25A41924F66394`.
+The candidate DLL is at
+`Builds/Checkpoints/PhysicalCanvasOcclusionInteropSafeCandidate-20260920`.
+A hidden startup smoke test loaded the plugin and reached Main Menu without a
+managed exception; its OpenXR session remained waiting for the headset, so no
+eye frame or gameplay panel was rendered. The exact startup log is in that
+checkpoint. The subsequent headset run confirmed movement and that the four
+surfaces no longer show through foreground objects and buildings. Its log
+records creation of all four panels with `depthTested=True`, shader
+`Universal Render Pipeline/Unlit`, and no material fallback or managed
+exception. The accepted DLL and run log are at
+`Builds/Checkpoints/PhysicalCanvasOcclusionAccepted-20260920`.
+
+
+## Loading-area marker and storage sign accepted (2026-09-20)
+
+The user reports that the loading-area outline and the Storage sign appear in
+the headset only while paused. The run log confirms a render-path switch:
+normal gameplay uses scheduled `UniversalRenderPipeline.RenderSingleCamera`
+eyes, while pause uses synchronous `Camera.Render` eyes. The game scene asset
+identifies both as active root World Space canvases. The loading marker is
+`---MANAGERS---/SortableBoxManager/Sort Area Canvas` on layer 2 with an
+`Indicator` and `Loading Area` text. The sign is
+`---GAME---/Store/Storage &&/Walls/Showcase_Store_08/Table Canvas (2)` on
+layer 0 with a background and `Title` text serialized as `Depo` (localized
+in-game to Storage). Existing normal-gameplay canvas capture selects equipment
+canvases and the online-order notebook, so these two canvases are excluded.
+
+The candidate includes only these two exact scene canvases in the established
+world-space canvas capture, with a 16 m range for the outdoor view. Equipment
+canvases retain capture priority. It does not change the normal world eye
+rendering or pause rendering. The user confirmed both objects appear in the
+headset, and the run log records creation of the two capture panels.
+
+The user's video shows those panels and the tablet/scanner screens drawing
+through foreground world objects. All four use `UI/Default` on a world quad.
+The mod sets global `unity_GUIZTestMode=Always`, so that shader ignores world
+depth. The head-up HUD intentionally uses the same setting; depth changes must
+be scoped to the physical panels.
+
+
+## Baked bat pose and R3-held map accepted (2026-09-20)
+
+The accepted bat pose run ended with controller-local position
+`(0.0002,-0.0477,-0.1655)` and quaternion
+`(0.587755,0.025609,-0.011409,0.808554)`. The candidate bakes those exact
+values in `GetBakedToolPosition`/`GetBakedToolRotation` while preserving the
+bat's base grip offset `(-0.04,-0.05,0.22)`. It removes the bat pose grab,
+online-order paper/bag pose grabs, and the already-disabled generic tool
+calibration; their accepted offsets remain baked. The accepted bat run is
+archived at `Builds/Checkpoints/BatPoseAccepted-20260920`.
+
+The controller router now distinguishes R3 duration. A solo press released
+before 0.70 s retains the native wholesale-offer callback when an offer is
+shown. At 0.70 s it invokes the native `MiniMap.OnMapButtonPressed` and, if
+the global map opened, holds it until R3 release, then closes it through
+`ShowGlobalMap(false)`. A map hold consumes the wholesale release. L3+R3
+and unavailable gameplay cancel the map hold; the VR menu chord retains
+priority. While the held map is open, controller gameplay routes are
+suspended. The user confirmed the map works in the headset. The run log shows
+the native map found, allowed, opened, and visible on repeated R3 holds, with
+matching close events on release.
+Release build passed with zero warnings/errors; built and installed SHA-256
+is `00D7CBBFD71BB1B282C96AE0BEF2A76F8F94ABC368726DE3AAE28E54ED8E28AE`.
+The accepted DLL and run log are at
+`Builds/Checkpoints/BakedBatR3MapAccepted-20260920`.
+
+## Bat-only tracked calibration candidate (2026-09-20)
+
+The user requested a bat calibration session before removing temporary
+calibration controls. The older `ProcessAttachmentCalibration` path is disabled
+and would move every active right-hand tool, so this candidate leaves it off.
+The bat's verified starting attachment is base offset
+`(-0.04,-0.05,0.22)` plus baked rotation `(75.37,0,0)` degrees. The new
+session uses the already validated tracked pose-grab geometry: with the bat
+visible, L3 plus left grip picks only the bat model as the calibration target;
+the left controller's translation and rotation are converted to right-grip
+local `UserPosition` and `UserRotation`. Releasing either control locks the
+pose and logs the exact position/quaternion. Both gameplay input paths are
+suppressed during the grab and until the chord is fully released. The global
+tool calibration stays disabled, and mop/sponge/online-order attachment
+states are not modified. Release build passed with zero warnings/errors;
+built SHA-256 is
+`FF1A550D9C5D3AE6D8F49236F1AF0121871C42B9E41DB7D7BD1776A1BB821546`.
+The user positioned the bat in headset and accepted it. The final locked log
+entry records `UserPosition=(0.0002,-0.0477,-0.1655)` and
+`UserRotation=(0.587755,0.025609,-0.011409,0.808554)`, following three
+earlier locks in the same run. The exact DLL, source, and log are saved at
+`Builds/Checkpoints/BatPoseAccepted-20260920`. Bat contact at the final pose
+has not been separately reported.
+
+## Online-order bag button mapping candidate (2026-09-20)
+
+The user accepted the corrected trigger mapping, then requested X to close/tag,
+left/right grip to swap backward/forward, B to cancel by holding, short Y to
+drop, and held Y to throw all. The game's `OnlineOrderInteraction` interop
+exposes `OnClose`, `OnSwap(bool)`, `OnSell(bool)`, `OnThrow(bool)`, `OnDrop(bool)`,
+and the static `m_HoldingInteractionTime`. The screenshot shows cancel and
+throw-all as hold actions. The managed controller router formerly assigned X
+to generic drop, Y to the tool wheel (or checkout), B to back/pause, and grips
+to generic take/throw or placement rotation.
+
+The accepted build gives those buttons to the native online-order interaction only
+while the local held object is an `OrderPaperBag`. Native throw and cancel
+receive paired press/release calls. Short Y invokes Drop only after releasing
+before the native hold duration, with a frame-boundary margin; an elapsed hold
+cannot invoke Drop. Button ownership remains until physical release if the
+bag disappears during a hold. Gameplay menus and pose-calibration grabs still
+suppress the online-order actions. The user tested the build and reported all
+mapped actions seem to work. The exact build and log are at
+`Builds/Checkpoints/OnlineOrderBagButtonsAccepted-20260920` (SHA-256
+`B7B840173E759924B4749E11546C7A2E27A8235EF059F22952445513C4F40889`).
+
+The same run exposed a placed-bag pickup failure. A screenshot shows the bag
+on the floor with the native Take prompt under the controller ray. After
+placement, the log records `OnlineOrderInteraction.Enable=False` and repeated
+right-trigger presses that the mod classifies as online-order triggers because
+`PlayerObjectHolder.CurrentObject` still points to an `OrderPaperBag`. The
+normal `PlayerInteraction.ClickSimulate` path is therefore suppressed. This
+distinguishes a stale ownership decision from a missing physical trigger edge.
+
+The pickup candidate keeps the bag's left-trigger ownership unchanged. It
+allows the ordinary right-trigger `ClickSimulate` only when the online-order
+interaction is disabled and the game's `CurrentInteractable` is specifically
+an `OrderPaperBag`. The controller ray is already supplied to
+`PlayerInteraction.Update`, so this uses the native Take path shown in the
+screenshot. The user confirmed right-trigger pickup works. The
+exact successful DLL and log are preserved at
+`Builds/Checkpoints/OnlineOrderBagPickupAccepted-20260920` (SHA-256
+`12DE49CC9AA796EE2C534CF0C303A8DBFB685C930F4D0D5046199E3316CEF167`).
+The log shows the native Take click immediately re-enables the online-order
+interaction. The user then reported that menus and the tool wheel cannot open
+after placing the bag. Source inspection shows the button router also claims
+X/Y/B/grips whenever `CurrentObject` still points to an `OrderPaperBag`,
+regardless of the now-disabled online-order interaction.
+
+The menu/tool-wheel candidate treats bag buttons as owned only while both the
+bag is referenced and `OnlineOrderInteraction.Enable=True`. It also retains
+ownership for a button that was already down at the transition, until that
+same physical button is released. A new B or Y press after placement is thus
+routed to back/pause or the tool wheel, while no held press can leak into a
+different action. Trigger routing and the confirmed native Take exception are
+unchanged. Headset validation of menu, tool wheel, pickup, and re-equipped
+bag controls is pending.
+
+The user confirmed the menu/tool-wheel fix works. The exact accepted DLL and
+run log are saved at `Builds/Checkpoints/OnlineOrderBagMenusAccepted-20260920`
+(SHA-256 `6CB9FAD2A78956FB979B9412882740AF864F39A3C183FC1FE4BD30A8C2ED0937`).
+The user next requested right trigger for placing the online-order bag. In
+the accepted log, right trigger invokes `OnTake` while
+`OnlineOrderInteraction.m_PlacingMode=True` and does not place. Left trigger
+invokes `OnUse(true)` in that state, followed by `Enable=False` and
+`m_PlacingMode=False`, establishing native `OnUse` as the placement action.
+The placement candidate branches on this native mode: while placing, right
+trigger calls `OnUse(true/false)` and left trigger sends no placement action;
+outside placement mode, right remains `OnTake` for shelf grab and left remains
+`OnUse` for item removal. A paired right-trigger release is tracked separately
+from shelf grab. Floor pickup now requires a fresh right-trigger rising edge,
+preventing the placement press from immediately taking the same bag back.
+This is a compile-verified candidate; headset placement, pickup, shelf
+grab/remove, and post-placement menu/tool-wheel checks remain pending.
+The user confirmed right-trigger placement works. The run log includes
+`OnUse(true)` with `m_PlacingMode=True` followed by `right trigger place`,
+and separate right-trigger floor Take events. The exact accepted DLL and log
+are saved at `Builds/Checkpoints/OnlineOrderRightPlaceAccepted-20260920`
+(SHA-256 `9FB09386ED79E22CCEC5CA5AD60F0ED04CEF8DBA7EDD1646A7ED35C33632A35B`).
+
+## Online-order bag add/remove input (2026-09-20)
+
+The accepted paper rendering and calibrated-pose run, log, and managed DLL
+are saved at `Builds/Checkpoints/OnlineOrderNotebookFlushAccepted-20260920`
+(SHA-256 `B795A129021EF5D8215DE37F42F0EFFE84C644C4B0605F2C17C2528B633A08AF`).
+The user then reported that right trigger could not add products to the held
+online-order bag and requested right trigger to add, left trigger to remove.
+The mod's right trigger went through `PlayerInteraction.ClickSimulate`; the
+left-trigger path was scoped to tablet and box functions. A read-only
+diagnostic build logged right-trigger attempts and Harmony entry into the
+game's `OnlineOrderInteraction.OnUse`, plus ray state, while the bag was held.
+It logged 18 right presses and 18 `OnUse(true)` calls, but no selected native
+product. The bag's native ray origin was approximately 0.5 m from the
+right-controller aim ray, which hit shelf `Display Slot` colliders on the
+game's online-order interaction mask. It logged no `OnTake` call for left
+trigger. These observations establish both the stale ray and missing left
+action route. The diagnostic log and DLL are saved at
+`Builds/Checkpoints/OnlineOrderInputDiagnostic-20260920`.
+
+The installed candidate routes physical right trigger to the native
+`OnlineOrderInteraction.OnUse(true/false)` lifecycle and physical left trigger
+to `OnTake(true/false)` only while the local player holds an `OrderPaperBag`.
+Other trigger actions are suppressed during that ownership. Native
+`CheckForInteraction`, `CheckForPlacingItem`, `CheckForTakingItem`, `OnUse`,
+and `OnTake` temporarily use the tracked right-controller aim ray; main and
+tool camera transforms are restored after each call. The candidate logs
+bag product-count changes and native actions for runtime verification.
+Release build passed with zero warnings/errors; built/installed SHA-256 is
+`750850211CF836534EC40E4280E3A351CE2A60C8C4805EF350DA209928691BF9`.
+Headset add/remove, paper rendering, bag pose, and unrelated box/checkout
+regression checks remain pending.
+
+The next headset run confirmed the native actions worked but exposed their
+actual meaning: left trigger called `OnTake` and increased `OrderPaperBag`
+product count from 0 to 1 to 2; right trigger called `OnUse` and decreased it
+from 2 to 1 to 0. The user clarified the desired mapping: physical right
+trigger grabs shelf items into the bag, and physical left trigger removes them.
+The verified reversed-action run and DLL are preserved at
+`Builds/Checkpoints/OnlineOrderInputWorkingReversed-20260920` with SHA-256
+`750850211CF836534EC40E4280E3A351CE2A60C8C4805EF350DA209928691BF9`.
+Only the native action mapping and paired release calls were swapped: right
+now invokes `OnTake(true/false)` and left invokes `OnUse(true/false)`.
+Controller ray routing and paper rendering are unchanged. Release build passed
+with zero warnings/errors; built/installed SHA-256 both equal
+`BEB4A2EFBE3CE7786E6CAE9A3EE3D29299F9B98B54959DB64DF5CEBF5EB9F8C7`.
+Physical validation of the corrected mapping is pending.
+The user subsequently confirmed the corrected mapping works; the exact
+accepted run and DLL are saved at
+`Builds/Checkpoints/OnlineOrderAddRemoveAccepted-20260920`.
+
+## Blank online-order notebook investigation (2026-09-20)
+
+The user reports a blank online-order paper when new orders arrive and suspects
+it predates the hand split. The user confirmed the same order text appears on
+the desktop paper while the headset paper is blank. The accepted
+tracked-controller pose-grab run was saved at
+`Builds/Checkpoints/OnlineOrderPoseAcceptedBlankPaper-20260920`. Its final
+locked paper offset was position `(0.3313, 0.2329, 0.0822)` and quaternion
+`(0.759766, -0.124318, -0.163415, 0.616926)`; the bag offset was position
+`(-0.2885, 0.0178, -0.1015)` and quaternion
+`(0.499756, -0.018204, 0.034608, 0.865283)`. These were baked as initial
+offsets without removing the pose-grab controls. Release build passed with zero
+warnings/errors, and built/installed SHA-256 both equal
+`52A6C50B5D328A3FBE184B9C6D80C65F6D7590FBD24C4AB2A7FE2A730063E4E9`.
+Restart persistence has not yet been headset checked.
+
+Static inspection of the game's `sharedassets2.assets` found the
+`OrderNotebook` prefab. Its `SM_Notebookpaper` MeshRenderer and its separate
+world-space `Canvas` subtree start on game layer 31. That canvas contains
+`OrderName`, `Entries`, prices, and time UI children. The mod's
+`RegisterToolRenderers` moves only `Renderer` descendants to layer 29, leaving
+the canvas subtree on layer 31. Serialized `level3` main and tool camera masks
+both include layer 31. The generated interop API shows that `OrderNotebookContainer` owns
+`CurrentInstance`/`CurrentOrder`, and `OrderNotebookDisplay` owns the order
+name TMP text and entry dictionary. A temporary diagnostic build (managed
+SHA-256 `29D0124F174BD59B2C149693EB270E4FE66489C94A15AFDBCCF0A2AD05816B89`)
+logged a new active notebook with `currentOrder=True`, order data on the
+notebook and display, an 11-character order name, `canvasActive=True`, and
+layer 31 included in both runtime main and eye camera masks. The exact log and
+DLL are preserved at `Builds/Checkpoints/OnlineOrderNotebookDiagnostic-20260920`.
+Thus the game populates the order and the blank headset page is in the eye
+rendering of the world-space canvas. A candidate registers only
+`OrderNotebook` canvases in the existing equipment-canvas capture system.
+That system captures the canvas into a texture and places a stereo-view panel
+at its measured world bounds during eye rendering, then restores layers for
+the desktop frame. The candidate Release build passed with zero warnings and
+has built/installed SHA-256
+`9D456070138267B372ABB5D9A174EBA834799CA9C6037728A96FE0AB5BEEDE9A`.
+Headset and desktop regression checks are pending. The baked-pose build is
+preserved at `Builds/Checkpoints/OnlineOrderPoseBaked-20260920` for rollback.
+
+The user confirmed that the captured order text now appears in VR, but floats
+in front of the paper. The successful run's log and DLL are saved at
+`Builds/Checkpoints/OnlineOrderNotebookVisibleOffset-20260920`. The capture
+panel was created for the active `OrderNotebook/.../SM_Notebookpaper/Canvas`
+and no capture error was logged. The user clarified the displacement is in
+depth, not toward the paper's top edge. The game's prefab places its notebook
+Canvas at the mesh surface (paper mesh local Y bounds approximately -0.001
+to 0; canvas local Y = 0). The shared equipment-panel code deliberately adds
+`0.006` world units along the viewer-facing normal to generic canvases. That
+accounts for the visible 6 mm gap. A scoped candidate uses the existing
+tablet/scanner clearance of `0.0005` units for this notebook canvas only;
+other equipment panels retain their offsets. Release build passed with zero
+warnings/errors and built/installed SHA-256 both equal
+`B795A129021EF5D8215DE37F42F0EFFE84C644C4B0605F2C17C2528B633A08AF`.
+Headset flushness and order-text visibility are pending validation.
+
+## Paper bag and online-order paper split (2026-09-20)
+
+The accepted build moves the entire `Camera Pivot/OnlineOrderToolsContainer`
+with the left controller, so its paper and bag share one hand. Read-only
+inspection of the installed game's `level3` scene found two direct children:
+`OrderNotebookContainer` and `PaperBagContainer`. The first managed candidate
+kept the parent on the left controller and positioned `PaperBagContainer` at
+the right grip, preserving that child's original local offset and rotation.
+
+The exact installed baseline DLLs, config, and log are preserved in
+`Builds/Checkpoints/PaperBagSplitBaseline-20260920`. Baseline managed SHA-256
+was `A5C6CEF8CFC58D1F652303D81301E7AB9511A217584927F8DB403DA97BE5C4C1`.
+The first candidate managed Release build passed with zero warnings/errors. Built and
+installed managed SHA-256 both equal
+`BC93392C7342CA43F96C6CB80803CE60E7C54EFF0BBBE075F2DAA2ECD590B72D`.
+The user reported that both paper and bag remained attached to the left
+controller. The saved log proves the moved `PaperBagContainer` was attached to
+the right grip, but the visible spawned `OrderPaperBag` was instead under
+`Camera Pivot/Object Holder`, outside `PaperBagContainer`. The log also shows
+`Object Holder` attached to the left grip when the bag appeared. Thus moving
+the static bag container did not move the live bag. The failed run's log and
+DLL are at `Builds/Checkpoints/PaperBagSplitFailed-20260920`. The installed
+managed DLL was immediately restored to the verified baseline SHA-256 above,
+and the first candidate's source change was removed before another edit.
+
+The second candidate routes the existing `Object Holder` attachment to the
+right grip only while `PlayerObjectHolder.CurrentObject` has an `OrderPaperBag`
+component. All other carried objects retain the original left-grip route; the
+online-order tools parent remains on the left. It logs the current held-object
+identity once per object so the condition can be checked without per-frame
+logging or component lookups. Managed Release build passed with zero
+warnings/errors; built and installed SHA-256 both equal
+`B83EABB82FE4D65480D194DDC74BB35C35B127609C11412EFA5AD827C6472CFD`.
+Native bridge and loader were not replaced. Physical validation is pending:
+check paper on the left, bag on the right, order-product placement and delivery,
+then switch away from and back to the tool. Also check a normal held box or
+crate still follows the left hand. Preserve the run log before another launch.
+
+The user confirmed that the paper and bag now follow the requested left and
+right controllers. The saved log records
+`heldObject='.../Object Holder/OrderPaperBag'; orderPaperBag=True` and attaches
+`Object Holder` to `SSVR Right Controller Grip`. It also records the online
+tools parent on the left and later activation of unrelated bat, tablet,
+scanner, crate, sponge, and mop models without a new mod error. Their full
+gameplay behavior was not explicitly tested. This build, log, and config are
+preserved at `Builds/Checkpoints/PaperBagSplitAccepted-20260920` as the next
+pose-calibration rollback. The user requested position and rotation tuning
+for the online-order paper and bag; their current hand assignment is accepted.
+
+A temporary, scoped pose-calibration candidate is installed. It activates only
+while the live `OrderPaperBag` is held, and applies changes only to
+`OnlineOrderToolsContainer` (paper) or `PlayerObjectHolder.m_ObjectHolder`
+(bag). The existing general tool-calibration path remains disabled. A one-second
+hold of L3 cycles the paper through position, rotation, and locked modes;
+R3 does the same for the bag. In position mode, the matching stick moves
+left/right and up/down; holding that hand's trigger converts vertical stick
+movement to depth. In rotation mode, the stick changes yaw/pitch; holding that
+hand's grip converts horizontal stick movement to roll. Only one object is in
+calibration mode at a time. Gameplay input is suppressed while a mode is active,
+and each pose change and lock is logged as `[OnlineOrderCalibration]`. Runtime
+offsets are temporary until baked into source after headset validation.
+The managed Release build passed with zero warnings/errors and built/deployed
+SHA-256 both equal
+`A445B8B78C029398FDC00A5BF68215954BB1DBFEF5A98D73092409B01DA923C6`.
+The accepted hand-split DLL, config, and log remain at
+`Builds/Checkpoints/PaperBagSplitAccepted-20260920`. The user found these
+controls too limited to place the objects precisely. The saved run log shows
+many stick adjustments to the paper, including position and rotation changes,
+but its depth offset stayed at zero. The bag was not adjusted in that run.
+This candidate was rejected, its log and DLL were saved at
+`Builds/Checkpoints/OnlineOrderCalibrationLimited-20260920`, and the accepted
+hand-split DLL was restored with matching SHA-256 before another source edit.
+
+The replacement candidate uses tracked-controller movement to set all three
+position axes and wrist rotation directly. While the live bag is held, right
+stick click plus right grip moves/rotates the paper, and left stick click plus
+left grip moves/rotates the bag. Press the stick click before the grip so the
+calibration chord owns the grip press. The initial object pose is captured at
+grab start without a snap; translation follows the free controller's translation
+and rotation follows its orientation change independently. Releasing both
+controls locks the current pose and logs position to four decimal places and
+quaternion rotation to six. Re-grabbing permits further travel without the
+previous one-meter clamp. Gameplay input is suppressed during the grab and
+until both chord controls are released. The offsets are cached separately for
+paper and bag; non-bag objects on the shared `Object Holder` keep zero pose
+adjustment. The prior general tool-calibration path remains disabled.
+Managed Release build passed with zero warnings/errors and built/deployed
+SHA-256 both equal
+`EE761338FE0D77E0BD8F634729DB5E83BB0F7F9EAB10F8E122FAD4A952EE2F8B`.
+Headset behavior and unrelated held-object regression checks are pending.
+
 Captured from Supermarket Simulator on Unity `6000.3.6f1` with the
 `SupermarketSimulatorVR` BepInEx IL2CPP diagnostic probe.
 
@@ -3950,3 +4484,57 @@ the user's request. The original dense foliage and its minor movement remain.
   and Khronos loader remain separate native DLLs by design and were unchanged.
 - Final managed SHA-256:
   `29EA03672FE312CC6FD9E7E598D6ACBE4E061914B82C4E4E5801773F5C6E5FAC`.
+
+## Prerelease safe performance pass (2026-09-23)
+
+The starting installed managed baseline was the accepted diagnostics-cleanup
+build, SHA-256
+`F04601774DB70B38367901280DD86486A5E18E7C9209966EE03FD5A335B1798C`.
+Eight controlled candidates were built, installed, and physically checked in
+sequence. Each Release build completed with zero warnings and errors, and each
+built/staged/installed hash matched:
+
+1. Reused eye-pose arrays, controller UI raycast results, and the hover-path
+   scratch list: `B7540BFB5D96E4B0FDE5A6EBB6359D4466CC1AEBFD88084B1C3EFAC8D931556E`.
+2. Cached stable local-player tool roots per binding and the bat mesh filter per
+   bat instance, with one-second retries for incomplete initialization:
+   `E43F0BDAE03EEBD66CC7A118A4A66679E8AF7FB8782B44F866ABC6C50F05C48B`.
+3. Cached the mod-created eye-camera URP components and the active main-camera
+   URP component, refreshing the latter when `Camera.main` changes:
+   `19B54DCA581E09C2172EB759D5B2DE27A1479B45001814CD5AEBE7B25C7244BD`.
+4. Cached stable scanner/tablet/notebook panel metadata and physical screen
+   rectangles, with one-second missing-child retries:
+   `44E38A8BE03F73C046A5480841BB739EEAC8958213005DEC9A3178D67D300A28`.
+5. Replaced per-frame panel-sort and desktop-search predicates with one cached
+   comparison delegate and a direct loop:
+   `CD05088B60C0D4E93295656F8CFC29D9F5BA0187AB13C1F1FC25550027A16C70`.
+6. Classified world-space canvases during the existing one-second discovery
+   instead of rebuilding hierarchy paths and walking notebook parents every
+   frame: `463BED4DC3F9C216E6C5B26A703B3FBF1C2C8E74228533017DB82BF2B20042AF`.
+7. Reused the overlay/world-space discovery scratch lists and reused result
+   arrays whenever their counts remained stable:
+   `3601717108467FBD4F6B11BB9AAE44EF80EC3234AF3226244AF941ACFA786AE9`.
+8. Reused only the per-panel layer, camera, and plane-distance restoration
+   arrays while continuing to obtain fresh transform and canvas hierarchy
+   arrays from Unity on every capture:
+   `2EA2199EDC38F76AF6C4B20693A620169C913E4E08D34FFD9705306352EF45FD`.
+
+The user accepted every candidate. Validation covered menu interaction,
+main-menu return and save reload, stereo presentation, AA changes, all held
+tools, physical bat and sponge behavior, online-order page selection, computer,
+checkout, scale, tablet, scanner, and both landmark panels. The final log has
+no managed exception or equipment capture failure and records the expected
+dynamic canvas counts and panel creation after a main-menu reload. The
+seven-change safe pass is archived at
+`Builds/Checkpoints/PrereleasePerformanceSafePassAccepted-20260923`; the final
+accepted DLL, source patch, config, native files, and clean test log are at
+`Builds/Checkpoints/PrereleasePerformanceCaptureArraysCandidate-20260923`.
+
+These changes statically remove avoidable searches and allocations, but no
+controlled CPU/GPU frame-time comparison was collected. Do not claim a measured
+FPS improvement. Caching Unity's live per-capture descendant-transform and
+child-canvas results remains deferred. The September 19 attempt combined that
+area with cached layer objects, skipped writes, and restoration changes and
+coincided with black checkout and scale screens; its root cause was not proven.
+The accepted eighth candidate retains fresh Unity hierarchy results and does
+not skip writes.

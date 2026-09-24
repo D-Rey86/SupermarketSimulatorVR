@@ -59,7 +59,6 @@ public sealed class VrVirtualKeyboard : MonoBehaviour
     private bool _dragging;
     private Plane _dragPlane;
     private Vector3 _dragOffset;
-    private bool _firstKeyLogged;
 
     internal static VrVirtualKeyboard Active { get; private set; }
     internal bool IsOpen => _panelObject != null && _panelObject.activeSelf;
@@ -282,7 +281,6 @@ public sealed class VrVirtualKeyboard : MonoBehaviour
         }
         try
         {
-            int previousLength = (_target.text ?? string.Empty).Length;
             switch (key.Action)
             {
                 case "shift":
@@ -326,13 +324,6 @@ public sealed class VrVirtualKeyboard : MonoBehaviour
                         InsertCharacter(value[0]);
                     }
                     break;
-            }
-            if (!_firstKeyLogged && _target != null)
-            {
-                _firstKeyLogged = true;
-                Plugin.Logger.LogInfo(
-                    $"[VRKeyboard] first key='{key.Label?.text}'; " +
-                    $"textLength={previousLength}->{(_target.text ?? string.Empty).Length}.");
             }
             _captureDirty = true;
         }
