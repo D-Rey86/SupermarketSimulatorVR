@@ -19,7 +19,10 @@ and VR keyboard are generated or compiled into `SupermarketSimulatorVR.dll`.
 The native `SupermarketSimulatorVR.OpenXR.dll` and pinned Khronos
 `openxr_loader.dll` remain required beside it because they are native runtime
 components. The first-public-release checklist and complete feature handoff are
-in `Notes/PublicReleaseHandoff.md`.
+in `Notes/PublicReleaseHandoff.md`. The installed headset-tested native hashes
+remain `C87FED9C...E06797` for the bridge and `66946EA6...932DF` for the loader.
+A clean native rebuild produced a different PE timestamp/hash and was not
+deployed over that verified baseline.
 
 ## September 23 online-order Back / Cancel split and controls guide
 
