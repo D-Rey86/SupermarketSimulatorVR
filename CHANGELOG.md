@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0
+
+Stable version designation for Supermarket Simulator VR. The gameplay features
+and native OpenXR bridge carry forward from 0.1.0.
+
 ## 0.1.0 - 2026-09-23
 
 First public release.

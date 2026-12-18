@@ -7,13 +7,14 @@ It adds native OpenXR stereo rendering, motion-controller interaction, physical
 tools and vehicle controls while preserving the original game's menus and save
 flow.
 
-Version `0.1.0` is tested with Supermarket Simulator `v1.6.0(223)` on Windows
+Version `1.0.0` carries forward the gameplay features and native bridge of
+`0.1.0`, which was tested with Supermarket Simulator `v1.6.0(223)` on Windows
 11 and Direct3D 11. The release archive includes the exact tested 64-bit
 Windows IL2CPP build of BepInEx 6, so no separate mod loader download is needed.
 
 ## Requirements
 
-- Supermarket Simulator `v1.6.0(223)` from Steam.
+- Supermarket Simulator from Steam. See Tested compatibility for the tested build.
 - Windows 11 and a Direct3D 11-capable GPU.
 - An OpenXR headset and an active PC OpenXR runtime.
 - Enough free space for the bundled BepInEx 6 IL2CPP runtime and its generated
@@ -67,8 +68,10 @@ reported in `BepInEx/LogOutput.log` as `status=graphics-device-incompatible` or
 
 ## First launch and settings
 
-The first BepInEx IL2CPP launch can take longer while BepInEx generates its
-interop files. In the game, hold both stick-click buttons (`L3 + R3`) to open
+On a clean install, BepInEx needs internet access on first launch to download
+the matching Unity base libraries. It then generates interop files locally,
+which can take a little longer than a normal launch. In the game, hold both
+stick-click buttons (`L3 + R3`) to open
 the VR settings panel. Settings include rendering scale, brightness, world
 scale, stereo separation, post-process anti-aliasing, height, UI placement,
 turning, movement and vehicle camera offsets.
